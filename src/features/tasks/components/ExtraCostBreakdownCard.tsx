@@ -18,6 +18,13 @@ interface ExtraCostBreakdownCardProps {
   // bao cao 2026-10-03). MyTasksPage khong co dong tuong duong nao khac nen van can gia tri
   // mac dinh true o do.
   showFeeBaseRow?: boolean
+  // true o PostAssignmentFlow phia Poster (2026-10-06, yeu cau nguoi dung): TaskDetailPage.tsx da
+  // co the "Tong ban phai tra" rieng o sidebar voi dung breakdown nay (gia da chot/phat sinh da
+  // dong y/tong), nen o day chi con can giu lai "Can nap them" + nut Nap va khoi pendingBatch -
+  // an toan bo phan hien lai breakdown de khong trung lap. Mac dinh false, KHONG doi hanh vi cho
+  // InboxPage.tsx/MyTasksPage.tsx (Poster) hay TaskerJobDetailPage.tsx (Tasker, khong co the
+  // sidebar tuong duong nen van can thay day du o day).
+  hideBreakdown?: boolean
   // Co khi goi tu TaskDetailDialog (MyTasksPage.tsx, ngoai ngu canh chat): thay vi lap lai
   // Dong y/Tu choi/Thu hoi ngay trong dialog tinh, chi hien 1 nut dieu huong sang /tin-nhan de
   // thao tac dung cho trong hoi thoai co anh/ghi chu di kem (nguoi dung bao cao 2026-10-03).
@@ -38,38 +45,44 @@ interface ExtraCostBreakdownCardProps {
  * hay khong (xem Javadoc BE ExtraCostMoneySummaryResponse).
  */
 export function ExtraCostBreakdownCard({
-  summary, viewerRole, topUpBusy, actionBusyBatchId, showFeeBaseRow = true, onViewPendingInChat,
-  onTopUp, onApprove, onReject, onWithdraw,
+  summary, viewerRole, topUpBusy, actionBusyBatchId, showFeeBaseRow = true, hideBreakdown = false,
+  onViewPendingInChat, onTopUp, onApprove, onReject, onWithdraw,
 }: ExtraCostBreakdownCardProps) {
   const pendingBatch = summary.pendingBatch
   const approvedItems = summary.approvedBatches.flatMap((batch) => batch.items)
 
   return (
     <div style={{ marginTop: 'var(--sp-4)' }}>
-      {showFeeBaseRow && (
+      {!hideBreakdown && showFeeBaseRow && (
         <DataRow label="Chi phí chốt ban đầu · đã tạm giữ" value={formatVnd(summary.feeBaseAmount)} numeric strong />
       )}
-      <div style={{ marginTop: 'var(--sp-3)' }}>
-        <span className="tc-label" style={{ display: 'block', marginBottom: 'var(--sp-2)' }}>
-          {approvedItems.length > 0 ? `Phát sinh đã đồng ý · ${approvedItems.length} khoản` : 'Chi phí phát sinh'}
-        </span>
-        {approvedItems.length > 0 ? (
-          approvedItems.map((item) => (
-            <DataRow key={item.id} label={item.name} value={`+${formatVnd(item.amount)}`} numeric />
-          ))
-        ) : (
-          <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', margin: 0 }}>Không có</p>
-        )}
-      </div>
-      <div style={{ marginTop: 'var(--sp-3)', paddingTop: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--sp-4)', padding: 'var(--sp-3) 0' }}>
-          <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)', color: 'var(--amber-700)' }}>Tổng Poster phải trả</span>
-          <MoneyAmount value={summary.requiredTotal} tone="money" size="md" />
+      {!hideBreakdown && (
+        <div style={{ marginTop: 'var(--sp-3)' }}>
+          <span className="tc-label" style={{ display: 'block', marginBottom: 'var(--sp-2)' }}>
+            {approvedItems.length > 0 ? `Phát sinh đã đồng ý · ${approvedItems.length} khoản` : 'Chi phí phát sinh'}
+          </span>
+          {approvedItems.length > 0 ? (
+            approvedItems.map((item) => (
+              <DataRow key={item.id} label={item.name} value={`+${formatVnd(item.amount)}`} numeric />
+            ))
+          ) : (
+            <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', margin: 0 }}>Không có</p>
+          )}
         </div>
-        <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 'var(--sp-1)', marginBottom: 0 }}>
-          {formatVnd(summary.feeBaseAmount)} ban đầu + {formatVnd(summary.approvedExtraTotal)} phát sinh
-        </p>
-        <DataRow label="Đã tạm giữ" value={`−${formatVnd(summary.heldAmount)}`} numeric />
+      )}
+      <div style={{ marginTop: 'var(--sp-3)', paddingTop: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
+        {!hideBreakdown && (
+          <>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--sp-4)', padding: 'var(--sp-3) 0' }}>
+              <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)', color: 'var(--amber-700)' }}>Tổng Poster phải trả</span>
+              <MoneyAmount value={summary.requiredTotal} tone="money" size="md" />
+            </div>
+            <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 'var(--sp-1)', marginBottom: 0 }}>
+              {formatVnd(summary.feeBaseAmount)} ban đầu + {formatVnd(summary.approvedExtraTotal)} phát sinh
+            </p>
+            <DataRow label="Đã tạm giữ" value={`−${formatVnd(summary.heldAmount)}`} numeric />
+          </>
+        )}
         {/* Luon hien dong nay (ke ca khi = 0) de nguoi xem thay du ca chuoi Tong -> Da tam giu ->
             Can nap them, khong bi "cut cut" khi khong con no gi - nguoi dung bao cao 2026-10-03.
             Nut Nap chi hien khi thuc su con no VA nguoi xem la Poster (nguoi duoc phep nap). */}

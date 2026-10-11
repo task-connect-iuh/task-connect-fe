@@ -40,7 +40,9 @@ export function AuthBootstrap() {
         // khoi phuc, xem readPersistedActiveRole() trong useAuthStore.ts.
         const persistedRole = readPersistedActiveRole()
         const restoredRole = persistedRole && session.account.roles.includes(persistedRole) ? persistedRole : undefined
-        setSession(session, restoredRole)
+        // Truyen needsPhoneVerification tu TokenResponse: tai khoan chua xac minh SDT van bi
+        // RoleGuard chan lai ngay sau F5, khong chi luc dang nhap that - xem useAuthStore.ts.
+        setSession(session, restoredRole, tokens.needsPhoneVerification)
       })
       .catch(() => {
         // Khong co phien cu hop le - giu session null, khong bao loi cho nguoi dung.

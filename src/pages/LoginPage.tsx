@@ -14,6 +14,10 @@ import { finishLoginAndRedirect } from '../features/auth/postLoginRedirect.ts'
 import { submitOnEnter } from '../features/auth/submitOnEnter.ts'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i
+// So dien thoai dang dia phuong Viet Nam (0xxxxxxxxx) - khop dung PHONE_PATTERN cua
+// PhoneVerificationFlow.tsx, backend chi chap nhan dang nay khi tim theo phone (xem
+// AuthService.looksLikePhone()).
+const PHONE_PATTERN = /^0\d{9}$/
 
 /**
  * Tu lan sai mat khau lien tiep thu 3 (o form nay, khong phai so lieu that tu backend -
@@ -23,7 +27,7 @@ const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i
  */
 const FAILED_ATTEMPT_WARNING_THRESHOLD = 3
 
-/** UC02 - dang nhap bang email va mat khau, dieu huong theo vai tro sau khi thanh cong. */
+/** UC02 - dang nhap bang email HOAC so dien thoai + mat khau, dieu huong theo vai tro sau khi thanh cong. */
 export function LoginPage() {
   const navigate = useNavigate()
   const location = useLocation()
@@ -43,11 +47,12 @@ export function LoginPage() {
 
   const validate = () => {
     let ok = true
-    if (!email.trim()) {
-      setEmailError('Nhập email của bạn.')
+    const trimmedEmail = email.trim()
+    if (!trimmedEmail) {
+      setEmailError('Nhập email hoặc số điện thoại của bạn.')
       ok = false
-    } else if (!EMAIL_PATTERN.test(email.trim())) {
-      setEmailError('Email chưa đúng định dạng.')
+    } else if (!EMAIL_PATTERN.test(trimmedEmail) && !PHONE_PATTERN.test(trimmedEmail)) {
+      setEmailError('Email hoặc số điện thoại chưa đúng định dạng.')
       ok = false
     } else {
       setEmailError('')
@@ -99,7 +104,10 @@ export function LoginPage() {
         setLocked(true)
       } else if (error instanceof ApiError && error.code === 'AUTH-403-EMAIL_NOT_VERIFIED') {
         // login() gio tu choi thang tai khoan UNVERIFIED (khong con cap token) - tu gui lai
-        // OTP roi dua sang /xac-minh. Khong con session nao de set o day ca.
+        // OTP roi dua sang /xac-minh. Khong con session nao de set o day ca. Loi nay chi xay
+        // ra khi dinh danh go vao la email: tai khoan UNVERIFIED chua tung co phone duoc xac
+        // minh (phone chi duoc ghi sau khi tai khoan da ACTIVE, xem AuthService.updatePhone()),
+        // nen khong bao gio khop qua nhanh tim-theo-phone.
         try {
           await resendVerification({ email: email.trim() })
         } catch {
@@ -171,11 +179,11 @@ export function LoginPage() {
         )}
 
         <div className="flex flex-col gap-4">
-          <Field label="Email" error={emailError}>
+          <Field label="Email hoặc số điện thoại" error={emailError}>
             <Input
-              icon="at-sign"
-              type="email"
-              placeholder="mai.nguyen@email.com"
+              icon="user"
+              type="text"
+              placeholder="mai.nguyen@email.com hoặc 0912345678"
               value={email}
               onChange={(e) => {
                 setEmail(e.target.value)
