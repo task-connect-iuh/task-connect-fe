@@ -28,10 +28,11 @@ export function GuestGuard({ children }: GuestGuardProps) {
 
   if (!hydrated) return null
   if (session) {
-    // needsPhoneVerification: setSession() cua lan dang nhap DAU TIEN (finishLoginAndRedirect)
-    // tu kich re-render nay TRUOC KHI navigate() rieng cua no kip doi route - phai dieu huong
-    // dung ve cong xac minh SDT o day, khong thi luon thang /tong-quan se de rieng navigate()
-    // kia (xem postLoginRedirect.ts).
+    // needsPhoneVerification: setSession() cua finishLoginAndRedirect() tu kich re-render nay
+    // TRUOC KHI navigate() rieng cua no kip doi route - phai dieu huong dung ve cong xac minh
+    // SDT o day, khong thi luon thang /tong-quan se de rieng navigate() kia (xem
+    // postLoginRedirect.ts). Co nay khong con la tin hieu mot-lan-duy-nhat, nhung GuestGuard
+    // chi can biet "co can xac minh khong" de dieu huong dung dich, giong RoleGuard.tsx.
     return <Navigate to={needsPhoneVerification ? '/xac-minh-so-dien-thoai' : '/tong-quan'} replace />
   }
 

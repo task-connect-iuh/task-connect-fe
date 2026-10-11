@@ -61,7 +61,7 @@ function PosterOverview() {
                 </div>
                 <MoneyAmount value={450000} size="md" style={{ alignItems: 'flex-end' }} />
               </div>
-              <LifecycleTracker current={4} />
+              <LifecycleTracker current={3} />
               <div className="flex items-center gap-3 pt-3" style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
                 <Avatar name="Trần Minh Quân" size={40} verified />
                 <div className="flex-1">

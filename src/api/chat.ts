@@ -82,6 +82,9 @@ export interface ChatInboxItemResponse {
   // Phuong thuc thanh toan da chon o UC11 (null neu hasBooking = false) - them 2026-10-02 de
   // quyet dinh hien nut "Chi phi phat sinh" thay "De xuat gia" (chi khi ASSIGNED + FULL_ESCROW).
   paymentMethod: PaymentMethod | null
+  // So tin nhan chua doc (ke ca SYSTEM, quyet dinh nguoi dung 2026-10-04) - khong tinh tin do
+  // chinh viewer gui. FE goi markChannelRead() khi mo khung chat de dua ve 0, xem InboxPage.tsx.
+  unreadCount: number
 }
 
 // Khop dung vn.taskconnect.chat.dto.response.ChatApplicationStatusResponse - dung khi mo mot
@@ -154,6 +157,11 @@ export function getInbox(tab: InboxTab) {
 /** Toan bo lich su tin nhan cua kenh thuoc 1 application - rong neu kenh chua ton tai. */
 export function getMessages(applicationId: string) {
   return apiFetch<ChatMessageResponse[]>(`/chat/applications/${applicationId}/messages`)
+}
+
+/** Danh dau kenh cua 1 application da duoc doc toi hien tai - goi khi mo khung chat (them 2026-10-04). */
+export function markChannelRead(applicationId: string) {
+  return apiFetch<void>(`/chat/applications/${applicationId}/read`, { method: 'POST' })
 }
 
 /** Chi tiet thay doi cua 1 SYSTEM message bao "Poster vừa cập nhật thông tin công việc" (UC07). */

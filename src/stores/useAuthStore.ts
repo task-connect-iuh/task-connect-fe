@@ -25,12 +25,14 @@ interface AuthState {
   // bi day ve /dang-nhap, thay vi im lang nhu logout thuong. Duoc reset ve false ngay khi
   // co session moi (setSession) hoac logout thu cong, xem apiFetch trong api/client.ts.
   sessionExpired: boolean
-  // true tu ngay setSession() cua lan dang nhap DAU TIEN (TokenResponse.firstLogin) toi khi
-  // PhoneVerificationGatePage duoc roi khoi (xac minh xong hoac bam Bo qua) - GuestGuard doc
-  // co nay de biet dieu huong nguoi vua dang nhap ve cong xac minh SDT thay vi /tong-quan nhu
-  // binh thuong, xem GuestGuard.tsx. Khong the chi dua vao navigate() ngay sau setSession():
-  // setSession() tu kich GuestGuard re-render (dang bao boc /dang-nhap) TRUOC khi navigate()
-  // kip doi route, GuestGuard tu redirect /tong-quan de roi thang navigate() con lai.
+  // true tu gia tri TokenResponse.needsPhoneVerification cua lan cap token gan nhat (dang
+  // nhap, Google, hoac vong xoay refresh ngam) toi khi PhoneVerificationGatePage xac minh
+  // xong (khong con duong "Bo qua"). Ca GuestGuard (redirect nguoi vua dang nhap) va
+  // RoleGuard (chan moi trang con lai trong luc da dang nhap) doc co nay de bat buoc xac
+  // minh SDT truoc khi vao he thong, xem GuestGuard.tsx/RoleGuard.tsx. Khong the chi dua vao
+  // navigate() ngay sau setSession(): setSession() tu kich cac guard re-render TRUOC khi
+  // navigate() kip doi route, guard dang bao boc route cu co the tu redirect nham di truoc
+  // khi navigate() con lai kip chay.
   needsPhoneVerification: boolean
   setSession: (session: Session | null, activeRole?: Role, needsPhoneVerification?: boolean) => void
   setActiveRole: (activeRole: Role) => void

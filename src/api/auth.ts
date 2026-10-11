@@ -12,9 +12,11 @@ export interface TokenResponse {
   accountId: string
   status: AccountStatus
   roles: AccountRole[]
-  /** true CHI khi day la lan dang nhap thanh cong DAU TIEN cua tai khoan - dung de dieu
-   *  huong sang man xac minh so dien thoai dung 1 lan duy nhat, xem postLoginRedirect.ts. */
-  firstLogin: boolean
+  /** true khi tai khoan nay CHUA xac minh so dien thoai - tinh lai tu dau tren MOI lan cap
+   *  token (dang nhap, Google, refresh ngam), khong con la tin hieu mot-lan-duy-nhat. Dung de
+   *  dieu huong/chan sang man xac minh so dien thoai bat buoc, xem postLoginRedirect.ts va
+   *  RoleGuard.tsx. */
+  needsPhoneVerification: boolean
 }
 
 export interface RegisterPayload {
@@ -25,6 +27,7 @@ export interface RegisterPayload {
   roles: AccountRole[]
 }
 
+/** email: email HOAC so dien thoai dang dia phuong (0xxxxxxxxx) - backend tu nhan dien dang nao, xem LoginRequest.java. */
 export interface LoginPayload {
   email: string
   password: string
