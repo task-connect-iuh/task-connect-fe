@@ -44,7 +44,9 @@ function refreshSession(): Promise<boolean> {
         // tu roi ve mac dinh Poster, dang thao tac o trang gioi han Tasker se bi RoleGuard
         // day di ngay lap tuc.
         const currentRole = useAuthStore.getState().activeRole
-        useAuthStore.getState().setSession(sessionFromTokenResponse(payload.data), currentRole ?? undefined)
+        // Truyen needsPhoneVerification tu TokenResponse: giu dung trang thai gate ngay ca
+        // qua vong xoay am tham nay, xem useAuthStore.ts.
+        useAuthStore.getState().setSession(sessionFromTokenResponse(payload.data), currentRole ?? undefined, payload.data.needsPhoneVerification)
         return true
       })
       .catch(() => false)

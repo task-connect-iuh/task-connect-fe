@@ -77,6 +77,17 @@
   text-decoration: underline;
 }
 
+/* Header co the dong/mo cua khoi "Ung vien"/"Dang hoi them" (TaskDetailPage.tsx) - bat buoc
+   hover ro rang theo 20-design-system.md ("hang danh sach bam duoc: nen --bg-sunken"), khong
+   lam duoc qua inline style vi :hover la pseudo-class. */
+.tc-collapse-header {
+  background: transparent;
+  transition: background var(--dur-fast) var(--ease);
+}
+.tc-collapse-header:hover {
+  background: var(--bg-sunken);
+}
+
 /* Bo cuc 2 cot cua man "Tasker goi y" (SuggestedTaskersPanel.tsx) - noi dung chinh + rail
    "Viec dang moi" dinh (sticky) rong 360px, phong theo man demo "TASKER GỢI Ý & MỜI" nguoi
    dung cung cap. Sap thanh 1 cot tren man hinh hep (rail xuong duoi noi dung chinh) vi 360px

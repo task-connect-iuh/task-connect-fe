@@ -75,6 +75,15 @@ interface AppShellProps {
    * man khac.
    */
   collapsibleHeader?: boolean
+  /**
+   * Thay toan bo noi dung mac dinh (h1 title + subtitle + actions) trong thanh header trang
+   * bang noi dung tuy bien - van dung chung khung <header> nen trang full-bleed + border-bottom
+   * co san (vd TaskDetailPage.tsx: breadcrumb + tieu de + tag + nut + lifecycle), tranh tao
+   * them 1 Card rieng trong `children` se bi gian cach/bo goc boi khung max-w-container py-8
+   * cua `children` (2026-10-06, yeu cau nguoi dung: nen trang phai full-bleed, khong ho phia
+   * tren). title/subtitle/actions bi bo qua khi prop nay duoc truyen.
+   */
+  headerContent?: ReactNode
 }
 
 /**
@@ -84,7 +93,7 @@ interface AppShellProps {
  * chi la tham khao bo cuc cho ban demo standalone, dung bien global window.*, khong phai
  * module ES that). Xem 20-design-system.md "Khung bo cuc chuan".
  */
-export function AppShell({ navValue, title, subtitle, actions, children, collapsibleHeader }: AppShellProps) {
+export function AppShell({ navValue, title, subtitle, actions, children, collapsibleHeader, headerContent }: AppShellProps) {
   const navigate = useNavigate()
   // Chi co y nghia khi collapsibleHeader=true (nut chevron chi hien luc do) - cac man khac
   // khong truyen prop nay nen bien nay luon false, khong anh huong gi.
@@ -235,12 +244,16 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
       </div>
 
       <header style={{ background: 'var(--surface-card)', borderBottom: 'var(--bw) solid var(--border)' }}>
-        <div className="max-w-container mx-auto flex items-center gap-4 px-4 md:px-8 py-5">
-          <div className="flex-1">
-            <h1 style={{ fontSize: 'var(--fs-h2)' }}>{title}</h1>
-            {subtitle && <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 2 }}>{subtitle}</p>}
-          </div>
-          {actions}
+        <div className="max-w-container mx-auto px-4 md:px-8 py-5">
+          {headerContent ?? (
+            <div className="flex items-center gap-4">
+              <div className="flex-1">
+                <h1 style={{ fontSize: 'var(--fs-h2)' }}>{title}</h1>
+                {subtitle && <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 2 }}>{subtitle}</p>}
+              </div>
+              {actions}
+            </div>
+          )}
         </div>
       </header>
       </>

@@ -6,6 +6,7 @@ import { Badge } from '@ds/components/core/Badge'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { DataRow } from '@ds/components/marketplace/DataRow'
+import { Dialog } from '@ds/components/feedback/Dialog'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
@@ -16,18 +17,28 @@ import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
 import { Radio } from '@ds/components/forms/Radio'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
+import { DialogViewport } from '../components/DialogViewport.tsx'
 import { ImageLightbox } from '../components/ImageLightbox.tsx'
 import { listCertificateRequirements, getMyCertifications } from '../api/users.ts'
 import type { CategoryCertificateRequirementResponse, CertificationDetailResponse } from '../api/users.ts'
-import { applyToTask, createInquiry, getFeedTask } from '../api/tasks.ts'
-import type { TaskFeedItemResponse } from '../api/tasks.ts'
+import {
+  applyFromInquiry, applyToTask, createInquiry, getFeedTask, getMyApplications, reconfirmApplication, withdrawApplication,
+} from '../api/tasks.ts'
+import type { MyApplicationResponse, TaskFeedItemResponse } from '../api/tasks.ts'
 import { ApiError } from '../api/client.ts'
 import { toKycStatusState, useTaskerEligibility } from '../features/tasker/useTaskerEligibility.ts'
+import { formatChatTime } from '../features/chat/chatFormat.ts'
+import { PriceNegotiationPanel } from '../features/chat/components/PriceNegotiationPanel.tsx'
+import { PostAssignmentFlow } from '../features/tasks/components/PostAssignmentFlow.tsx'
 import { LOCATION_TYPE_LABELS } from '../utils/locationType.ts'
 import { SUPPLIES_STATUS_LABELS } from '../utils/suppliesStatus.ts'
 import { BUDGET_MAX_THOUSAND, BUDGET_MIN_THOUSAND, BUDGET_RANGE_MESSAGE, formatThousandVnd } from '../utils/taskForm.ts'
 import { useImageLightbox } from '../utils/useImageLightbox.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
+import {
+  applicationLifecycleStep, applicationMatchingHint, applicationStatusBadge, CATEGORY_ICON_BY_NAME, formatBudget,
+  formatDateTime,
+} from './TaskerJobsPage.tsx'
 
 // Ty le phi nen tang DA CHOT (8%, xem 02-source-of-truth.md) - CHI de xem truoc so tien o rail
 // ben phai, cung cach dung nhu PostTaskPage.tsx. Khong phai tinh toan escrow that.
@@ -50,6 +61,418 @@ interface RequirementRow {
   approved: boolean
 }
 
+interface AppliedJobViewProps {
+  application: MyApplicationResponse
+  onRefresh: () => void
+}
+
+interface NextStepCopy {
+  title: string
+  body: string
+  // Nhan + icon cho buoc "dang cho" o cuoi mini-timeline cua the "Buoc tiep theo" (theo mau
+  // tham khao nguoi dung gui 2026-10-06) - KHONG kem moc thoi gian/han (vd "Han 12:00" trong
+  // mau) vi API chua co du lieu do, nguoi dung dong y bo qua phan nay.
+  pendingLabel: string
+  pendingIcon: string
+}
+
+/**
+ * Noi dung the "Buoc tiep theo" cua AppliedJobView (them 2026-10-06, theo mau tham khao chi
+ * tiet cong viec cua Poster) - CHI dung cac truong THAT da co tren MyApplicationResponse
+ * (status/posterName), khong bia them moc "nguoi dang da xem luc..."/"han chon luc..." vi API
+ * chua tra ve may gia tri do.
+ */
+function nextStepCopy(application: MyApplicationResponse): NextStepCopy {
+  if (application.status === 'INQUIRING') {
+    return {
+      title: 'Đang hỏi thêm trước khi ứng tuyển',
+      body: 'Trao đổi với người đăng qua tin nhắn trước. Khi sẵn sàng nhận việc, bấm "Ứng tuyển" để chính thức gửi hồ sơ.',
+      pendingLabel: 'Bạn gửi ứng tuyển chính thức',
+      pendingIcon: 'send',
+    }
+  }
+  if (application.status === 'NEEDS_RECONFIRM') {
+    return {
+      title: 'Ứng tuyển trước đó không còn hiệu lực',
+      body: 'Bấm "Ứng tuyển lại" nếu bạn vẫn muốn nhận việc này — hồ sơ cũ không tự động được xét lại.',
+      pendingLabel: 'Bạn ứng tuyển lại',
+      pendingIcon: 'refresh-cw',
+    }
+  }
+  if (application.status === 'TIME_CHANGED_NEEDS_RECONFIRM') {
+    return {
+      title: 'Cần bạn xác nhận lại giờ làm mới',
+      body: 'Người đăng vừa đổi thời gian mong muốn. Bấm "Vẫn nhận việc" nếu giờ mới vẫn phù hợp, hoặc "Rút ứng tuyển" nếu không còn phù hợp.',
+      pendingLabel: 'Bạn xác nhận lại giờ làm',
+      pendingIcon: 'calendar-clock',
+    }
+  }
+  return {
+    title: `Chờ ${application.posterName ?? 'người đăng'} chọn người làm`,
+    body: 'Người đăng sẽ xem hồ sơ ứng tuyển và chọn người phù hợp. Nếu được chọn, bạn nhận thông báo ngay và tiền công được tạm giữ trước khi bạn cần tới làm. Nếu không được chọn, ứng tuyển tự đóng và bạn không mất gì.',
+    pendingLabel: `${application.posterName ?? 'Người đăng'} chọn người làm`,
+    pendingIcon: 'user',
+  }
+}
+
+/**
+ * Nhanh "da ung tuyen/da nhan" cua trang chi tiet (them 2026-10-05) - render khi Tasker da co
+ * don ung tuyen cho task nay (tim qua getMyApplications(), xem TaskerJobDetailPage ben duoi),
+ * thay the hoan toan ApplicationDetailDialog cu (TaskerJobsPage.tsx, van giu nguyen vi
+ * InboxPage.tsx con dung). application.hasBooking la tin hieu dung duy nhat cho "da duoc chon"
+ * (UC11 giu nguyen status=PENDING, xem Javadoc TaskApplicationService.confirm() o BE) - khi
+ * true, chuyen hoan toan sang PostAssignmentFlow (mo phong lam viec -> giai ngan -> danh gia);
+ * khi false, hien thong tin + dai nut hanh dong y nguyen ApplicationRow cua TaskerJobsPage.tsx.
+ */
+function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
+  const navigate = useNavigate()
+  const lightbox = useImageLightbox()
+  const [busy, setBusy] = useState(false)
+  const badge = applicationStatusBadge(application)
+  // Buoc mo phong hien tai cua PostAssignmentFlow khi hasBooking - dung de hien LifecycleTracker
+  // dong bo voi noi dung ben duoi, cung co che voi TaskDetailPage.tsx (Poster). Gia tri khoi tao
+  // khop STAGE_STEP.booked (3, "Dang thuc hien") - PostAssignmentFlow ghi de ngay qua
+  // onStageChange khi mount nen gia tri nay chi la fallback truoc render dau.
+  const [mockStep, setMockStep] = useState(3)
+  // Xac nhan truoc khi rut ung tuyen (yeu cau nguoi dung 2026-10-06) - hanh dong huy khong dao
+  // nguoc duoc (mat cho trong hang cho cua Poster), nen can 1 buoc xac nhan truoc khi goi API that.
+  const [confirmWithdrawOpen, setConfirmWithdrawOpen] = useState(false)
+  // Dialog "Xem chi tiet" (them 2026-10-06, theo mau tham khao chi tiet cong viec cua Poster) -
+  // gom mo ta/anh/dia chi/... cua CONG VIEC vao 1 dialog rieng thay vi liet ke het ngay tren than
+  // trang nhu truoc, de than trang danh cho thong tin ve DON cua Tasker (thuong luong gia, ung
+  // tuyen cua ban, nguoi dang viec) - dong bo cach TaskDetailPage.tsx (Poster) dang lam.
+  const [infoOpen, setInfoOpen] = useState(false)
+  // Vi tri tren LifecycleTracker khi CHUA co booking - dung applicationLifecycleStep (da export
+  // tu TaskerJobsPage.tsx) de dong bo dung 1 cach tinh voi the "Viec cua toi"; mockStep chi dung
+  // khi hasBooking (PostAssignmentFlow tu bao qua onStageChange).
+  const step = application.hasBooking ? mockStep : applicationLifecycleStep(application)
+  // Gia co so de tinh "Ban se nhan neu duoc chon" (sidebar) - gia DA THONG NHAT qua chat neu co,
+  // khong thi fallback ve ngan sach ban dau nguoi dang ghi - cung logic/hang so PLATFORM_FEE_RATE
+  // voi the ngan sach o form ung tuyen (ben duoi trong file nay). null nghia la "thoa thuan truc
+  // tiep", khong bia so.
+  const priceBase = application.agreedPriceAmount ?? application.taskBudgetAmount
+  const nextStep = nextStepCopy(application)
+  // Dong meta duoi tieu de - dung dung formatScheduleLabel/applicationMatchingHint da dung o the
+  // "Viec cua toi" (TaskerJobsPage.tsx) de 2 noi hien GIONG HET nhau (yeu cau nguoi dung 2026-10-06).
+  const matchingHint = applicationMatchingHint(application)
+
+  const handleWithdraw = () => {
+    setConfirmWithdrawOpen(false)
+    setBusy(true)
+    withdrawApplication(application.taskId, application.applicationId)
+      .then(() => { useToastStore.getState().pushToast('success', 'Đã rút ứng tuyển.'); onRefresh() })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Rút ứng tuyển thất bại, thử lại sau.'))
+      .finally(() => setBusy(false))
+  }
+  const handleApplyFromInquiry = () => {
+    setBusy(true)
+    applyFromInquiry(application.taskId, application.applicationId)
+      .then(() => { useToastStore.getState().pushToast('success', 'Đã gửi ứng tuyển.'); onRefresh() })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Gửi ứng tuyển thất bại, thử lại sau.'))
+      .finally(() => setBusy(false))
+  }
+  const handleReconfirm = () => {
+    setBusy(true)
+    reconfirmApplication(application.taskId, application.applicationId)
+      .then(() => { useToastStore.getState().pushToast('success', 'Đã xác nhận vẫn nhận công việc này.'); onRefresh() })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận thất bại, thử lại sau.'))
+      .finally(() => setBusy(false))
+  }
+
+  const headerContent = (
+    <div className="flex flex-col gap-4">
+      <Link
+        to="/viec-cua-toi"
+        className="flex items-center gap-1"
+        style={{
+          fontSize: 'var(--fs-sm)', color: 'var(--text-link)', fontWeight: 'var(--fw-bold)',
+          textDecoration: 'underline', width: 'fit-content',
+        }}
+      >
+        <Icon name="arrow-left" size={15} />Việc của tôi
+      </Link>
+
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-4)', alignItems: 'start' }}>
+        <div className="flex flex-col items-start gap-2" style={{ minWidth: 0 }}>
+          <div className="flex items-center gap-2 flex-wrap">
+            <Badge tone={badge.tone}>{badge.label}</Badge>
+            {application.taskStatus === 'REJECTED' && <Badge tone="danger">Việc bị admin từ chối</Badge>}
+          </div>
+          <h1 style={{ fontSize: 'var(--fs-h2)' }}>{application.taskTitle}</h1>
+        </div>
+        <div className="flex gap-2 justify-end" style={{ flexShrink: 0 }}>
+          <Button variant="secondary" size="sm" icon="eye" onClick={() => setInfoOpen(true)}>Xem chi tiết</Button>
+        </div>
+      </div>
+
+      <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+        <span className="flex items-center gap-1">
+          <Icon name={CATEGORY_ICON_BY_NAME[application.categoryName] ?? 'wrench'} size={15} />
+          {application.categoryName}
+        </span>
+        <span>·</span>
+        <span className="flex items-center gap-1">
+          <Icon name="clock" size={15} />
+          {formatScheduleLabel(application.taskScheduledAt)}
+        </span>
+        <span>·</span>
+        <span className="flex items-center gap-1"><Icon name="user" size={15} />{application.posterName ?? 'Người đăng việc'}</span>
+        {matchingHint && (
+          <>
+            <span>·</span>
+            <span>{matchingHint}</span>
+          </>
+        )}
+      </div>
+
+      {step != null && (
+        <div style={{ overflowX: 'auto' }}>
+          <LifecycleTracker current={step} style={{ minWidth: 480 }} />
+        </div>
+      )}
+    </div>
+  )
+
+  return (
+    <AppShell navValue="jobs" title={application.taskTitle} headerContent={headerContent}>
+      <div className="flex flex-col gap-5">
+        {application.status === 'TIME_CHANGED_NEEDS_RECONFIRM' && application.taskStatus === 'OPEN' && (
+          <Alert tone="warning" title="Người đăng vừa đổi thời gian mong muốn">
+            Thời gian mới: <strong>{application.taskScheduledAt ? formatDateTime(application.taskScheduledAt) : 'Chưa xác định'}</strong>.
+            Bấm "Vẫn nhận việc" nếu bạn vẫn làm được, hoặc "Rút ứng tuyển" nếu giờ mới không phù hợp.
+          </Alert>
+        )}
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 340px', gap: 'var(--sp-6)', alignItems: 'start' }}>
+          <div className="flex flex-col gap-5" style={{ minWidth: 0 }}>
+            {application.hasBooking ? (
+              <PostAssignmentFlow
+                role="TASKER"
+                otherName={application.posterName ?? 'Người đăng việc'}
+                scheduledAt={application.taskScheduledAt}
+                addressText={application.taskAddressText}
+                lat={application.taskLat}
+                lng={application.taskLng}
+                chatHref={`/tin-nhan/${application.applicationId}`}
+                winningApplicationId={application.applicationId}
+                feeBaseAmount={application.agreedPriceAmount ?? application.taskBudgetAmount}
+                bookingStatus={application.bookingStatus ?? 'CONFIRMED'}
+                onRefresh={onRefresh}
+                onStageChange={setMockStep}
+              />
+            ) : (
+              <>
+                <Card padding="var(--sp-5)" className="flex flex-col gap-4">
+                  <div className="flex flex-col gap-2">
+                    <div className="flex items-center gap-2 tc-label">
+                      <Icon name="clock" size={15} />
+                      Bước tiếp theo
+                    </div>
+                    <h2 style={{ fontSize: 'var(--fs-h3)', margin: 0 }}>{nextStep.title}</h2>
+                    <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>{nextStep.body}</p>
+                  </div>
+
+                  <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)' }} />
+
+                  <div className="flex flex-col gap-3">
+                    <div className="flex items-center gap-3">
+                      <span style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28,
+                        borderRadius: '50%', background: 'var(--teal-50)', color: 'var(--brand)', flexShrink: 0,
+                      }}
+                      >
+                        <Icon name="send" size={14} />
+                      </span>
+                      <span style={{ flex: 1, fontSize: 'var(--fs-sm)' }}>Bạn gửi ứng tuyển</span>
+                      <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{formatChatTime(application.createdAt)}</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span style={{
+                        display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28,
+                        borderRadius: '50%', border: 'var(--bw) solid var(--border)', color: 'var(--text-muted)', flexShrink: 0,
+                      }}
+                      >
+                        <Icon name={nextStep.pendingIcon} size={14} />
+                      </span>
+                      <span style={{ flex: 1, fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)' }}>{nextStep.pendingLabel}</span>
+                    </div>
+                  </div>
+                </Card>
+
+                <PriceNegotiationPanel
+                  applicationId={application.applicationId}
+                  posterName={application.posterName}
+                  taskBudgetAmount={application.taskBudgetAmount}
+                  applicationCreatedAt={application.createdAt}
+                  onChanged={onRefresh}
+                />
+
+                <Card padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <h2 style={{ fontSize: 'var(--fs-h3)', margin: 0 }}>Ứng tuyển của bạn</h2>
+                    <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Gửi lúc {formatDateTime(application.createdAt)}</span>
+                  </div>
+                  {application.message ? (
+                    <div style={{
+                      fontSize: 'var(--fs-sm)', color: 'var(--text-body)', background: 'var(--bg-subtle)',
+                      borderRadius: 'var(--r-md)', padding: 'var(--sp-3)',
+                    }}
+                    >
+                      {application.message}
+                    </div>
+                  ) : (
+                    <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Bạn không để lại lời nhắn.</p>
+                  )}
+
+                  <div className="flex items-center gap-3 flex-wrap" style={{ paddingTop: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
+                    <Button
+                      variant="secondary" size="sm" icon="message-square"
+                      onClick={() => navigate(`/tin-nhan/${application.applicationId}`, { state: { counterpartName: application.posterName } })}
+                    >
+                      Nhắn tin
+                    </Button>
+                    {application.status === 'NEEDS_RECONFIRM' && (
+                      <Button size="sm" icon="refresh-cw" onClick={() => navigate(`/tim-viec/${application.taskId}`)}>Ứng tuyển lại</Button>
+                    )}
+                    {application.status === 'INQUIRING' && application.taskStatus === 'OPEN' && (
+                      <Button size="sm" icon="send" disabled={busy} onClick={handleApplyFromInquiry}>{busy ? 'Đang gửi…' : 'Ứng tuyển'}</Button>
+                    )}
+                    {application.status === 'TIME_CHANGED_NEEDS_RECONFIRM' && application.taskStatus === 'OPEN' && (
+                      <Button size="sm" icon="check" disabled={busy} onClick={handleReconfirm}>{busy ? 'Đang xác nhận…' : 'Vẫn nhận việc'}</Button>
+                    )}
+                    {(application.status === 'PENDING' || application.status === 'TIME_CHANGED_NEEDS_RECONFIRM') && application.taskStatus === 'OPEN' && (
+                      <Button variant="danger" size="sm" icon="undo-2" disabled={busy} onClick={() => setConfirmWithdrawOpen(true)}>{busy ? 'Đang rút…' : 'Rút ứng tuyển'}</Button>
+                    )}
+                  </div>
+                  <p style={{ margin: 0, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    Ứng tuyển đã gửi không sửa trực tiếp được — giá chỉ đổi qua thương lượng với người đăng. Rút ứng tuyển trước khi được chọn không ảnh hưởng điểm uy tín.
+                  </p>
+                </Card>
+
+                <Card padding="var(--sp-5)">
+                  <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-4)' }}>Người đăng việc</h2>
+                  <div className="flex items-center gap-3">
+                    <Avatar name={application.posterName ?? 'Người đăng'} size={56} />
+                    <span style={{ fontSize: 'var(--fs-body)', fontWeight: 'var(--fw-bold)' }}>{application.posterName ?? 'Người đăng việc'}</span>
+                  </div>
+                </Card>
+              </>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-4" style={{ position: 'sticky', top: 'var(--sp-5)' }}>
+            {application.hasBooking ? (
+              <Card padding="var(--sp-5)" className="flex items-center gap-3">
+                <Avatar name={application.posterName ?? 'Người đăng'} size={44} />
+                <div className="flex-1">
+                  <strong style={{ fontSize: 'var(--fs-body)' }}>{application.posterName ?? 'Người đăng việc'}</strong>
+                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Người đăng việc</div>
+                </div>
+              </Card>
+            ) : priceBase != null ? (
+              <Card tone="money" padding="var(--sp-5)">
+                <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
+                  <Icon name="wallet" size={15} />
+                  Bạn sẽ nhận nếu được chọn
+                </div>
+                <div style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-black)', marginBottom: 'var(--sp-3)' }}>
+                  {formatVnd(priceBase * (1 - PLATFORM_FEE_RATE))}
+                </div>
+                <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                  Tính trên giá {application.agreedPriceAmount != null ? 'đã thống nhất' : 'người đăng đưa ra'}. Phí nền tảng 8% chỉ áp dụng trên giá ban đầu — chi phí phát sinh sau này không tính phí.
+                </p>
+                <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
+                <DataRow label="Giá đề nghị" value={formatVnd(priceBase)} numeric />
+                <DataRow label="Phí nền tảng 8%" value={`-${formatVnd(priceBase * PLATFORM_FEE_RATE)}`} numeric />
+                <DataRow label="Bạn nhận" value={formatVnd(priceBase * (1 - PLATFORM_FEE_RATE))} numeric strong />
+              </Card>
+            ) : (
+              <Card padding="var(--sp-5)">
+                <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Bạn sẽ nhận nếu được chọn</div>
+                <span style={{
+                  display: 'flex', alignItems: 'center', gap: 'var(--sp-2)', fontSize: 'var(--fs-h3)',
+                  fontWeight: 'var(--fw-bold)', color: 'var(--amber-700)',
+                }}
+                >
+                  <Icon name="handshake" size={20} />
+                  Thoả thuận trực tiếp
+                </span>
+                <p style={{ margin: 0, marginTop: 'var(--sp-1)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+                  Mức tiền sẽ chốt qua trao đổi giá với người đăng.
+                </p>
+              </Card>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {infoOpen && (
+        <DialogViewport>
+          <Dialog title={application.taskTitle} subtitle={application.categoryName} onClose={() => setInfoOpen(false)} style={{ maxWidth: 640 }}>
+            <div style={{ maxHeight: 'calc(100vh - 200px)', overflowY: 'auto', paddingRight: 'var(--sp-1)' }}>
+              <div className="flex flex-col gap-4">
+                {application.taskImageUrls.length > 0 && (
+                  <Button
+                    variant="secondary" size="sm" icon="image"
+                    onClick={() => lightbox.open(application.taskImageUrls, 0)}
+                    style={{ alignSelf: 'flex-start' }}
+                  >
+                    Xem ảnh ({application.taskImageUrls.length})
+                  </Button>
+                )}
+                <p style={{ fontSize: 'var(--fs-body)', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>{application.taskDescription}</p>
+                <DataRow label="Địa chỉ" value={application.taskAddressText} />
+                {application.taskLocationType && <DataRow label="Loại địa điểm" value={LOCATION_TYPE_LABELS[application.taskLocationType]} />}
+                {application.taskArrivalNotes && <DataRow label="Lưu ý khi tới nơi" value={application.taskArrivalNotes} />}
+                <DataRow label="Tình trạng vật tư" value={SUPPLIES_STATUS_LABELS[application.taskSuppliesStatus]} />
+                {application.taskSuppliesNote && <DataRow label="Mô tả thêm về vật tư" value={application.taskSuppliesNote} />}
+                <DataRow label={application.taskBudgetAmount != null ? 'Ngân sách ban đầu' : 'Ngân sách'} value={formatBudget(application.taskBudgetAmount)} numeric />
+                <DataRow label="Thời gian mong muốn" value={application.taskScheduledAt ? formatDateTime(application.taskScheduledAt) : 'Chưa xác định'} />
+                <DataRow label="Ứng tuyển lúc" value={formatDateTime(application.createdAt)} />
+              </div>
+            </div>
+          </Dialog>
+
+          {lightbox.viewerUrl && (
+            <ImageLightbox
+              url={lightbox.viewerUrl}
+              zoom={lightbox.viewerZoom}
+              rotation={lightbox.viewerRotation}
+              onClose={lightbox.close}
+              onZoomIn={lightbox.zoomIn}
+              onZoomOut={lightbox.zoomOut}
+              onRotate={lightbox.rotate}
+              index={lightbox.index}
+              total={lightbox.total}
+              onNext={lightbox.next}
+              onPrev={lightbox.prev}
+              onGoTo={lightbox.goTo}
+            />
+          )}
+        </DialogViewport>
+      )}
+
+      {confirmWithdrawOpen && (
+        <DialogViewport>
+          <Dialog
+            title="Rút ứng tuyển việc này?"
+            subtitle="Người đăng việc sẽ không còn thấy bạn trong danh sách ứng viên. Bạn có thể ứng tuyển lại nếu việc vẫn đang mở."
+            onClose={() => setConfirmWithdrawOpen(false)}
+            footer={(
+              <>
+                <Button variant="secondary" style={{ flex: 1 }} onClick={() => setConfirmWithdrawOpen(false)} disabled={busy}>Đóng</Button>
+                <Button variant="danger" style={{ flex: 1 }} disabled={busy} onClick={handleWithdraw}>
+                  {busy ? 'Đang rút…' : 'Rút ứng tuyển'}
+                </Button>
+              </>
+            )}
+          />
+        </DialogViewport>
+      )}
+    </AppShell>
+  )
+}
+
 /**
  * Chi tiet 1 viec + form gui ung tuyen (UC10) - Tasker. Viec goi that qua getFeedTask() (module
  * Task, khong con la findMockFeedJob - xem docs/TASK-MODULE-SPLIT.md), yeu cau chung chi va
@@ -68,6 +491,10 @@ interface RequirementRow {
  * dang hoang, xem TaskFeedItemResponse. Chi role TASKER vao duoc (RoleGuard o App.tsx).
  * locationType/arrivalNotes/suppliesStatus/suppliesNote (2026-09-14) hien bang DataRow, an
  * han khi null/rong - cung du lieu Poster da khai bao luc dang viec (PostTaskPage.tsx).
+ * Mo rong 2026-10-05: neu Tasker da co don ung tuyen cho task nay (getMyApplications(), xem
+ * "myApp" ben duoi), trang hien nhanh AppliedJobView (quan ly don/PostAssignmentFlow) thay cho
+ * toan bo form ung tuyen - ApplicationRow/ApplicationDetailDialog cua TaskerJobsPage.tsx dieu
+ * huong "Xem chi tiet"/"Vao viec" sang day thay vi mo dialog tai cho.
  */
 export function TaskerJobDetailPage() {
   const { jobId } = useParams()
@@ -75,6 +502,19 @@ export function TaskerJobDetailPage() {
   const [job, setJob] = useState<TaskFeedItemResponse | null | undefined>(undefined)
   const { ready, categories, kycStatus, kycVerified } = useTaskerEligibility()
   const lightbox = useImageLightbox()
+
+  // Da co don ung tuyen cho task nay chua (them 2026-10-05) - neu co, trang nay hien nhanh
+  // "quan ly don da co" (AppliedJobView) thay cho form ung tuyen ben duoi, bat ke getFeedTask()
+  // (danh cho luot "chua ung tuyen") co tim thay task hay khong - vd mot khi da duoc chon
+  // (hasBooking) task co the khong con browse duoc nua nhung don ung tuyen van con that.
+  const [myApp, setMyApp] = useState<MyApplicationResponse | null | undefined>(undefined)
+  const refreshMyApp = () => {
+    if (!jobId) { setMyApp(null); return }
+    getMyApplications()
+      .then((apps) => setMyApp(apps.find((a) => a.taskId === jobId) ?? null))
+      .catch(() => setMyApp(null))
+  }
+  useEffect(refreshMyApp, [jobId])
 
   const [requirements, setRequirements] = useState<CategoryCertificateRequirementResponse[] | null>(null)
   const [myCertifications, setMyCertifications] = useState<CertificationDetailResponse[] | null>(null)
@@ -120,6 +560,18 @@ export function TaskerJobDetailPage() {
       .then(([reqs, certs]) => { setRequirements(reqs); setMyCertifications(certs) })
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được yêu cầu chứng chỉ.'))
   }, [category])
+
+  if (myApp === undefined) {
+    return (
+      <AppShell navValue="feed" title="Chi tiết việc">
+        <p style={{ fontSize: 'var(--fs-body)', color: 'var(--text-muted)' }}>Đang tải…</p>
+      </AppShell>
+    )
+  }
+
+  if (myApp) {
+    return <AppliedJobView application={myApp} onRefresh={refreshMyApp} />
+  }
 
   if (job === undefined) {
     return (

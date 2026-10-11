@@ -57,11 +57,16 @@ export interface TaskResponse {
   status: TaskStatus
   // Ly do admin tu choi - chi co gia tri khi status === 'REJECTED' (xem TaskResponse.java).
   rejectionReason: string | null
+  // Ly do Poster tu huy - chi co gia tri khi status === 'CANCELLED' (xem TaskResponse.java).
+  cancelReason: string | null
   imageUrls: string[]
   createdAt: string
   updatedAt: string
   // So don ung tuyen dang PENDING (cho Poster xac nhan/tu choi) - dung de loc tab "Can xu ly" o MyTasksPage.
   pendingApplicantCount: number
+  // So don dang INQUIRING (hoi them, chua chinh thuc ung tuyen) - dung o the danh sach "Viec cua
+  // toi" (2026-10-06, yeu cau nguoi dung) de hien "X ung tuyen · Y hoi them" khi task con OPEN.
+  inquiringApplicantCount: number
   // Ngan sach (Tang 2, UC07) co dang bi khoa hay khong - true khi con BAT KY don
   // PENDING/INQUIRING/INVITED/TIME_CHANGED_NEEDS_RECONFIRM nao, RONG hon pendingApplicantCount
   // (chi dem PENDING) - dung o EditTaskDialog.tsx, yeu cau nguoi dung 2026-09-30.
@@ -73,6 +78,44 @@ export interface TaskResponse {
   // Id don ung tuyen da duoc chon o UC11 cho task nay, null neu chua ASSIGNED - them 2026-10-02
   // de TaskDetailDialog goi duoc getExtraCostSummary() cho dung application.
   winningApplicationId: string | null
+  // Task ASSIGNED nay co dang can Poster xu ly hay khong (2026-10-06) - true khi Tasker da bao
+  // xong (cho xac nhan hoan tat) hoac co chi phi phat sinh dang cho duyet. LUON false neu task
+  // chua ASSIGNED - dung o MyTasksPage.tsx de 1 task co the nam dong thoi o ca tab "Da giao" lan
+  // "Can ban xu ly".
+  needsPosterAction: boolean
+  // "Chi phi da chot" (2026-10-06, yeu cau nguoi dung) = gia chot luc "Chon nguoi nay" + tong chi
+  // phi phat sinh da duyet - null neu task chua ASSIGNED (chua co booking), FE fallback ve
+  // budgetAmount/"Thoa thuan" trong truong hop do.
+  finalAmount: number | null
+  // Ten hien thi cua Tasker da duoc chon o UC11 cho task nay (2026-10-06, yeu cau nguoi dung) -
+  // dung o the danh sach "Viec cua toi" de hien "ai da nhan viec nay" thay cho so luong ung vien
+  // khi task da ASSIGNED. null neu task chua ASSIGNED hoac Tasker chua tung tao ho so.
+  taskerName: string | null
+  // Tom tat anh huong cua lan Poster doi "Thoi gian mong muon" gan nhat con hieu luc (2026-10-06,
+  // yeu cau nguoi dung) - null neu task chua tung bi doi gio, HOAC khong con ai dang
+  // TIME_CHANGED_NEEDS_RECONFIRM nua (xem Javadoc TimeChangeSummaryResponse.java - chi hien sau
+  // khi da co ung vien o trang thai cho xac nhan lai). Dung o header khoi "Ung vien" TaskDetailPage.tsx.
+  timeChangeSummary: TimeChangeSummaryResponse | null
+  // So don ung tuyen "moi" (createdAt sau moc Poster xem gan nhat cho task nay, 2026-10-10, yeu
+  // cau nguoi dung) - dung o the cong viec trong "Viec cua toi" (TaskRow.tsx) de bao hieu ngay
+  // tren danh sach, khong doi mo vao chi tiet moi thay co ung vien moi. Xem Javadoc
+  // TaskResponse.newApplicantCount (BE).
+  newApplicantCount: number
+  // Poster da TUNG bam vao mo trang chi tiet cong viec nay chua (2026-10-10, yeu cau nguoi dung) -
+  // true ngay sau lan dau mo trang chi tiet, khong bao gio tro lai false. false cho task vua tao.
+  // Dung o the cong viec trong "Viec cua toi" (TaskRow.tsx) de in dam + cham dau dong thong bao
+  // "can xu ly" khi false, chu thuong khi true - xem Javadoc TaskResponse.posterHasViewed (BE).
+  posterHasViewed: boolean
+}
+
+// Khop vn.taskconnect.task.dto.response.TimeChangeSummaryResponse.java.
+export interface TimeChangeSummaryResponse {
+  changedAt: string
+  fromScheduledAt: string | null
+  toScheduledAt: string | null
+  waitingCount: number
+  reconfirmedCount: number
+  withdrawnCount: number
 }
 
 // Phuong thuc thanh toan Poster chon luc UC11 "Chon nguoi nay" (quyet dinh nguoi dung
@@ -80,6 +123,23 @@ export interface TaskResponse {
 // thong; FEE_ONLY_ESCROW chi giu 8% phi nen tang, 92% con lai hai ben tu thanh toan ngoai he
 // thong, he thong khong quan ly.
 export type PaymentMethod = 'FULL_ESCROW' | 'FEE_ONLY_ESCROW'
+
+// Khop dung vn.taskconnect.booking.api.BookingStatus - PENDING_ESCROW la gia tri CU (khong con
+// duong nao tao ra tu 2026-10-02, giu de tuong thich). CONFIRMED/AWAITING_CONFIRMATION/COMPLETED
+// la vong doi hoan tat THAT (2026-10-05, quyet dinh nguoi dung, 2 buoc khong timeout) - xem
+// reportApplicationDone()/confirmApplicationCompletion() ben duoi. MOVING/ARRIVED/WORKING them
+// 2026-10-07 (vong doi di chuyen/lam viec that, chen giua CONFIRMED va AWAITING_CONFIRMATION) -
+// xem startBookingMoving()/markBookingArrived()/startBookingWorking() ben duoi. KHONG co
+// CANCELLED - huy booking da CONFIRMED van ngoai pham vi (Payment chua co release()/refund()
+// nao ca).
+export type BookingStatus =
+  | 'PENDING_ESCROW'
+  | 'CONFIRMED'
+  | 'MOVING'
+  | 'ARRIVED'
+  | 'WORKING'
+  | 'AWAITING_CONFIRMATION'
+  | 'COMPLETED'
 
 export interface TaskImageUploadUrlResponse {
   uploadUrl: string
@@ -124,9 +184,9 @@ export function updateTask(taskId: string, payload: UpdateTaskPayload) {
   return apiFetch<TaskResponse>(`/tasks/${taskId}`, { method: 'PATCH', body: payload })
 }
 
-/** Poster tu huy cong viec cua chinh minh (UC07) - tu do khi con OPEN/PENDING_REVIEW, khong phan biet co ung vien hay khong. */
-export function cancelTask(taskId: string) {
-  return apiFetch<void>(`/tasks/${taskId}/cancel`, { method: 'PATCH' })
+/** Poster tu huy cong viec cua chinh minh (UC07) - tu do khi con OPEN/PENDING_REVIEW, khong phan biet co ung vien hay khong. Ly do huy bat buoc phai co. */
+export function cancelTask(taskId: string, cancelReason: string) {
+  return apiFetch<void>(`/tasks/${taskId}/cancel`, { method: 'PATCH', body: { cancelReason } })
 }
 
 /** Xin presigned PUT URL rieng tu de tu tai 1 anh minh hoa cong viec len S3, cung mau avatar/KYC/chung chi. */
@@ -316,6 +376,31 @@ export interface TaskApplicationResponse {
   // ACCEPTED) - hasBooking (tu BookingFacade.findByApplicationId ben BE) moi la tin hieu dung
   // "da duoc chon", dung de an nut Chon nguoi nay/Tu choi va doi badge trang thai.
   hasBooking: boolean
+  // null khi hasBooking=false, nguoc lai la trang thai THAT cua booking (2026-10-05) - dung de
+  // PostAssignmentFlow.tsx biet dang o buoc nao khi tai lai trang, khong phai tu bia state cuc bo.
+  bookingStatus: BookingStatus | null
+  // Lich su cac moc dang chu y cua don nay (2026-10-06, yeu cau nguoi dung) - theo thu tu thoi
+  // gian tang dan, dung de suy ra banner thong bao nao dang hien tren the ung vien, xem
+  // deriveApplicantBanner() o TaskCandidatesPage.tsx.
+  events: TaskApplicationEventResponse[]
+}
+
+// Khop vn.taskconnect.task.api.TaskApplicationEventType.java.
+export type TaskApplicationEventType = 'CREATED' | 'WITHDRAWN' | 'TIME_RECONFIRMED' | 'PRICE_PROPOSAL_ACCEPTED'
+
+// Khop vn.taskconnect.task.dto.response.TaskApplicationEventResponse.java. causedByTimeChange chi
+// khac false voi WITHDRAWN/TIME_RECONFIRMED (event do xay ra sau 1 lan Poster doi scheduledAt).
+// isNewSinceLastView chi co y nghia voi CREATED/WITHDRAWN - 2 loai "thoang qua", bien mat sau khi
+// Poster roi va quay lai trang (xem markApplicantsViewed ben duoi); TIME_RECONFIRMED/
+// PRICE_PROPOSAL_ACCEPTED luon false, 2 loai do hien lien tuc toi khi bi thay the boi 1 event
+// moi hon.
+export interface TaskApplicationEventResponse {
+  type: TaskApplicationEventType
+  occurredAt: string
+  amount: number | null
+  actor: TaskApplicationInitiator | null
+  causedByTimeChange: boolean
+  isNewSinceLastView: boolean
 }
 
 /** Ket qua UC11 "Chon nguoi nay" - dung cho POST .../confirm. Khop dung ConfirmApplicationResponse.java. */
@@ -364,6 +449,9 @@ export interface MyApplicationResponse {
   // ACCEPTED) - hasBooking (tu BookingFacade.findByApplicationId ben BE) moi la tin hieu dung
   // "da duoc chon", dung de xep tab "Da nhan" thay vi dua vao status.
   hasBooking: boolean
+  // null khi hasBooking=false, nguoc lai la trang thai THAT cua booking (2026-10-05) - dung de
+  // PostAssignmentFlow.tsx biet dang o buoc nao khi tai lai trang, khong phai tu bia state cuc bo.
+  bookingStatus: BookingStatus | null
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */
@@ -422,6 +510,27 @@ export function getMyApplications() {
 /** Poster xem danh sach ung vien cua 1 cong viec cua chinh minh. */
 export function getTaskApplicants(taskId: string) {
   return apiFetch<TaskApplicationResponse[]>(`/tasks/${taskId}/applications`)
+}
+
+/**
+ * Poster vua roi trang "Chi tiet cong viec" (2026-10-06, yeu cau nguoi dung) - doi moc da xem
+ * danh sach ung vien sang bay gio, lam banner "moi"/"vua rut" het hien o lan xem tiep theo. Goi
+ * fire-and-forget (bo qua loi) tu cleanup cua useEffect khi TaskDetailPage.tsx unmount - xem
+ * Javadoc TaskApplicationService.markApplicantsViewed().
+ */
+export function markApplicantsViewed(taskId: string) {
+  return apiFetch<void>(`/tasks/${taskId}/applications/mark-viewed`, { method: 'POST' })
+}
+
+/**
+ * Poster vua mo trang "Chi tiet cong viec" nay (2026-10-10, yeu cau nguoi dung) - doi
+ * posterHasViewed sang true vinh vien, lam dong thong bao "can xu ly" cua task nay tren the
+ * "Viec cua toi" chuyen tu dam/co dau cham sang chu thuong o lan xem tiep theo. Goi
+ * fire-and-forget (bo qua loi) ngay khi TaskDetailPage.tsx mo xong - xem Javadoc
+ * TaskService.markTaskViewedByPoster() (BE).
+ */
+export function markTaskViewed(taskId: string) {
+  return apiFetch<void>(`/tasks/${taskId}/mark-viewed`, { method: 'POST' })
 }
 
 /**
@@ -605,5 +714,79 @@ export function createExtraCostImageUploadUrl(applicationId: string, contentType
   return apiFetch<ExtraCostImageUploadUrlResponse>(`/tasks/applications/${applicationId}/extra-cost-images/upload-url`, {
     method: 'POST',
     body: { contentType },
+  })
+}
+
+// --- Vong doi hoan tat Booking (quyet dinh nguoi dung 2026-10-05) - Tasker bao da xong, Poster
+// xac nhan hoan tat. 2 buoc, KHONG co timeout tu dong (neu Poster khong phan hoi, booking treo o
+// AWAITING_CONFIRMATION vo thoi han). Tu 2026-10-07, "Xac nhan hoan tat" CUNG giai ngan THAT
+// ngay trong cung luoc goi (xem platformFee/taskerNetAmount tren BookingSummaryResponse) - chi
+// danh gia hai chieu la VAN mo phong cuc bo trong PostAssignmentFlow.tsx - xem
+// docs/PROGRESS-BOOKING-MODULE.md.
+
+/** Khop dung BookingSummary.java. */
+export interface BookingSummaryResponse {
+  id: string
+  applicationId: string
+  taskId: string
+  posterId: string
+  taskerId: string
+  feeBaseAmount: number
+  paymentMethod: PaymentMethod
+  status: BookingStatus
+  scheduledAt: string | null
+  // Chi khac null tren ket qua tra ve cua confirmApplicationCompletion() (giai ngan THAT vua
+  // thanh cong ngay luc do, 2026-10-07) - cac ham khac luon tra null cho 2 truong nay.
+  platformFee: number | null
+  taskerNetAmount: number | null
+}
+
+/** Tasker bam "Bat dau di chuyen" - Booking chuyen CONFIRMED -> MOVING. */
+export function startBookingMoving(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/start-moving`, {
+    method: 'POST',
+  })
+}
+
+/** Tasker bam "Toi da den noi" - Booking chuyen MOVING -> ARRIVED. */
+export function markBookingArrived(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/arrived`, {
+    method: 'POST',
+  })
+}
+
+/** Tasker bam "Bat dau lam" - Booking chuyen ARRIVED -> WORKING. */
+export function startBookingWorking(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/start-working`, {
+    method: 'POST',
+  })
+}
+
+/**
+ * Tasker gui vi tri hien tai - goi dinh ky tu luc MOVING (xem useGeolocationReporter.ts), dung
+ * de Poster thay marker di chuyen live qua WebSocket (useBookingLocationSocket.ts).
+ */
+export function updateBookingTaskerLocation(applicationId: string, lat: number, lng: number) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/location`, {
+    method: 'PATCH',
+    body: { lat, lng },
+  })
+}
+
+/** Tasker bam "Bao da xong" - Booking chuyen WORKING -> AWAITING_CONFIRMATION, cho Poster xac nhan. */
+export function reportApplicationDone(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/report-done`, {
+    method: 'POST',
+  })
+}
+
+/**
+ * Poster bam "Xac nhan hoan tat" - Booking chuyen AWAITING_CONFIRMATION -> COMPLETED, dong thoi
+ * Task chuyen COMPLETED va giai ngan THAT cho Tasker (xem platformFee/taskerNetAmount tren
+ * response, 2026-10-07).
+ */
+export function confirmApplicationCompletion(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/confirm-complete`, {
+    method: 'POST',
   })
 }

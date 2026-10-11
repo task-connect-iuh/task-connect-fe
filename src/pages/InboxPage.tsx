@@ -10,6 +10,7 @@ import { DataRow } from '@ds/components/marketplace/DataRow'
 import { Dialog } from '@ds/components/feedback/Dialog'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
+import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
 import { Textarea } from '@ds/components/forms/Textarea'
@@ -27,6 +28,7 @@ import {
   getApplicationChatStatus,
   getInbox,
   getMessages,
+  markChannelRead,
   pinMessage,
   reactToMessage,
   recallMessage,
@@ -200,6 +202,10 @@ type ChatTaskDetailSource =
 interface ChatContactHint {
   counterpartName?: string | null
   counterpartAvatarUrl?: string | null
+  // True khi man goi toi (vd CandidateCard o TaskCandidatesPage.tsx, nut "Đề xuất giá" tren the
+  // ung vien/dang hoi them) muon tu dong mo PriceProposalDialog ngay khi vao khung chat, thay vi
+  // bat Poster phai bam lai nut "Đề xuất giá" trong composer (yeu cau nguoi dung 2026-10-06).
+  openProposalDialog?: boolean
 }
 
 /**
@@ -547,10 +553,28 @@ function ThreadListItem({ item, active, onSelect }: ThreadListItemProps) {
       <Avatar name={item.counterpartName ?? 'Người dùng'} src={item.counterpartAvatarUrl ?? undefined} size={40} />
       <div className="flex-1" style={{ minWidth: 0 }}>
         <div className="flex items-baseline gap-2">
-          <strong style={{ fontSize: 'var(--fs-body)', flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-            {item.counterpartName ?? 'Người dùng'}
-          </strong>
+          <div className="flex items-center gap-1" style={{ flex: 1, minWidth: 0 }}>
+            <strong style={{ fontSize: 'var(--fs-body)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {item.counterpartName ?? 'Người dùng'}
+            </strong>
+            {item.status === 'OPEN' && item.hasBooking && (
+              <Icon name="check-circle" size={14} title="Đang thực hiện" style={{ color: 'var(--brand)', flexShrink: 0 }} />
+            )}
+          </div>
           <span className="tc-num" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{formatChatTime(item.lastMessageAt)}</span>
+          {!active && item.unreadCount > 0 && (
+            <span
+              className="tc-num"
+              style={{
+                minWidth: 18, height: 18, padding: '0 5px', borderRadius: 'var(--r-pill)',
+                background: 'var(--brand)', color: 'var(--text-on-brand)', fontSize: 'var(--fs-xs)',
+                fontWeight: 'var(--fw-semibold)', display: 'inline-flex', alignItems: 'center',
+                justifyContent: 'center', flexShrink: 0,
+              }}
+            >
+              {item.unreadCount > 9 ? '9+' : item.unreadCount}
+            </span>
+          )}
         </div>
         <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--teal-700)', fontWeight: 'var(--fw-semibold)', display: 'block' }}>
           {item.taskTitle}
@@ -625,6 +649,9 @@ export function InboxPage() {
   const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false)
   const [composerActionBusy, setComposerActionBusy] = useState(false)
   const [posterConfirmOpen, setPosterConfirmOpen] = useState(false)
+  // Xac nhan truoc khi rut ung tuyen tu khung chat (yeu cau nguoi dung 2026-10-06) - dong bo voi
+  // TaskerJobsPage.tsx/TaskerJobDetailPage.tsx, hanh dong huy khong dao nguoc duoc.
+  const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false)
   // Chi phi phat sinh (quyet dinh nguoi dung 2026-10-02) - summary tai lai moi khi doi hoi thoai
   // VA chi khi paymentMethod cua booking la FULL_ESCROW (xem useEffect ben duoi), null nghia la
   // chua tai/khong ap dung cho hoi thoai dang mo.
@@ -680,13 +707,38 @@ export function InboxPage() {
       .catch((error) => setMessagesError(error instanceof ApiError ? error.message : 'Không tải được nội dung hội thoại.'))
   }
 
+  /**
+   * Danh dau 1 hoi thoai da doc - goi khi mo khung chat VA moi lan co tin nhan moi toi trong luc
+   * khung chat do dang mo (xem onMessage cua useChatSocket ben duoi), giong hanh vi cac app chat
+   * khac (Messenger/Zalo): dang xem thi khong bao gio dong lai "chua doc". Cap nhat lac quan
+   * unreadCount=0 ngay trong items, khong doi refreshInbox() tron vong qua WS (them 2026-10-04).
+   */
+  const markRead = (applicationId: string) => {
+    markChannelRead(applicationId)
+      .then(() => setItems((prev) => prev?.map((item) => (
+        item.applicationId === applicationId ? { ...item, unreadCount: 0 } : item
+      )) ?? prev))
+      .catch(() => { /* badge se tu dung lai o lan refreshInbox ke tiep neu loi tam thoi */ })
+  }
+
   useEffect(() => {
     setMessages(null)
     setMessagesError('')
     setTaskContext(null)
     setTaskDetailSource(null)
     setExtraCostSummary(null)
-    if (selectedApplicationId) refreshMessages(selectedApplicationId)
+    if (selectedApplicationId) {
+      refreshMessages(selectedApplicationId)
+      markRead(selectedApplicationId)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedApplicationId])
+
+  // Tu mo PriceProposalDialog khi duoc dieu huong toi voi state.openProposalDialog (xem
+  // ChatContactHint) - chi chay 1 lan moi khi doi hoi thoai (dependency selectedApplicationId),
+  // nen dong dialog roi khong tu bat lai du location.state van con nguyen.
+  useEffect(() => {
+    if (selectedApplicationId && contactHint?.openProposalDialog) setProposalDialogOpen(true)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedApplicationId])
 
@@ -745,6 +797,10 @@ export function InboxPage() {
     applicationId: selectedApplicationId ?? null,
     onMessage: (message) => {
       setMessages((prev) => (prev ? mergeMessage(prev, message) : [message]))
+      // onMessage chi nhan duoc tin cua dung kenh dang subscribe (topic rieng theo
+      // selectedApplicationId, xem useChatSocket) - nen tin moi toi day nghia la khung chat nay
+      // dang mo, mark-as-read ngay de badge khong bao gio hien tren hoi thoai dang xem.
+      if (selectedApplicationId) markRead(selectedApplicationId)
       // SYSTEM message co the di kem 1 thay doi proposalStatus AM THAM tren chinh tin de xuat
       // (backend chi tra ve/publish SYSTEM message, khong publish rieng tin de xuat da doi -
       // xem ChatService.appendProposalOutcomeSystemMessage) - lam moi lai toan bo de chac chan
@@ -1034,6 +1090,7 @@ export function InboxPage() {
 
   const handleWithdraw = () => {
     if (!selectedItem) return
+    setWithdrawConfirmOpen(false)
     runApplicationAction(
       withdrawApplication(selectedItem.taskId, selectedItem.applicationId),
       'Đã rút ứng tuyển.',
@@ -1240,9 +1297,6 @@ export function InboxPage() {
                   <strong style={{ fontSize: 'var(--fs-body)', display: 'block' }}>
                     {selectedItem?.counterpartName ?? noChannelStatus?.counterpartName ?? contactHint?.counterpartName ?? 'Cuộc trò chuyện mới'}
                   </strong>
-                  {(selectedItem ?? noChannelStatus) && (
-                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{(selectedItem ?? noChannelStatus)?.taskTitle}</span>
-                  )}
                 </div>
                 {chatBlocked && blockedReasonLabel && <Badge tone="neutral" icon="lock">{blockedReasonLabel}</Badge>}
               </div>
@@ -1430,7 +1484,7 @@ export function InboxPage() {
                           <IconButton
                             icon="undo-2" label={composerActionBusy ? 'Đang rút…' : 'Rút ứng tuyển'}
                             title={composerActionBusy ? 'Đang rút…' : 'Rút ứng tuyển'}
-                            size="sm" variant="outline" disabled={composerActionBusy} onClick={handleWithdraw}
+                            size="sm" variant="outline" disabled={composerActionBusy} onClick={() => setWithdrawConfirmOpen(true)}
                             style={{ color: 'var(--danger)', border: 'var(--bw) solid var(--danger)' }}
                           />
                         )}
@@ -1663,6 +1717,24 @@ export function InboxPage() {
           onClose={() => setPosterConfirmOpen(false)}
           onConfirmed={handleConfirmCandidate}
         />
+      )}
+
+      {withdrawConfirmOpen && (
+        <DialogViewport>
+          <Dialog
+            title="Rút ứng tuyển việc này?"
+            subtitle="Người đăng việc sẽ không còn thấy bạn trong danh sách ứng viên. Bạn có thể ứng tuyển lại nếu việc vẫn đang mở."
+            onClose={() => setWithdrawConfirmOpen(false)}
+            footer={(
+              <>
+                <Button variant="secondary" style={{ flex: 1 }} onClick={() => setWithdrawConfirmOpen(false)} disabled={composerActionBusy}>Đóng</Button>
+                <Button variant="danger" style={{ flex: 1 }} disabled={composerActionBusy} onClick={handleWithdraw}>
+                  {composerActionBusy ? 'Đang rút…' : 'Rút ứng tuyển'}
+                </Button>
+              </>
+            )}
+          />
+        </DialogViewport>
       )}
 
       {historyOpen && selectedApplicationId && (
