@@ -22,6 +22,9 @@ import { TaskerFeedPage } from '../pages/TaskerFeedPage.tsx'
 import { TaskerJobDetailPage } from '../pages/TaskerJobDetailPage.tsx'
 import { TaskerSkillsPage } from '../pages/TaskerSkillsPage.tsx'
 import { TermsPage } from '../pages/TermsPage.tsx'
+import { PaymentReturnPage } from '../pages/PaymentReturnPage.tsx'
+import { ThanhToanTamGiuPage } from '../pages/ThanhToanTamGiuPage.tsx'
+import { ThuNhapPage } from '../pages/ThuNhapPage.tsx'
 import { VerifyEmailPage } from '../pages/VerifyEmailPage.tsx'
 import { AuthBootstrap } from './AuthBootstrap.tsx'
 import { GuestGuard } from './GuestGuard.tsx'
@@ -118,6 +121,57 @@ function App() {
           element={(
             <RoleGuard allow={['poster']}>
               <TaskCandidatesPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/viec-cua-toi/:taskId/thanh-toan/:applicationId"
+          element={(
+            <RoleGuard allow={['poster']}>
+              <ThanhToanTamGiuPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/thu-nhap"
+          element={(
+            <RoleGuard allow={['tasker']}>
+              <ThuNhapPage />
+            </RoleGuard>
+          )}
+        />
+        {/* PayOS dieu huong ve dung 4 duong dan nay sau thanh toan/huy (xem Javadoc
+            PaymentFacadeImpl.holdInitial()/topUpToTarget() phia backend, cau hinh returnUrl/
+            cancelUrl) - PaymentReturnPage.tsx tu dieu huong tiep ve dung ThanhToanTamGiuPage.tsx. */}
+        <Route
+          path="/payment/return"
+          element={(
+            <RoleGuard allow={['poster']}>
+              <PaymentReturnPage variant="return" />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/payment/cancel"
+          element={(
+            <RoleGuard allow={['poster']}>
+              <PaymentReturnPage variant="cancel" />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/payment/topup-return"
+          element={(
+            <RoleGuard allow={['poster']}>
+              <PaymentReturnPage variant="topup-return" />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/payment/topup-cancel"
+          element={(
+            <RoleGuard allow={['poster']}>
+              <PaymentReturnPage variant="topup-cancel" />
             </RoleGuard>
           )}
         />

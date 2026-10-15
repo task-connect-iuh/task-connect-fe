@@ -17,6 +17,7 @@ import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
 import { DirectionsModal } from '../components/DirectionsModal.tsx'
 import { ImageLightbox } from '../components/ImageLightbox.tsx'
+import { PlatformFeeObligationBanner } from '../features/tasks/components/PlatformFeeObligationBanner.tsx'
 import { applyFromInquiry, getMyApplications, reconfirmApplication, withdrawApplication } from '../api/tasks.ts'
 import type { MyApplicationResponse, TaskApplicationStatus } from '../api/tasks.ts'
 import { acceptInvite, declineInvite, getMyInvites } from '../api/matching.ts'
@@ -413,7 +414,7 @@ function ApplicationRow({
         )}
         <div style={{ marginLeft: 'auto' }} />
         {application.status !== 'REJECTED' && (
-          <Button variant="ghost" size="sm" icon="receipt-text" disabled title="Ví chưa khả dụng">Xem giao dịch</Button>
+          <Button variant="ghost" size="sm" icon="receipt-text" onClick={() => navigate('/thu-nhap')}>Xem thu nhập</Button>
         )}
       </div>
 
@@ -799,6 +800,7 @@ export function TaskerJobsPage() {
       actions={<Button icon="layout-list" onClick={() => navigate('/tim-viec')}>Tìm việc mới</Button>}
     >
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
+      <PlatformFeeObligationBanner />
 
       <div style={{ display: 'grid', gridTemplateColumns: '2.3fr 1fr', gap: 'var(--sp-6)', alignItems: 'start' }}>
         <div className="flex flex-col gap-5">
@@ -907,14 +909,11 @@ export function TaskerJobsPage() {
           </Card>
 
           <Card tone="money" padding="var(--sp-5)">
-            <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Thu nhập theo trạng thái</div>
-            <DataRow label="Đang tạm giữ" value="—" numeric strong />
-            <DataRow label="Chờ thanh toán" value="—" numeric />
-            <DataRow label="Phí nền tảng dự kiến" value="—" numeric />
-            <Button block variant="money" size="sm" icon="banknote-arrow-down" disabled title="Ví chưa khả dụng" style={{ marginTop: 'var(--sp-3)' }}>Mở ví</Button>
-            <p style={{ margin: 0, marginTop: 'var(--sp-2)', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Xem trước giao diện — số liệu tạm giữ/giải ngân thật sẽ có khi module Thanh toán hoàn thiện.
+            <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Thu nhập</div>
+            <p style={{ margin: 0, fontSize: 'var(--fs-sm)', lineHeight: 1.6, color: 'var(--text-body)' }}>
+              Tiền công tự chuyển về ngân hàng ngay khi người đăng xác nhận hoàn tất - xem sổ thu nhập đầy đủ ở trang riêng.
             </p>
+            <Button block variant="money" size="sm" icon="hand-coins" style={{ marginTop: 'var(--sp-3)' }} onClick={() => navigate('/thu-nhap')}>Xem thu nhập</Button>
           </Card>
 
           <Alert tone="info" title="Nhận nhiều việc không làm tăng thứ hạng">

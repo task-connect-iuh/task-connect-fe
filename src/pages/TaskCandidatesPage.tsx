@@ -454,10 +454,15 @@ export function ConfirmDialog({ taskerName, feeBase, onClose, onConfirmed }: Con
     getSystemParameters().then((params) => setPlatformFeeRate(params.platformFeeRate)).catch(() => { /* giu null, an phan mo ta PA2 neu chua tai duoc */ })
   }, [])
 
+  // feeOnlyAmount (quyet dinh nguoi dung 2026-10-15, doi luong FEE_ONLY_ESCROW thanh "tra tien
+  // mat" that su) KHONG con la so tien giu NGAY luc giao viec nua - day la so Tasker se tu no lai
+  // phi nen tang cho TaskConnect SAU KHI Poster "Xac nhan hoan tat" (xem ThanhToanTamGiuPage.tsx
+  // khong con dung cho PA nay, thay bang man rieng Tasker tu tra sau). heldAmount = 0 cho PA nay
+  // vi KHONG co gi duoc giu qua PayOS luc chon Tasker.
   const feeOnlyAmount = platformFeeRate != null ? Math.floor(feeBase * platformFeeRate) : null
   const directAmount = feeOnlyAmount != null ? feeBase - feeOnlyAmount : null
-  const methodLabel = method === 'FULL_ESCROW' ? 'Giữ toàn bộ qua hệ thống' : 'Chỉ giữ phí nền tảng'
-  const heldAmount = method === 'FULL_ESCROW' ? feeBase : feeOnlyAmount
+  const methodLabel = method === 'FULL_ESCROW' ? 'Giữ toàn bộ qua hệ thống' : 'Trả tiền mặt'
+  const heldAmount = method === 'FULL_ESCROW' ? feeBase : 0
 
   return (
     <DialogViewport>
@@ -491,11 +496,11 @@ export function ConfirmDialog({ taskerName, feeBase, onClose, onConfirmed }: Con
                   value="FEE_ONLY_ESCROW"
                   checked={method === 'FEE_ONLY_ESCROW'}
                   onChange={() => setMethod('FEE_ONLY_ESCROW')}
-                  label={`Chỉ giữ phí nền tảng${feeOnlyAmount != null ? ` — tạm giữ ${formatVnd(feeOnlyAmount)} ngay` : ''}`}
+                  label="Trả tiền mặt — không giữ tiền qua hệ thống"
                   description={
-                    directAmount != null
-                      ? `${formatVnd(directAmount)} còn lại hai bên tự thanh toán trực tiếp ngoài hệ thống — hệ thống không quản lý phần này.`
-                      : 'Phần còn lại hai bên tự thanh toán trực tiếp ngoài hệ thống — hệ thống không quản lý phần này.'
+                    directAmount != null && feeOnlyAmount != null
+                      ? `Toàn bộ ${formatVnd(feeBase)} hai bên tự thanh toán trực tiếp bằng tiền mặt, hệ thống không giữ đồng nào. Sau khi bạn xác nhận hoàn tất, Tasker tự nộp phí nền tảng ${formatVnd(feeOnlyAmount)} cho TaskConnect trong vòng 3 ngày.`
+                      : 'Hai bên tự thanh toán trực tiếp bằng tiền mặt, hệ thống không giữ đồng nào. Sau khi bạn xác nhận hoàn tất, Tasker tự nộp phí nền tảng cho TaskConnect trong vòng 3 ngày.'
                   }
                 />
               </div>
@@ -513,7 +518,7 @@ export function ConfirmDialog({ taskerName, feeBase, onClose, onConfirmed }: Con
                 {formatVnd(feeBase)}
               </span>
               <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--amber-700)', display: 'block', marginTop: 4 }}>
-                {methodLabel}{heldAmount != null ? ` · tạm giữ ngay ${formatVnd(heldAmount)}` : ''}
+                {methodLabel}{heldAmount != null && heldAmount > 0 ? ` · tạm giữ ngay ${formatVnd(heldAmount)}` : ''}
               </span>
             </div>
             <Alert tone="info" title="Các ứng viên còn lại">
@@ -569,12 +574,23 @@ export function TaskCandidatesPage() {
 
   const handleConfirmed = (paymentMethod: PaymentMethod) => {
     if (!taskId || !confirmTarget) return
-    setProcessingId(confirmTarget.id)
-    confirmApplication(taskId, confirmTarget.id, paymentMethod)
-      .then(() => {
-        useToastStore.getState().pushToast('success', 'Đã chọn Tasker này cho công việc.')
-        setConfirmTarget(null)
-        refresh()
+    const applicationId = confirmTarget.id
+    setProcessingId(applicationId)
+    confirmApplication(taskId, applicationId, paymentMethod)
+      .then((result) => {
+        if (result.paymentMethod === 'FEE_ONLY_ESCROW') {
+          // Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - booking da CONFIRMED thang,
+          // KHONG co gi de thanh toan qua PayOS ngay luc nay (Tasker chi no phi nen tang SAU khi
+          // nghiem thu xong) - dieu huong thang ve trang viec, KHONG qua ThanhToanTamGiuPage.tsx.
+          useToastStore.getState().pushToast('success', 'Đã giao việc cho Tasker này.')
+          navigate(`/viec-cua-toi/${taskId}`)
+          return
+        }
+        // Booking vua tao con PENDING_ESCROW (tich hop PayOS that) - CHUA giu duoc tien, Poster
+        // phai thanh toan qua checkoutUrl truoc khi lugt giao viec duoc xac nhan that su. Dieu
+        // huong thang sang trang thanh toan thay vi chi toast "da chon" roi refresh (truoc day
+        // bo qua checkoutUrl hoan toan, Poster khong biet can thanh toan - xem tasks.ts).
+        navigate(`/viec-cua-toi/${taskId}/thanh-toan/${applicationId}`)
       })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận thất bại, thử lại sau.'))
       .finally(() => setProcessingId(null))

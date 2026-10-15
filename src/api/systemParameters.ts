@@ -19,6 +19,9 @@ export interface SystemParametersResponse {
   chatFileMaxSizeMb: number
   chatVoiceMaxDurationSeconds: number
   chatVoiceMaxSizeMb: number
+  // Them 2026-10-14 (Checkpoint 10) - han thanh toan escrow tinh bang phut (V70, mac dinh 15),
+  // dung de ThanhToanTamGiuPage.tsx hien dem nguoc, khong hardcode.
+  escrowPaymentTimeoutMinutes: number
 }
 
 /** Doc cac nguong van hanh cong khai (moi tai khoan da dang nhap goi duoc) - GET /api/v1/system-parameters. */

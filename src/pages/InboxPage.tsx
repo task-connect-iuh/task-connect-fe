@@ -744,15 +744,14 @@ export function InboxPage() {
 
   /**
    * Tong hop "Tien cua viec nay" phan chi phi phat sinh (quyet dinh nguoi dung 2026-10-02) - CHI
-   * tai khi hoi thoai da ASSIGNED va booking chon FULL_ESCROW (API van tra duoc cho FEE_ONLY_ESCROW
-   * nhung khong co y nghia hien thi, xem Javadoc BE ExtraCostMoneySummaryResponse) - tranh goi API
-   * thua cho phan lon hoi thoai (OPEN/chua co booking/PA khac). Goi lai khi 2 truong dung de gate
-   * (taskStatus/paymentMethod) doi, khong phai moi lan selectedItem doi tham chieu (vd
+   * tai khi hoi thoai da ASSIGNED, tranh goi API thua cho phan lon hoi thoai (OPEN/chua co
+   * booking). Tu 2026-10-15 (quyet dinh nguoi dung) dung duoc cho CA FULL_ESCROW lan
+   * FEE_ONLY_ESCROW (luong "tra tien mat") - KHONG con gate rieng theo paymentMethod o day nua.
+   * Goi lai khi taskStatus doi, khong phai moi lan selectedItem doi tham chieu (vd
    * needsResponse/lastMessageAt doi lien tuc khi co tin nhan moi).
    */
   const refreshExtraCostSummary = () => {
-    if (!selectedApplicationId || !selectedItem || selectedItem.taskStatus !== 'ASSIGNED'
-      || selectedItem.paymentMethod !== 'FULL_ESCROW') {
+    if (!selectedApplicationId || !selectedItem || selectedItem.taskStatus !== 'ASSIGNED') {
       setExtraCostSummary(null)
       return
     }
@@ -1147,12 +1146,25 @@ export function InboxPage() {
 
   const handleConfirmCandidate = (paymentMethod: PaymentMethod) => {
     if (!selectedItem) return
-    runApplicationAction(
-      confirmApplication(selectedItem.taskId, selectedItem.applicationId, paymentMethod),
-      'Đã chọn Tasker này cho công việc.',
-      'Xác nhận thất bại, thử lại sau.',
-      () => setPosterConfirmOpen(false),
-    )
+    const { taskId, applicationId } = selectedItem
+    // Khong dung runApplicationAction() o day (luon toast "thanh cong" roi dung yen tai cho) -
+    // booking vua tao con PENDING_ESCROW (tich hop PayOS that), phai dieu huong sang trang thanh
+    // toan de Poster thay checkoutUrl, giong TaskCandidatesPage.tsx/TaskDetailPage.tsx (xem
+    // docs/PROGRESS-PAYMENT-MODULE.md Checkpoint 10).
+    setComposerActionBusy(true)
+    confirmApplication(taskId, applicationId, paymentMethod)
+      .then((result) => {
+        setPosterConfirmOpen(false)
+        if (result.paymentMethod === 'FEE_ONLY_ESCROW') {
+          // Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - booking da CONFIRMED thang,
+          // khong co gi de thanh toan qua PayOS ngay luc nay, xem TaskCandidatesPage.tsx.
+          useToastStore.getState().pushToast('success', 'Đã giao việc cho Tasker này.')
+          return
+        }
+        navigate(`/viec-cua-toi/${taskId}/thanh-toan/${applicationId}`)
+      })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận thất bại, thử lại sau.'))
+      .finally(() => setComposerActionBusy(false))
   }
 
   /** Tasker dang 1 batch chi phi phat sinh moi - xem Javadoc ExtraCostDialog. */
@@ -1199,10 +1211,20 @@ export function InboxPage() {
     runExtraCostAction(batchId, rejectExtraCostBatch(selectedApplicationId, batchId), 'Đã từ chối khoản chi phí phát sinh.', 'Thao tác thất bại, thử lại sau.')
   }
 
-  /** Poster bam "Nạp" - dung chung id dac biet 'top-up' lam busy key (khong gan voi 1 batch cu the). */
+  /**
+   * Poster bam "Nạp" - KHONG dung runExtraCostAction() (chi toast "thanh cong" roi dung yen) vi
+   * topUpExtraCostEscrow() chi tao phien PENDING + lay checkoutUrl, CHUA thu duoc tien that -
+   * phai dieu huong sang ThanhToanTamGiuPage.tsx de Poster thanh toan qua PayOS, giong cach
+   * PostAssignmentFlow.tsx dang lam (xem docs/PROGRESS-PAYMENT-MODULE.md Checkpoint 10).
+   */
   const handleTopUpExtraCost = () => {
-    if (!selectedApplicationId) return
-    runExtraCostAction('top-up', topUpExtraCostEscrow(selectedApplicationId), 'Đã nạp thêm.', 'Nạp thêm thất bại, thử lại sau.')
+    if (!selectedApplicationId || !selectedItem) return
+    const taskId = selectedItem.taskId
+    setExtraCostActionBusyId('top-up')
+    topUpExtraCostEscrow(selectedApplicationId)
+      .then(() => navigate(`/viec-cua-toi/${taskId}/thanh-toan/${selectedApplicationId}?topup=1`))
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Nạp thêm thất bại, thử lại sau.'))
+      .finally(() => setExtraCostActionBusyId(null))
   }
 
   // "Chon nguoi nay" tu khung chat - dung KHOP dieu kien canConfirm cua CandidateCard
@@ -1514,8 +1536,9 @@ export function InboxPage() {
                         )}
                         {/* "De xuat gia" chi con y nghia TRUOC khi ASSIGNED (thuong luong gia chot) - sau
                             ASSIGNED doi thanh "Chi phi phat sinh" (quyet dinh nguoi dung 2026-10-02),
-                            CHI Tasker thay va CHI khi booking chon FULL_ESCROW (PA FEE_ONLY_ESCROW da
-                            thanh toan 92% ngoai he thong tu dau, khong can ghi nhan gi them o day). */}
+                            CHI Tasker thay. Tu 2026-10-15 (quyet dinh nguoi dung) dung duoc cho CA
+                            FULL_ESCROW lan FEE_ONLY_ESCROW (luong "tra tien mat") - batch duyet xong
+                            cong thang vao tong tien mat, khong can "Nap" (xem TaskExtraCostService). */}
                         {selectedItem?.taskStatus !== 'ASSIGNED' && (
                           <IconButton
                             icon="hand-coins" label="Đề xuất giá" title="Đề xuất giá" size="sm" variant="outline"
@@ -1523,8 +1546,7 @@ export function InboxPage() {
                             style={{ color: 'var(--brand-strong)', border: 'var(--bw) solid var(--brand-strong)' }}
                           />
                         )}
-                        {selectedItem?.taskStatus === 'ASSIGNED' && selectedItem.viewerRole === 'TASKER'
-                          && selectedItem.paymentMethod === 'FULL_ESCROW' && (
+                        {selectedItem?.taskStatus === 'ASSIGNED' && selectedItem.viewerRole === 'TASKER' && (
                           <IconButton
                             icon="receipt" label="Chi phí phát sinh" title="Chi phí phát sinh" size="sm" variant="outline"
                             disabled={!!extraCostSummary?.pendingBatch} onClick={() => setExtraCostDialogOpen(true)}
@@ -1614,16 +1636,7 @@ export function InboxPage() {
                 {posterFeeBase != null && platformFeeRate != null && (
                   <>
                     <DataRow
-                      label={
-                        selectedItem?.paymentMethod === 'FEE_ONLY_ESCROW' ? (
-                          <>
-                            {`Phí nền tảng (${Math.round(platformFeeRate * 100)}%)`}
-                            <span style={{ display: 'block', marginTop: 'var(--sp-1)' }}>
-                              <Badge tone="money" icon="lock">Đã tạm giữ</Badge>
-                            </span>
-                          </>
-                        ) : `Phí nền tảng (${Math.round(platformFeeRate * 100)}%)`
-                      }
+                      label={`Phí nền tảng (${Math.round(platformFeeRate * 100)}%)`}
                       value={`−${formatVnd(posterFeeBase * platformFeeRate)}`}
                       numeric
                     />
@@ -1634,11 +1647,14 @@ export function InboxPage() {
                     />
                     {selectedItem?.paymentMethod === 'FEE_ONLY_ESCROW' && (
                       <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.55, marginTop: 'var(--sp-1)' }}>
-                        {formatVnd(posterFeeBase * (1 - platformFeeRate))} còn lại hai bên tự thanh toán trực tiếp ngoài hệ thống — hệ thống không quản lý phần này.
+                        Việc này trả tiền mặt trực tiếp — hệ thống không giữ đồng nào. Sau khi nghiệm thu xong, tasker tự nộp phí nền tảng cho TaskConnect (tính trên giá chốt + chi phí phát sinh đã đồng ý, nếu có).
                       </p>
                     )}
                   </>
                 )}
+                {/* Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - ExtraCostBreakdownCard
+                    tu dieu chinh copy/an nut "Nap" theo paymentMethod (xem Javadoc component), nen
+                    hien cho ca 2 phuong thuc o day. */}
                 {extraCostSummary && selectedItem && (
                   <ExtraCostBreakdownCard
                     summary={extraCostSummary}

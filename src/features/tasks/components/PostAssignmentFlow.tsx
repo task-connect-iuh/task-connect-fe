@@ -15,15 +15,17 @@ import {
   approveExtraCostBatch,
   confirmApplicationCompletion,
   getExtraCostSummary,
+  getPlatformFeeObligation,
   markBookingArrived,
   rejectExtraCostBatch,
   reportApplicationDone,
+  requestPlatformFeeObligationCheckoutLink,
   startBookingMoving,
   startBookingWorking,
   topUpExtraCostEscrow,
   withdrawExtraCostBatch,
 } from '../../../api/tasks.ts'
-import type { BookingStatus, ExtraCostMoneySummaryResponse } from '../../../api/tasks.ts'
+import type { BookingStatus, ExtraCostMoneySummaryResponse, PlatformFeeObligationSummary } from '../../../api/tasks.ts'
 import { getSystemParameters } from '../../../api/systemParameters.ts'
 import { ApiError } from '../../../api/client.ts'
 import { useToastStore } from '../../../stores/useToastStore.ts'
@@ -44,6 +46,11 @@ type TravelStatus = 'CONFIRMED' | 'MOVING' | 'ARRIVED' | 'WORKING'
 
 interface PostAssignmentFlowProps {
   role: 'POSTER' | 'TASKER'
+  // Dung de dieu huong sang ThanhToanTamGiuPage.tsx khi Poster bam "Nap" chi phi phat sinh
+  // (them Checkpoint 10) - chi thuc su dung o nhanh POSTER (ExtraCostBreakdownCard chi hien nut
+  // Nap voi viewerRole POSTER), nhung khai bao bat buoc o ca 2 ben cho don gian (Tasker truyen
+  // application.taskId co san, khong dung toi).
+  taskId: string
   otherName: string
   scheduledAt: string | null
   addressText: string
@@ -128,7 +135,7 @@ function formatClockTime(iso: string | null) {
  * tai lai trang moi thay duoc.
  */
 export function PostAssignmentFlow({
-  role, otherName, scheduledAt, addressText, lat, lng, chatHref, winningApplicationId, feeBaseAmount,
+  role, taskId, otherName, scheduledAt, addressText, lat, lng, chatHref, winningApplicationId, feeBaseAmount,
   bookingStatus, onRefresh, onStageChange,
 }: PostAssignmentFlowProps) {
   const navigate = useNavigate()
@@ -210,6 +217,34 @@ export function PostAssignmentFlow({
     getExtraCostSummary(winningApplicationId).then(setExtraCostSummary).catch(() => setExtraCostSummary(null))
   }
   useEffect(refreshExtraCostSummary, [winningApplicationId])
+
+  // Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - FEE_ONLY_ESCROW tu day KHONG con giu
+  // gi qua PayOS luc giao viec nua, nen cac doan copy "da tam giu"/"giai ngan" o duoi day deu SAI
+  // cho payment method nay. Suy paymentMethod tu extraCostSummary (co san, khong can prop rieng).
+  const paymentMethod = extraCostSummary?.paymentMethod ?? 'FULL_ESCROW'
+  const isCash = paymentMethod === 'FEE_ONLY_ESCROW'
+
+  // Nghia vu nop phi nen tang (chi Tasker can xem/thanh toan) - tai lai khi vua vao stage
+  // 'payout'/'rated' (nghiem thu xong) va la booking tien mat, cung dieu kien voi reviewPair o
+  // duoi. Poster khong goi (khong phai nguoi tra khoan nay).
+  const [feeObligation, setFeeObligation] = useState<PlatformFeeObligationSummary | null>(null)
+  const [feeObligationBusy, setFeeObligationBusy] = useState(false)
+  useEffect(() => {
+    if (isPoster || !winningApplicationId || !isCash || (stage !== 'payout' && stage !== 'rated')) return
+    getPlatformFeeObligation(winningApplicationId).then(setFeeObligation).catch(() => setFeeObligation(null))
+  }, [isPoster, winningApplicationId, isCash, stage])
+
+  const handlePayPlatformFee = () => {
+    if (!winningApplicationId) return
+    setFeeObligationBusy(true)
+    requestPlatformFeeObligationCheckoutLink(winningApplicationId)
+      .then((obligation) => {
+        setFeeObligation(obligation)
+        if (obligation?.checkoutUrl) window.open(obligation.checkoutUrl, '_blank')
+      })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Không tạo được link thanh toán, thử lại sau.'))
+      .finally(() => setFeeObligationBusy(false))
+  }
 
   const runExtraCostAction = (batchId: string, action: Promise<ExtraCostMoneySummaryResponse>, failMessage: string) => {
     setExtraCostActionBusyId(batchId)
@@ -320,7 +355,9 @@ export function PostAssignmentFlow({
                 {travelStatus === 'ARRIVED' && `${otherName} đã đến nơi`}
               </h2>
               <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                {travelStatus === 'CONFIRMED' && `Tiền ${formatVnd(feeBase)} đã được tạm giữ. Bạn chưa phải làm gì thêm cho đến khi tasker bắt đầu di chuyển — nếu cần đổi giờ, hãy nhắn tasker trước.`}
+                {travelStatus === 'CONFIRMED' && (isCash
+                  ? `Việc này trả tiền mặt trực tiếp ${formatVnd(feeBase)} cho tasker, hệ thống không giữ khoản này. Bạn chưa phải làm gì thêm cho đến khi tasker bắt đầu di chuyển — nếu cần đổi giờ, hãy nhắn tasker trước.`
+                  : `Tiền ${formatVnd(feeBase)} đã được tạm giữ. Bạn chưa phải làm gì thêm cho đến khi tasker bắt đầu di chuyển — nếu cần đổi giờ, hãy nhắn tasker trước.`)}
                 {travelStatus === 'MOVING' && 'Vị trí cập nhật trực tiếp trên bản đồ bên dưới.'}
                 {travelStatus === 'ARRIVED' && 'Tasker đang kiểm tra tình trạng trước khi bắt đầu làm.'}
               </p>
@@ -390,12 +427,13 @@ export function PostAssignmentFlow({
             <>
               <h2 style={{ fontSize: 'var(--fs-h3)' }}>{otherName} báo đã xong · kiểm tra và nghiệm thu</h2>
               <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                Khi bạn xác nhận, {formatVnd(requiredTotal)} được giải ngân cho tasker. Nếu có vấn đề, hãy nhắn
-                trước khi xác nhận.
+                {isCash
+                  ? `Việc này trả tiền mặt trực tiếp, hệ thống không giữ gì để giải ngân. Khi bạn xác nhận hoàn tất, tasker sẽ tự nộp phí nền tảng cho TaskConnect. Nếu có vấn đề, hãy nhắn trước khi xác nhận.`
+                  : `Khi bạn xác nhận, ${formatVnd(requiredTotal)} được giải ngân cho tasker. Nếu có vấn đề, hãy nhắn trước khi xác nhận.`}
               </p>
               <div className="flex gap-3 flex-wrap items-center">
                 <Button icon="check" disabled={completing} onClick={handleConfirmCompletion}>
-                  Xác nhận hoàn tất · trả {formatVnd(requiredTotal)}
+                  {isCash ? 'Xác nhận hoàn tất' : `Xác nhận hoàn tất · trả ${formatVnd(requiredTotal)}`}
                 </Button>
                 <Button variant="secondary" icon="message-square" onClick={() => navigate(chatHref)}>Nhắn {otherName}</Button>
               </div>
@@ -414,7 +452,7 @@ export function PostAssignmentFlow({
         </Card>
       )}
 
-      {(stage === 'payout' || stage === 'rated') && (
+      {(stage === 'payout' || stage === 'rated') && !isCash && (
         <Card tone="money" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
           <div className="flex items-center gap-3 flex-wrap">
             <Icon name="badge-check" size={22} />
@@ -422,18 +460,50 @@ export function PostAssignmentFlow({
             <StatusPill status="RELEASED" />
           </div>
           <h2 style={{ fontSize: 'var(--fs-h3)' }}>
-            {isPoster ? `Đã giải ngân cho ${otherName}` : `${net != null ? formatVnd(net) : ''} đã vào ví của bạn`}
+            {isPoster ? `Đã giải ngân cho ${otherName}` : `${net != null ? formatVnd(net) : ''} đang chuyển về ngân hàng của bạn`}
           </h2>
           <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
             {isPoster
               ? `Bạn đã trả đủ ${formatVnd(requiredTotal)}. Việc đã xong về mặt thanh toán.`
-              : 'Vào ví vừa xong. Bạn có thể rút về ngân hàng khi ví hoạt động.'}
+              : 'Tiền công tự chuyển ngay về tài khoản ngân hàng đã liên kết, không cần bấm rút - xem chi tiết ở Thu nhập của tôi.'}
           </p>
           {!isPoster && (
             <div className="flex gap-3 flex-wrap">
-              <Button variant="money" icon="landmark" disabled title="Ví chưa khả dụng">Rút về ngân hàng</Button>
-              <Button variant="secondary" icon="wallet" disabled title="Ví chưa khả dụng">Xem ví</Button>
+              <Button variant="money" icon="hand-coins" onClick={() => navigate('/thu-nhap')}>Xem thu nhập</Button>
             </div>
+          )}
+        </Card>
+      )}
+
+      {/* Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - thay cho the "Giai ngan" o tren
+          (khong ap dung vi khong co gi de giai ngan), hien nghia vu Tasker tu nop phi nen tang
+          cho TaskConnect sau khi Poster nghiem thu xong. CHI Tasker thay (Poster da tra het bang
+          tien mat truc tiep, khong lien quan khoan nay). */}
+      {(stage === 'payout' || stage === 'rated') && isCash && !isPoster && (
+        <Card tone="money" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+          <div className="flex items-center gap-3 flex-wrap">
+            <Icon name="receipt" size={22} />
+            <span className="tc-label" style={{ flex: 1 }}>Phí nền tảng</span>
+            {feeObligation && <StatusPill status={feeObligation.status === 'PAID' ? 'RELEASED' : feeObligation.status === 'OVERDUE' ? 'FAILED' : 'PENDING'} />}
+          </div>
+          {feeObligation && feeObligation.status !== 'PAID' ? (
+            <>
+              <h2 style={{ fontSize: 'var(--fs-h3)' }}>Bạn cần tự nộp {formatVnd(feeObligation.amount)}</h2>
+              <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
+                {feeObligation.status === 'OVERDUE'
+                  ? `Đã quá hạn (${new Date(feeObligation.dueAt).toLocaleString('vi-VN')}) - bạn sẽ không nhận được việc mới cho đến khi nộp xong.`
+                  : `Hạn nộp: ${new Date(feeObligation.dueAt).toLocaleString('vi-VN')}. Việc này trả tiền mặt trực tiếp nên bạn tự nộp phần phí nền tảng cho TaskConnect.`}
+              </p>
+              <div className="flex gap-3 flex-wrap">
+                <Button variant="money" icon="credit-card" disabled={feeObligationBusy} onClick={handlePayPlatformFee}>
+                  {feeObligationBusy ? 'Đang tạo link…' : `Thanh toán ${formatVnd(feeObligation.amount)}`}
+                </Button>
+              </div>
+            </>
+          ) : feeObligation?.status === 'PAID' ? (
+            <h2 style={{ fontSize: 'var(--fs-h3)' }}>Đã nộp đủ phí nền tảng {formatVnd(feeObligation.amount)}</h2>
+          ) : (
+            <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-muted)' }}>Đang tải…</p>
           )}
         </Card>
       )}
@@ -454,7 +524,17 @@ export function PostAssignmentFlow({
             topUpBusy={extraCostActionBusyId === 'top-up'}
             actionBusyBatchId={extraCostActionBusyId}
             onViewPendingInChat={() => navigate(chatHref)}
-            onTopUp={() => runExtraCostAction('top-up', topUpExtraCostEscrow(winningApplicationId), 'Nạp thêm thất bại, thử lại sau.')}
+            onTopUp={() => {
+              setExtraCostActionBusyId('top-up')
+              topUpExtraCostEscrow(winningApplicationId)
+                // topUpExtraCostEscrow() tao phien PayOS PENDING cho dung phan chenh lech - dieu
+                // huong sang ThanhToanTamGiuPage (cung man voi luc tao booking lan dau, chi doi
+                // copy qua ?topup=1) de Poster thanh toan that, thay vi chi cap nhat summary tai
+                // cho roi khong co cach nao mo checkoutUrl (truoc day bo qua field nay hoan toan).
+                .then(() => navigate(`/viec-cua-toi/${taskId}/thanh-toan/${winningApplicationId}?topup=1`))
+                .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Nạp thêm thất bại, thử lại sau.'))
+                .finally(() => setExtraCostActionBusyId(null))
+            }}
             onApprove={(batchId) => runExtraCostAction(batchId, approveExtraCostBatch(winningApplicationId, batchId), 'Thao tác thất bại, thử lại sau.')}
             onReject={(batchId) => runExtraCostAction(batchId, rejectExtraCostBatch(winningApplicationId, batchId), 'Thao tác thất bại, thử lại sau.')}
             onWithdraw={(batchId) => runExtraCostAction(batchId, withdrawExtraCostBatch(winningApplicationId, batchId), 'Thu hồi thất bại, thử lại sau.')}

@@ -248,6 +248,7 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
             {application.hasBooking ? (
               <PostAssignmentFlow
                 role="TASKER"
+                taskId={application.taskId}
                 otherName={application.posterName ?? 'Người đăng việc'}
                 scheduledAt={application.taskScheduledAt}
                 addressText={application.taskAddressText}

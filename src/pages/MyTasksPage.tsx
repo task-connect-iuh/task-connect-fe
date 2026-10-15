@@ -238,6 +238,9 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
             <DataRow label="Thời gian mong muốn" value={task.scheduledAt ? formatDateTime(task.scheduledAt) : 'Chưa xác định'} />
             <DataRow label="Đăng lúc" value={formatDateTime(task.createdAt)} />
 
+            {/* Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - ExtraCostBreakdownCard tu
+                dieu chinh copy/an nut "Nap" theo paymentMethod (xem Javadoc component), nen hien
+                cho ca 2 phuong thuc o day. */}
             {extraCostSummary && task.winningApplicationId && (
               <ExtraCostBreakdownCard
                 summary={extraCostSummary}
@@ -245,7 +248,17 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
                 topUpBusy={extraCostActionBusyId === 'top-up'}
                 actionBusyBatchId={extraCostActionBusyId}
                 onViewPendingInChat={() => { onClose(); navigate(`/tin-nhan/${task.winningApplicationId}`) }}
-                onTopUp={() => runExtraCostAction('top-up', topUpExtraCostEscrow(task.winningApplicationId!), 'Nạp thêm thất bại, thử lại sau.')}
+                onTopUp={() => {
+                  // Khong dung runExtraCostAction() (chi toast roi dung yen) - phai dieu huong
+                  // sang ThanhToanTamGiuPage.tsx de Poster thanh toan qua PayOS, cung mau voi
+                  // PostAssignmentFlow.tsx/InboxPage.tsx (xem docs/PROGRESS-PAYMENT-MODULE.md
+                  // Checkpoint 10).
+                  setExtraCostActionBusyId('top-up')
+                  topUpExtraCostEscrow(task.winningApplicationId!)
+                    .then(() => { onClose(); navigate(`/viec-cua-toi/${task.id}/thanh-toan/${task.winningApplicationId}?topup=1`) })
+                    .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Nạp thêm thất bại, thử lại sau.'))
+                    .finally(() => setExtraCostActionBusyId(null))
+                }}
                 onApprove={(batchId) => runExtraCostAction(batchId, approveExtraCostBatch(task.winningApplicationId!, batchId), 'Thao tác thất bại, thử lại sau.')}
                 onReject={(batchId) => runExtraCostAction(batchId, rejectExtraCostBatch(task.winningApplicationId!, batchId), 'Thao tác thất bại, thử lại sau.')}
                 onWithdraw={(batchId) => runExtraCostAction(batchId, withdrawExtraCostBatch(task.winningApplicationId!, batchId), 'Thu hồi thất bại, thử lại sau.')}

@@ -14,6 +14,7 @@ import { StatusPill } from '@ds/components/marketplace/StatusPill'
 import { TaskCard } from '@ds/components/marketplace/TaskCard'
 import { TrustScore } from '@ds/components/marketplace/TrustScore'
 import { AppShell } from '../components/AppShell.tsx'
+import { PlatformFeeObligationBanner } from '../features/tasks/components/PlatformFeeObligationBanner.tsx'
 import { toKycStatusState, useTaskerEligibility } from '../features/tasker/useTaskerEligibility.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
 
@@ -157,6 +158,7 @@ function TaskerOverview() {
 
   return (
     <div className="flex flex-col gap-5">
+      <PlatformFeeObligationBanner />
       {ready && kycStatus !== 'VERIFIED' && (
         <KycStatus
           state={toKycStatusState(kycStatus)}

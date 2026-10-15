@@ -303,13 +303,13 @@ export function TaskDetailPage() {
 
   const handleConfirmed = (paymentMethod: PaymentMethod) => {
     if (!taskId || !confirmTarget) return
-    setProcessingId(confirmTarget.id)
-    confirmApplication(taskId, confirmTarget.id, paymentMethod)
-      .then(() => {
-        useToastStore.getState().pushToast('success', 'Đã chọn Tasker này cho công việc.')
-        setConfirmTarget(null)
-        refresh()
-      })
+    const applicationId = confirmTarget.id
+    setProcessingId(applicationId)
+    // Booking vua tao con PENDING_ESCROW (tich hop PayOS that) - dieu huong sang trang thanh
+    // toan thay vi toast "da chon" roi refresh, cung sua nhu TaskCandidatesPage.tsx (xem
+    // docs/PROGRESS-PAYMENT-MODULE.md Checkpoint 10 - truoc day ca 2 noi deu bo qua checkoutUrl).
+    confirmApplication(taskId, applicationId, paymentMethod)
+      .then(() => navigate(`/viec-cua-toi/${taskId}/thanh-toan/${applicationId}`))
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận thất bại, thử lại sau.'))
       .finally(() => setProcessingId(null))
   }
@@ -558,6 +558,7 @@ export function TaskDetailPage() {
                   <>
                     <PostAssignmentFlow
                       role="POSTER"
+                      taskId={task.id}
                       otherName={winner.taskerName ?? 'Tasker'}
                       scheduledAt={task.scheduledAt}
                       addressText={task.addressText}
