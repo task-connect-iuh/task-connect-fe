@@ -126,5 +126,10 @@ export async function apiFetch<T = unknown>(path: string, { method = 'GET', body
     )
   }
 
-  return (payload?.data ?? payload) as T
+  // Khong "?? payload" (fallback ve nguyen envelope) - "data" co the HOP LE la null (vd GET
+  // .../reschedule-proposals/pending khi khong co de xuat nao dang cho, hay markChannelRead tra
+  // ApiResponse.ok(null)). "?? payload" truoc day bien moi lan data=null thanh tra ve nguyen
+  // envelope {success,data,message,...} thay vi null - phat hien 2026-10-18 khi 1 object gia
+  // (khong proposedTime/senderAccountId) bi hieu nham la "de xuat dang cho" o PostAssignmentFlow.tsx.
+  return payload?.data as T
 }

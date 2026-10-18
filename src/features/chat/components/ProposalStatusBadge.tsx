@@ -8,13 +8,14 @@ interface ProposalStatusBadgeProps {
 }
 
 /**
- * Nhan trang thai dung chung cho the PRICE_PROPOSAL va RESCHEDULE_PROPOSAL. REJECTED gom ca 2
- * truong hop "bi tu choi" va "tu thu hoi" (backend dung chung 1 gia tri ProposalStatus.REJECTED
- * cho ca 2 hanh dong, xem ChatService.withdrawPriceProposal/rejectPriceProposal) - phan biet
- * that su nam o dong SYSTEM message rieng ngay sau de xuat trong khung chat, khong o badge nay.
+ * Nhan trang thai dung chung cho the PRICE_PROPOSAL va RESCHEDULE_PROPOSAL. REJECTED va WITHDRAWN
+ * tach rieng tu 2026-10-12 (yeu cau nguoi dung, xem ChatService.rejectPriceProposal() vs
+ * withdrawPriceProposal()) - REJECTED la bi DOI PHUONG tu choi, WITHDRAWN la CHINH nguoi tao
+ * thu hoi. Truoc do ca 2 dung chung REJECTED nen badge phai dung chung 1 nhan trung lap.
  */
 export function ProposalStatusBadge({ status, mine }: ProposalStatusBadgeProps) {
   if (status === 'ACCEPTED') return <Badge tone="success" icon="check">Đã đồng ý</Badge>
+  if (status === 'WITHDRAWN') return <Badge tone="neutral" icon="undo-2">{mine ? 'Bạn đã thu hồi' : 'Đối phương đã thu hồi'}</Badge>
   if (status === 'REJECTED') return <Badge tone="neutral" icon="x">Không còn hiệu lực</Badge>
   return <Badge tone="warning" icon="clock">{mine ? 'Đang chờ đối phương' : 'Chờ bạn quyết định'}</Badge>
 }

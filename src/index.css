@@ -88,6 +88,46 @@
   background: var(--bg-sunken);
 }
 
+/* Dong thong bao dung chung giua NotificationPanel.tsx (flyout) va NotificationsPage.tsx (trang
+   day du) - ca 2 noi gop nhieu dong vao 1 khoi vien 2px duy nhat, ngan nhau bang duong ke hairline
+   thay vi moi dong la 1 Card rieng co border + khoang cach nhu truoc (yeu cau nguoi dung
+   2026-10-17). Nen theo tong (doc/chua doc/tien) phai dat o class rieng cho tung tong, khong phai
+   inline style, vi can rule :hover rieng cho tung tong - inline style luon thang CSS class nen
+   hover se khong bao gio ap dung duoc neu dat nen qua inline (xem comment .tc-home-link o tren).
+   border-bottom dat tren chinh hang, :last-child bo di hang cuoi cung trong khoi (NotificationRow
+   va the <p> nhan ngay (NotificationPanel.tsx) la con truc tiep cung 1 khoi nho dung Fragment,
+   nen :last-child nhan dung hang thong bao cuoi cung bat ke co bao nhieu nhan ngay xen giua). */
+.tc-notif-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-3) var(--sp-5);
+  cursor: pointer;
+  border-bottom: var(--bw-hair) solid var(--border-subtle);
+  transition: background var(--dur-fast) var(--ease);
+}
+.tc-notif-row:last-child {
+  border-bottom: none;
+}
+.tc-notif-row--read {
+  background: var(--surface-card);
+}
+.tc-notif-row--read:hover {
+  background: var(--bg-sunken);
+}
+.tc-notif-row--unread {
+  background: var(--brand-tint);
+}
+.tc-notif-row--unread:hover {
+  background: var(--brand-tint-strong);
+}
+.tc-notif-row--money {
+  background: var(--money-tint);
+}
+.tc-notif-row--money:hover {
+  background: var(--money-tint-strong);
+}
+
 /* Bo cuc 2 cot cua man "Tasker goi y" (SuggestedTaskersPanel.tsx) - noi dung chinh + rail
    "Viec dang moi" dinh (sticky) rong 360px, phong theo man demo "TASKER GỢI Ý & MỜI" nguoi
    dung cung cap. Sap thanh 1 cot tren man hinh hep (rail xuong duoi noi dung chinh) vi 360px

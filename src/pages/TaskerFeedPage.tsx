@@ -17,6 +17,7 @@ import { browseOpenTasks, getMyApplications } from '../api/tasks.ts'
 import type { TaskFeedItemResponse } from '../api/tasks.ts'
 import { ApiError } from '../api/client.ts'
 import { toKycStatusState, useTaskerEligibility } from '../features/tasker/useTaskerEligibility.ts'
+import { formatDistance } from './TaskerJobsPage.tsx'
 
 type SortMode = 'newest' | 'pay'
 
@@ -36,11 +37,13 @@ interface FeedJobCardProps {
 }
 
 /** The che 1 viec trong feed - phong theo bo cuc TaskRow cua MyTasksPage.tsx (Poster) de dong
- * bo giao dien giua 2 vai tro. KHONG hien khoang cach (chua co Geo, xem api/tasks.ts) va KHONG
- * hien so nguoi ung tuyen (yeu cau nguoi dung: tang bao mat, khong lo so luong doi thu canh
- * tranh cho Tasker khac xem). previouslyWithdrawn: don gan nhat cua chinh Tasker cho viec nay
- * dang WITHDRAWN - nhac lai bang Badge tone="info" (cung hang voi badge "Can chung chi"),
- * khong chan ung tuyen lai. */
+ * bo giao dien giua 2 vai tro. Chi hien khoang cach (job.distanceKm, 2026-10-15), KHONG hien
+ * dia chi day du o the - dia chi day du chi hien o trang chi tiet sau khi bam vao (yeu cau
+ * nguoi dung). Fallback ve dia chi neu Tasker chua khai bao toa do ho so (distanceKm null) de
+ * dong meta khong bi rong. KHONG hien so nguoi ung tuyen (yeu cau nguoi dung: tang bao mat,
+ * khong lo so luong doi thu canh tranh cho Tasker khac xem). previouslyWithdrawn: don gan nhat
+ * cua chinh Tasker cho viec nay dang WITHDRAWN - nhac lai bang Badge tone="info" (cung hang voi
+ * badge "Can chung chi"), khong chan ung tuyen lai. */
 function FeedJobCard({ job, eligible, previouslyWithdrawn, onClick }: FeedJobCardProps) {
   return (
     <Card
@@ -55,7 +58,10 @@ function FeedJobCard({ job, eligible, previouslyWithdrawn, onClick }: FeedJobCar
       </div>
       <strong style={{ fontSize: 'var(--fs-body-lg)', lineHeight: 1.35, color: 'var(--text-title)' }}>{job.title}</strong>
       <div className="flex flex-wrap gap-3" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
-        <span className="flex items-center gap-1"><Icon name="map-pin" size={15} />{job.addressText}</span>
+        <span className="flex items-center gap-1">
+          <Icon name="map-pin" size={15} />
+          {job.distanceKm != null ? `Cách ${formatDistance(job.distanceKm)}` : job.addressText}
+        </span>
         <span className="flex items-center gap-1"><Icon name="clock" size={15} />{formatScheduleLabel(job.scheduledAt)}</span>
       </div>
       {job.budgetAmount != null

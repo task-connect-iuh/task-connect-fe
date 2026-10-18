@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Badge } from '@ds/components/core/Badge'
@@ -41,6 +41,10 @@ interface PriceNegotiationPanelProps {
   applicationCreatedAt: string
   /** Goi lai sau moi lan gia thay doi (de xuat/dong y/tu choi/thu hoi) de trang cha refetch application (vd agreedPriceAmount o sidebar). */
   onChanged: () => void
+  /** Bao "Gia ung tuyen ban dau" (StatTile dau tien) len trang cha moi lan tinh lai - the "Ung
+   * tuyen cua ban" o TaskerJobDetailPage.tsx dung lai dung gia tri nay cho "Gia ban de nghi",
+   * tranh tinh trung lap/lech voi logic initialProposalEntry (yeu cau nguoi dung 2026-10-12). */
+  onAppliedPriceChange?: (amount: number | null) => void
 }
 
 /** 1 o so lieu trong hang 3 o dau the (Gia ung tuyen / De xuat dang mo / Gia da thong nhat). */
@@ -49,8 +53,8 @@ function StatTile({ label, value, hint, active }: { label: string; value: string
     <div
       style={{
         padding: 'var(--sp-4)', borderRadius: 'var(--r-md)',
-        border: `var(--bw) solid ${active ? 'var(--amber-400)' : 'var(--border)'}`,
-        background: active ? 'var(--money-tint)' : 'var(--bg-sunken)',
+        border: `var(--bw) solid ${active ? 'var(--border-brand)' : 'var(--border)'}`,
+        background: active ? 'var(--brand-tint)' : 'var(--bg-sunken)',
       }}
     >
       <div className="tc-label" style={{ marginBottom: 4 }}>{label}</div>
@@ -109,46 +113,92 @@ function ProposeDialog({ posterName, busy, onClose, onSubmit }: ProposeDialogPro
   )
 }
 
-/** 1 dong trong "Lich su gia" - the hien 1 de xuat (hoac chinh gia ung tuyen ban dau) va trang thai hien tai cua no. */
-function HistoryRow({ entry, isInitial, mine, posterName }: {
-  entry: TaskPriceHistoryEntryResponse
-  isInitial: boolean
-  mine: boolean
-  posterName: string | null
-}) {
-  const label = isInitial ? 'Bạn ứng tuyển' : mine ? 'Bạn đề xuất' : `${posterName ?? 'Người đăng'} đề xuất`
-  let statusNode: ReactNode
-  if (isInitial) {
-    statusNode = <Badge tone="neutral">Giá ứng tuyển</Badge>
-  } else if (entry.status === 'ACCEPTED') {
-    // Nguoi dong y luon khac nguoi de xuat (backend dam bao, xem Javadoc
-    // TaskPriceNegotiationService.acceptPriceProposal()) - "mine" la nguoi de xuat nen nguoi
-    // dong y luon la phia con lai.
-    const accepterLabel = mine ? (entry.acceptedByName ?? posterName ?? 'Người đăng') : 'Bạn'
-    statusNode = <Badge tone="success">{`${accepterLabel} đồng ý ${entry.acceptedAt ? formatChatTime(entry.acceptedAt) : ''}`}</Badge>
-  } else if (entry.status === 'REJECTED') {
-    statusNode = <Badge tone="neutral">{`${mine ? 'Người đăng' : 'Bạn'} từ chối ${formatChatTime(entry.createdAt)}`}</Badge>
-  } else {
-    statusNode = <Badge tone="warning">{mine ? 'Chờ người đăng' : 'Chờ bạn trả lời'}</Badge>
-  }
+/** So dong toi da hien cung luc truoc khi phai cuon (yeu cau nguoi dung 2026-10-12) - uoc luong
+ * tu chieu cao 1 HistoryRowShell (icon 28px + padding doc var(--sp-2)=8px moi phia). */
+const HISTORY_VISIBLE_ROWS = 5
+const HISTORY_ROW_HEIGHT_PX = 44
 
+/** Khung trinh bay dung chung cho moi dong trong "Lich su gia" - KHONG tu suy tag tu isInitial
+ * nua (xem HistoryRow va nhanh "ung tuyen theo ngan sach" o PriceNegotiationPanel), chi nhan san
+ * nhan/so tien/tag/gio de ve. */
+function HistoryRowShell({ icon, label, amount, statusNode, timeLabel, highlighted }: {
+  icon: 'send' | 'user'
+  label: string
+  amount: number | null
+  statusNode: ReactNode
+  timeLabel: string
+  highlighted: boolean
+}) {
   return (
     <div className="flex items-center gap-3" style={{ padding: 'var(--sp-2) 0' }}>
       <span style={{
         display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28,
-        borderRadius: '50%', background: mine || isInitial ? 'var(--teal-50)' : 'var(--bg-sunken)',
-        color: mine || isInitial ? 'var(--brand)' : 'var(--text-muted)', flexShrink: 0,
+        borderRadius: '50%', background: highlighted ? 'var(--teal-50)' : 'var(--bg-sunken)',
+        color: highlighted ? 'var(--brand)' : 'var(--text-muted)', flexShrink: 0,
       }}
       >
-        <Icon name={mine || isInitial ? 'send' : 'user'} size={14} />
+        <Icon name={icon} size={14} />
       </span>
       <span style={{ flex: 1, fontSize: 'var(--fs-sm)' }}>{label}</span>
-      <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)' }}>{formatVnd(entry.amount)}</span>
+      <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)' }}>
+        {amount != null ? formatVnd(amount) : 'Thoả thuận'}
+      </span>
       {statusNode}
       <span className="tc-num" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', minWidth: 70, textAlign: 'right' }}>
-        {formatChatTime(entry.createdAt)}
+        {timeLabel}
       </span>
     </div>
+  )
+}
+
+/** Tag trang thai dong y/tu choi/cho tra loi cua 1 de xuat - dung chung cho moi dong "de xuat"
+ * trong lich su, KE CA dong dau tien khi no la 1 PRICE_PROPOSAL that su (Tasker chon "De nghi
+ * mot muc khac" luc ung tuyen, xem initialProposalEntry o PriceNegotiationPanel): yeu cau nguoi
+ * dung 2026-10-12 - dong nay phai hien dung tag "Nguoi dang dong y"/"tu choi"/"Cho nguoi dang"
+ * nhu moi de xuat khac, KHONG con tag tinh "Giá ứng tuyển" rieng nua. */
+function proposalStatusBadge(entry: TaskPriceHistoryEntryResponse, mine: boolean, posterName: string | null): ReactNode {
+  if (entry.status === 'ACCEPTED') {
+    // Nguoi dong y luon khac nguoi de xuat (backend dam bao, xem Javadoc
+    // TaskPriceNegotiationService.acceptPriceProposal()) - "mine" la nguoi de xuat nen nguoi
+    // dong y luon la phia con lai.
+    const accepterLabel = mine ? (entry.acceptedByName ?? posterName ?? 'Người đăng') : 'Bạn'
+    return <Badge tone="success">{`${accepterLabel} đồng ý ${entry.acceptedAt ? formatChatTime(entry.acceptedAt) : ''}`}</Badge>
+  }
+  if (entry.status === 'WITHDRAWN') {
+    // Chi chinh nguoi tao de xuat moi duoc Thu hoi (backend chan, xem ChatService.
+    // withdrawPriceProposal()) - "mine" la nguoi tao nen nguoi thu hoi luon la chinh no.
+    return <Badge tone="neutral">{`${mine ? 'Bạn' : (posterName ?? 'Người đăng')} đã thu hồi ${formatChatTime(entry.createdAt)}`}</Badge>
+  }
+  if (entry.status === 'REJECTED') {
+    // tone="danger" (do, yeu cau nguoi dung) - rieng REJECTED, khac WITHDRAWN (neutral/xam) vi
+    // REJECTED la bi DOI PHUONG tu choi, con WITHDRAWN la chinh minh chu dong thu hoi.
+    return <Badge tone="danger">{`${mine ? 'Người đăng' : 'Bạn'} từ chối ${formatChatTime(entry.createdAt)}`}</Badge>
+  }
+  return <Badge tone="warning">{mine ? 'Chờ người đăng' : 'Chờ bạn trả lời'}</Badge>
+}
+
+/** 1 dong trong "Lich su gia" ung voi 1 TaskPriceHistoryEntryResponse that su (de xuat thuong
+ * luong, hoac de xuat gia gui ngay luc ung tuyen - xem initialLabel). */
+function HistoryRow({ entry, mine, posterName, initialLabel }: {
+  entry: TaskPriceHistoryEntryResponse
+  mine: boolean
+  posterName: string | null
+  /** True khi day la de xuat Tasker gui NGAY LUC UNG TUYEN (chon "De nghi mot muc khac" o form
+   * ung tuyen, xem apply() trong TaskApplicationService.java) - chi doi nhan hien thi thanh "Bạn
+   * ứng tuyển" thay vi "Bạn đề xuất", tag trang thai van dung proposalStatusBadge nhu moi de xuat
+   * khac. */
+  initialLabel?: boolean
+}) {
+  const label = initialLabel ? 'Bạn ứng tuyển' : mine ? 'Bạn đề xuất' : `${posterName ?? 'Người đăng'} đề xuất`
+  return (
+    <HistoryRowShell
+      icon={mine ? 'send' : 'user'}
+      label={label}
+      amount={entry.amount}
+      statusNode={proposalStatusBadge(entry, mine, posterName)}
+      timeLabel={formatChatTime(entry.createdAt)}
+      highlighted={mine}
+    />
   )
 }
 
@@ -160,13 +210,16 @@ function HistoryRow({ entry, isInitial, mine, posterName }: {
  * refPriceHistoryId). Khong them API/bang moi - tai su dung dung co che chat hien co, chi doi
  * cach trinh bay rieng cho trang nay theo mau nguoi dung gui 2026-10-06.
  */
-export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmount, applicationCreatedAt, onChanged }: PriceNegotiationPanelProps) {
+export function PriceNegotiationPanel({
+  applicationId, posterName, taskBudgetAmount, applicationCreatedAt, onChanged, onAppliedPriceChange,
+}: PriceNegotiationPanelProps) {
   const viewerAccountId = useAuthStore((state) => state.session?.account.id) ?? ''
   const [entries, setEntries] = useState<TaskPriceHistoryEntryResponse[] | null>(null)
   const [messages, setMessages] = useState<ChatMessageResponse[] | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [proposeOpen, setProposeOpen] = useState(false)
+  const historyScrollRef = useRef<HTMLDivElement | null>(null)
 
   const load = () => {
     Promise.all([getPriceHistory(applicationId), getMessages(applicationId)])
@@ -185,6 +238,28 @@ export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmo
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applicationId])
 
+  // Danh sach ve theo thu tu cu -> moi (xem load() o tren), muc "5 dong moi nhat" (yeu cau nguoi
+  // dung 2026-10-12) nghia la dong khung cuon xuong day moi lan du lieu doi - cac dong cu hon
+  // nam phia tren, cuon len moi xem duoc.
+  useEffect(() => {
+    const el = historyScrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [entries])
+
+  // Tinh lai va bao "Gia ung tuyen ban dau" len trang cha moi khi entries doi - dat TRUOC early
+  // return ben duoi (entries co the con null luc dang tai) de khong vi pham Rules of Hooks. Lap
+  // lai dung dieu kien initialProposalEntry (duoi day) o pham vi nho hon vi hook nay phai goi
+  // duoc ngay ca khi entries chua tai xong.
+  useEffect(() => {
+    if (entries == null) return
+    const initial = entries.length > 0
+      && entries[0].createdByAccountId === viewerAccountId
+      && Math.abs(new Date(entries[0].createdAt).getTime() - new Date(applicationCreatedAt).getTime()) <= 5000
+      ? entries[0]
+      : null
+    onAppliedPriceChange?.(initial ? initial.amount : taskBudgetAmount)
+  }, [entries, viewerAccountId, applicationCreatedAt, taskBudgetAmount, onAppliedPriceChange])
+
   if (error) return <Alert tone="danger" title="Không tải được dữ liệu">{error}</Alert>
   if (entries == null || messages == null) {
     return <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Đang tải…</p>
@@ -195,13 +270,40 @@ export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmo
   // luot thuong luong (xem Javadoc TaskPriceNegotiationService.proposePrice(): day la lan dau
   // tien co noi dung trong kenh). Neu entries[0] do Poster gui (vd nhan tin truoc khi Tasker
   // ung tuyen chinh thuc) thi khong khop dieu kien nay, roi ve dung ngan sach cong viec.
-  const initialEntry = entries.length > 0 && entries[0].createdByAccountId === viewerAccountId ? entries[0] : null
-  const negotiationEntries = initialEntry ? entries.slice(1) : entries
-  const openEntry = negotiationEntries.find((e) => e.status === 'PROPOSED') ?? null
-  const agreedEntry = [...negotiationEntries].reverse().find((e) => e.status === 'ACCEPTED') ?? null
+  // QUAN TRONG: backend khong co cot phan biet "tao luc apply()" voi "tao do thuong luong sau
+  // nay" - ca 2 deu di qua cung TaskPriceNegotiationService.proposePrice(). Entry luc apply()
+  // duoc tao CUNG transaction, NGAY SAU KHI TaskApplication duoc luu (xem TaskApplicationService.
+  // apply()), nen createdAt cua no luon >= applicationCreatedAt va lech khong qua vai chuc ms.
+  // Mot de xuat thuong luong that su do Tasker gui sau nay (vd khi ung tuyen theo ngan sach,
+  // khong co entry nao luc apply) la 1 request rieng, cach applicationCreatedAt it nhat vai
+  // giay - dung nguong 5s de phan biet, tranh hieu nham no la gia ung tuyen ban dau.
+  const INITIAL_ENTRY_WINDOW_MS = 5000
+  const initialProposalEntry = entries.length > 0
+    && entries[0].createdByAccountId === viewerAccountId
+    && Math.abs(new Date(entries[0].createdAt).getTime() - new Date(applicationCreatedAt).getTime()) <= INITIAL_ENTRY_WINDOW_MS
+    ? entries[0]
+    : null
+  // negotiationEntries (bo dong dau tien neu la initialProposalEntry) CHI dung de ve "Lich su
+  // gia" (tranh ve trung dong dau) va chon chu "chua co de xuat" vs "chua co de xuat dang mo".
+  // openEntry/agreedEntry phai quet TREN TOAN BO entries, KE CA initialProposalEntry: gia de
+  // nghi luc ung tuyen van la 1 de xuat dang cho nguoi dang tra loi (Dong y/Tu choi), khong
+  // phai la "da chot" mac dinh - nguoi dung 2026-10-12 xac nhan no PHAI hien o "De xuat dang
+  // mo", khong duoc bao "Chua co de xuat gia nao".
+  const negotiationEntries = initialProposalEntry ? entries.slice(1) : entries
+  const openEntry = entries.find((e) => e.status === 'PROPOSED') ?? null
+  const agreedEntry = [...entries].reverse().find((e) => e.status === 'ACCEPTED') ?? null
+  // Dong cuoi cung trong entries khi khong co openEntry/agreedEntry CHAC CHAN la REJECTED hoac
+  // WITHDRAWN (PROPOSED da bi openEntry bat, ACCEPTED da bi agreedEntry bat o tren) - dung de ve
+  // the "ket qua gan nhat" (nguoi dung 2026-10-12 yeu cau thay EmptyState chung chung bang the
+  // neu ro ai tu choi/thu hoi va so tien bao nhieu).
+  const lastEntry = entries.length > 0 ? entries[entries.length - 1] : null
+  const lastResolvedEntry = lastEntry && (lastEntry.status === 'REJECTED' || lastEntry.status === 'WITHDRAWN')
+    ? lastEntry
+    : null
+  const lastResolvedEntryMine = lastResolvedEntry ? lastResolvedEntry.createdByAccountId === viewerAccountId : false
 
-  const appliedPriceAmount = initialEntry ? initialEntry.amount : taskBudgetAmount
-  const appliedPriceAt = initialEntry ? initialEntry.createdAt : applicationCreatedAt
+  const appliedPriceAmount = initialProposalEntry ? initialProposalEntry.amount : taskBudgetAmount
+  const appliedPriceAt = initialProposalEntry ? initialProposalEntry.createdAt : applicationCreatedAt
   const currentApplicablePrice = agreedEntry?.amount ?? appliedPriceAmount
 
   const messageIdByHistoryId = new Map(
@@ -231,9 +333,12 @@ export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmo
     runAction(action(openEntryMessageId), successMsg)
   }
 
+  // agreedEntry.id === lastEntry?.id (them 2026-10-12, dong bo voi dieu kien the "Ban dong y" o
+  // duoi): chi gan nhan "Da thong nhat gia" khi lan dong y do la su kien GAN NHAT, tranh pill noi
+  // "da thong nhat" trong khi the thong bao chinh ben duoi dang hien ket qua Tu choi/Thu hoi moi hon.
   const headerBadge = openEntry
     ? { tone: 'info' as const, label: 'Đang thương lượng' }
-    : agreedEntry
+    : agreedEntry && agreedEntry.id === lastEntry?.id
       ? { tone: 'success' as const, label: 'Đã thống nhất giá' }
       : { tone: 'neutral' as const, label: negotiationEntries.length > 0 ? 'Chưa có đề xuất nào đang mở' : 'Chưa có đề xuất giá' }
 
@@ -274,7 +379,7 @@ export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmo
       </div>
 
       {openEntry && openEntryMine && (
-        <Card tone="plain" padding="var(--sp-4)">
+        <Card tone="sunken" padding="var(--sp-4)">
           <div className="flex items-center gap-2" style={{ marginBottom: 'var(--sp-2)' }}>
             <Icon name="clock" size={18} />
             <strong>Đề xuất {formatVnd(openEntry.amount)} của bạn đang chờ {posterName ?? 'người đăng'}</strong>
@@ -284,7 +389,7 @@ export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmo
             {appliedPriceAmount != null ? ` ${formatVnd(appliedPriceAmount)}` : ' hiện tại'}.
           </p>
           <Button
-            variant="ghost" size="sm" icon="undo-2" disabled={busy}
+            variant="secondary" size="sm" icon="undo-2" disabled={busy}
             onClick={() => runOpenEntryAction((id) => withdrawPriceProposal(applicationId, id), 'Đã thu hồi đề xuất.')}
           >
             Thu hồi đề xuất
@@ -324,8 +429,18 @@ export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmo
         </Card>
       )}
 
-      {!openEntry && agreedEntry && (
-        <Card tone="money" padding="var(--sp-4)">
+      {!openEntry && agreedEntry && agreedEntry.id === lastEntry?.id && (
+        // tone="brand" (xanh teal) thay vi "money" (amber) - amber theo quy uoc DS chi danh
+        // cho escrow/giai ngan/vi (xem CLAUDE.md guardrail 5), "da thong nhat" la trang thai
+        // thanh cong cua thuong luong nen dung mau brand, khop voi vien StatTile "Gia da thong
+        // nhat" o tren (yeu cau nguoi dung 2026-10-12).
+        // DIEU KIEN agreedEntry.id === lastEntry?.id (them 2026-10-12, yeu cau nguoi dung): chi
+        // hien the nay khi lan dong y do CHINH LA su kien gan nhat - tranh truong hop da dong y
+        // tu 1 vong thuong luong CU, roi vong SAU do gui them de xuat moi va bi Tu choi/Thu hoi,
+        // the nay van cu hien "Ban dong y" gay hieu lam la van dang hieu luc nhu vay (nguoi dung
+        // bao cao). Gia da thong nhat (agreedEntry) VAN la can cu tinh currentApplicablePrice/
+        // StatTile "Gia da thong nhat" ben tren, chi rieng the thong bao chinh nay doi uu tien.
+        <Card tone="brand" padding="var(--sp-4)">
           <div className="flex items-center gap-2" style={{ marginBottom: 'var(--sp-2)' }}>
             <Icon name="badge-check" size={18} />
             <strong>
@@ -340,13 +455,36 @@ export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmo
         </Card>
       )}
 
-      {!openEntry && !agreedEntry && (
+      {!openEntry && lastResolvedEntry && (
+        // The "ket qua gan nhat" khi de xuat vua roi bi Tu choi/Thu hoi (yeu cau nguoi dung
+        // 2026-10-12, thay cho EmptyState chung chung truoc day) - tone="sunken" (nen xam, yeu
+        // cau nguoi dung) vi day la 1 ket qua khong chot duoc, khac tone="brand" cua the dong y
+        // o tren.
+        <Card tone="sunken" padding="var(--sp-4)">
+          <div className="flex items-center gap-2" style={{ marginBottom: 'var(--sp-2)' }}>
+            <Icon name={lastResolvedEntry.status === 'WITHDRAWN' ? 'undo-2' : 'x'} size={18} />
+            <strong>
+              {lastResolvedEntry.status === 'WITHDRAWN'
+                ? `${lastResolvedEntryMine ? 'Bạn' : posterName ?? 'Người đăng'} đã thu hồi đề xuất ${formatVnd(lastResolvedEntry.amount)}`
+                : `${lastResolvedEntryMine ? posterName ?? 'Người đăng' : 'Bạn'} từ chối ${formatVnd(lastResolvedEntry.amount)}`}
+            </strong>
+          </div>
+          <p style={{ margin: 0, marginBottom: 'var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+            {lastResolvedEntry.status === 'WITHDRAWN' && (
+              <>{lastResolvedEntryMine ? posterName ?? 'Người đăng' : 'Bạn'} thấy đề xuất đó là &ldquo;đã thu hồi&rdquo;. </>
+            )}
+            Giá {currentApplicablePrice != null ? formatVnd(currentApplicablePrice) : 'hiện tại'} vẫn giữ nguyên
+            {lastResolvedEntry.status === 'REJECTED' && lastResolvedEntryMine ? ' và bạn vẫn là ứng viên' : ''}.
+            Hiện không có đề xuất nào đang mở, nên bạn hoặc {posterName ?? 'người đăng'} có thể gửi đề xuất mới.
+          </p>
+          <Button variant="secondary" size="sm" icon="repeat" disabled={busy} onClick={() => setProposeOpen(true)}>Đề xuất giá</Button>
+        </Card>
+      )}
+
+      {!openEntry && !lastEntry && (
         <EmptyState
           icon="hand-coins"
-          // negotiationEntries khac rong o day nghia la toan bo da REJECTED (khong con PROPOSED
-          // lan ACCEPTED) - doi tieu de de khong noi "chua co de xuat nao" khi thuc ra da co,
-          // chi la khong con cai nao dang mo.
-          title={negotiationEntries.length > 0 ? 'Chưa có đề xuất giá nào đang mở' : 'Chưa có đề xuất giá nào'}
+          title="Chưa có đề xuất giá nào"
           action={<Button icon="repeat" disabled={busy} onClick={() => setProposeOpen(true)}>Đề xuất giá</Button>}
         >
           {posterName ?? 'Người đăng'} có thể chọn bạn với giá ứng tuyển
@@ -357,10 +495,27 @@ export function PriceNegotiationPanel({ applicationId, posterName, taskBudgetAmo
 
       <div className="flex flex-col" style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', paddingTop: 'var(--sp-3)' }}>
         <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Lịch sử giá</div>
-        {initialEntry && <HistoryRow entry={initialEntry} isInitial mine posterName={posterName} />}
-        {negotiationEntries.map((entry) => (
-          <HistoryRow key={entry.id} entry={entry} isInitial={false} mine={entry.createdByAccountId === viewerAccountId} posterName={posterName} />
-        ))}
+        <div
+          ref={historyScrollRef}
+          className="flex flex-col"
+          style={{ maxHeight: HISTORY_VISIBLE_ROWS * HISTORY_ROW_HEIGHT_PX, overflowY: 'auto', paddingRight: 'var(--sp-1)' }}
+        >
+          {initialProposalEntry
+            ? <HistoryRow entry={initialProposalEntry} mine initialLabel posterName={posterName} />
+            : (
+              <HistoryRowShell
+                icon="send"
+                label="Bạn ứng tuyển"
+                amount={taskBudgetAmount}
+                statusNode={<Badge tone="neutral">{taskBudgetAmount != null ? 'Theo ngân sách ban đầu' : 'Thoả thuận'}</Badge>}
+                timeLabel={formatChatTime(applicationCreatedAt)}
+                highlighted
+              />
+            )}
+          {negotiationEntries.map((entry) => (
+            <HistoryRow key={entry.id} entry={entry} mine={entry.createdByAccountId === viewerAccountId} posterName={posterName} />
+          ))}
+        </div>
       </div>
 
       <p style={{ margin: 0, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.5 }}>

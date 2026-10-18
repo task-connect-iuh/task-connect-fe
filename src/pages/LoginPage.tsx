@@ -179,7 +179,7 @@ export function LoginPage() {
         )}
 
         <div className="flex flex-col gap-4">
-          <Field label="Email hoặc số điện thoại" error={emailError}>
+          <Field label="Email/Số điện thoại" error={emailError}>
             <Input
               icon="user"
               type="text"

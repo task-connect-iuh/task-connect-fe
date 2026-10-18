@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Avatar } from '@ds/components/core/Avatar'
 import { Badge } from '@ds/components/core/Badge'
@@ -13,6 +13,7 @@ import { Radio } from '@ds/components/forms/Radio'
 import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
 import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
+import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { ApiError } from '../api/client.ts'
 import { confirmApplication, getTask, getTaskApplicants, rejectApplication } from '../api/tasks.ts'
@@ -20,6 +21,7 @@ import type {
   PaymentMethod, TaskApplicationEventResponse, TaskApplicationEventType, TaskApplicationResponse,
   TaskApplicationStatus, TaskResponse,
 } from '../api/tasks.ts'
+import type { NotificationType } from '../api/notifications.ts'
 import { getSystemParameters } from '../api/systemParameters.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
 import { PriceHistoryPanel } from '../features/chat/components/PriceHistoryPanel.tsx'
@@ -39,7 +41,8 @@ const INITIATED_BY_LABEL: Record<TaskApplicationResponse['initiatedBy'], string>
 // loc rieng PENDING/INVITED), chi UI truoc gio khong hien thi phan biet duoc. Tone giu dung
 // theo TaskerJobsPage.tsx (mau sac mang y nghia khach quan ve muc do "con hieu luc" cua trang
 // thai, khong doi theo goc nhin nguoi xem).
-const CANDIDATE_STATUS_LABEL: Record<TaskApplicationStatus, string> = {
+// Export de TaskDetailPage.tsx dung lai cho khoi "Nguoi tung quan tam" (CANCELLED/REJECTED).
+export const CANDIDATE_STATUS_LABEL: Record<TaskApplicationStatus, string> = {
   PENDING: 'Chờ xác nhận',
   ACCEPTED: 'Đã chọn',
   NEEDS_RECONFIRM: 'Cần ứng tuyển lại',
@@ -54,7 +57,7 @@ const CANDIDATE_STATUS_LABEL: Record<TaskApplicationStatus, string> = {
   CANCELLED: 'Công việc đã huỷ',
   TIME_CHANGED_NEEDS_RECONFIRM: 'Chờ xác nhận lại giờ mới',
 }
-const CANDIDATE_STATUS_TONE: Record<TaskApplicationStatus, 'neutral' | 'success' | 'warning' | 'danger' | 'info'> = {
+export const CANDIDATE_STATUS_TONE: Record<TaskApplicationStatus, 'neutral' | 'success' | 'warning' | 'danger' | 'info'> = {
   PENDING: 'info',
   ACCEPTED: 'success',
   NEEDS_RECONFIRM: 'warning',
@@ -74,6 +77,17 @@ const CANDIDATE_STATUS_TONE: Record<TaskApplicationStatus, 'neutral' | 'success'
 // con isNewSinceLastView, mat han sau khi Poster roi va quay lai trang). Xem Javadoc
 // TaskApplicationEventResponse.java.
 const PERSISTENT_EVENT_TYPES = new Set<TaskApplicationEventType>(['TIME_RECONFIRMED', 'PRICE_PROPOSAL_ACCEPTED'])
+
+// Cac loai push WebSocket (xem useAppShellSocket.ts) khien danh sach ung vien cua task nay thay
+// doi trong luc Poster dang mo san trang nay - xem useEffect doc lastNotificationPush ben duoi
+// (them 2026-10-17, audit toan bo "realtime khi dang mo chi tiet viec" theo yeu cau nguoi dung).
+// Truoc dot nay chi co TASK_APPLICATION_CREATED duoc lam realtime du resolveTargetPath()
+// (notificationDisplay.ts) da tro CA TASK_TIME_RECONFIRMED/TASK_APPLICATION_WITHDRAWN ve day tu
+// 2026-10-17 som hon trong ngay - thieu 2 loai nay khien Poster phai F5 moi thay the ung vien cap
+// nhat (vd Tasker vua xac nhan lai gio/vua rut ung tuyen).
+const REALTIME_REFRESH_TYPES = new Set<NotificationType>([
+  'TASK_APPLICATION_CREATED', 'TASK_TIME_RECONFIRMED', 'TASK_APPLICATION_WITHDRAWN',
+])
 
 /** 1 dong noi dung cho banner thong bao tren the ung vien - xem deriveApplicantBanner(). */
 function describeApplicantEvent(event: TaskApplicationEventResponse, taskerName: string | null): string {
@@ -539,6 +553,10 @@ export function ConfirmDialog({ taskerName, feeBase, onClose, onConfirmed }: Con
 export function TaskCandidatesPage() {
   const { taskId } = useParams<{ taskId: string }>()
   const navigate = useNavigate()
+  // Tu 1 thong bao "vua ung tuyen" cu the (bao cao nguoi dung) - khi co, chi hien dung 1 the
+  // ung vien do thay vi ca danh sach, tranh Poster phai do tim giua nhieu ung vien khac.
+  const [searchParams] = useSearchParams()
+  const focusApplicationId = searchParams.get('applicationId')
   const [task, setTask] = useState<TaskResponse | null>(null)
   const [candidates, setCandidates] = useState<TaskApplicationResponse[] | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -554,6 +572,17 @@ export function TaskCandidatesPage() {
   }
 
   useEffect(refresh, [taskId])
+
+  // Co thay doi anh huong danh sach ung vien trong luc dang mo dung trang nay (WebSocket, xem
+  // useAppShellSocket.ts) - tu lam moi, khong bat Poster phai F5 (quyet dinh nguoi dung "man hinh
+  // dang mo tu cap nhat", xem docs/adr/ADR-005). Xem REALTIME_REFRESH_TYPES o dau file.
+  const lastNotificationPush = useNotificationStore((state) => state.lastPush)
+  useEffect(() => {
+    if (lastNotificationPush && REALTIME_REFRESH_TYPES.has(lastNotificationPush.type) && lastNotificationPush.taskId === taskId) {
+      refresh()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastNotificationPush])
 
   const handleReject = (candidate: TaskApplicationResponse) => {
     if (!taskId) return
@@ -595,6 +624,13 @@ export function TaskCandidatesPage() {
     [candidates],
   )
 
+  // Chi loc khi ung vien do con ton tai trong danh sach (tranh man hinh trang neu id sai/da bi
+  // xoa) - focusApplicationId van giu nguyen tren URL de nut "Xem tat ca ung vien" bo loc dung luc.
+  const focusedCandidate = focusApplicationId
+    ? sortedCandidates?.find((c) => c.id === focusApplicationId) ?? null
+    : null
+  const visibleCandidates = focusedCandidate ? [focusedCandidate] : sortedCandidates
+
   return (
     <AppShell
       navValue="jobs"
@@ -612,7 +648,7 @@ export function TaskCandidatesPage() {
           {candidates != null && candidates.length === 0 && (
             <EmptyState icon="user-search" title="Chưa có ai ứng tuyển việc này" />
           )}
-          {task && sortedCandidates?.map((candidate) => (
+          {task && visibleCandidates?.map((candidate) => (
             <div key={candidate.id} className="flex flex-col gap-2">
               <ApplicantNotificationBanner candidate={candidate} />
               <CandidateCard

@@ -16,6 +16,7 @@ import { Input } from '@ds/components/forms/Input'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
+import { Tooltip } from '../components/Tooltip.tsx'
 import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
@@ -65,13 +66,11 @@ import type {
   TaskResponse,
   TaskStatus,
 } from '../api/tasks.ts'
-import { uploadExtraCostImage } from '../features/tasks/extraCostImageUpload.ts'
 import { ExtraCostBreakdownCard } from '../features/tasks/components/ExtraCostBreakdownCard.tsx'
+import { ExtraCostDialog } from '../features/tasks/components/ExtraCostDialog.tsx'
 import { formatChatTime, formatVnd } from '../features/chat/chatFormat.ts'
 import { uploadChatAttachments, validateAttachmentSelection } from '../features/chat/attachmentUpload.ts'
 import { getSystemParameters, type SystemParametersResponse } from '../api/systemParameters.ts'
-import { buildScheduledAtIso, splitScheduledAt, tomorrowDateString } from '../utils/taskForm.ts'
-import { TimeSelect } from '../components/TimeSelect.tsx'
 import { TaskDetailDialog } from './MyTasksPage.tsx'
 import { ApplicationDetailDialog } from './TaskerJobsPage.tsx'
 import { ConfirmDialog } from './TaskCandidatesPage.tsx'
@@ -83,11 +82,14 @@ import { PriceHistoryPanel } from '../features/chat/components/PriceHistoryPanel
 import { PriceProposalCard } from '../features/chat/components/PriceProposalCard.tsx'
 import { ReplyComposerBar } from '../features/chat/components/ReplyComposerBar.tsx'
 import { RescheduleProposalCard } from '../features/chat/components/RescheduleProposalCard.tsx'
+import { RescheduleProposalDialog } from '../features/chat/components/RescheduleProposalDialog.tsx'
 import { SystemMessageRow } from '../features/chat/components/SystemMessageRow.tsx'
 import { TaskEditDiffDialog } from '../features/tasks/components/TaskEditDiffDialog.tsx'
 import { TimeChangeReconfirmCard } from '../features/chat/components/TimeChangeReconfirmCard.tsx'
 import { VoiceRecorderButton } from '../features/chat/components/VoiceRecorderButton.tsx'
 import { useChatSocket } from '../features/chat/useChatSocket.ts'
+import { useExtraCostSocket } from '../features/booking/useExtraCostSocket.ts'
+import { useChatInboxStore } from '../stores/useChatInboxStore.ts'
 
 // LAP LAI dung ChatSystemMessages.TASK_TIME_CHANGED_NEEDS_RECONFIRM (BE) - dung de nhan dien
 // dung SYSTEM message nao can nang cap thanh TimeChangeReconfirmCard thay vi SystemMessageRow
@@ -206,6 +208,10 @@ interface ChatContactHint {
   // ung vien/dang hoi them) muon tu dong mo PriceProposalDialog ngay khi vao khung chat, thay vi
   // bat Poster phai bam lai nut "Đề xuất giá" trong composer (yeu cau nguoi dung 2026-10-06).
   openProposalDialog?: boolean
+  // Id tin nhan PRICE_PROPOSAL can cuon toi ngay khi vao khung chat - truyen tu NotificationsPage.tsx
+  // khi bam vao thong bao PRICE_PROPOSAL_CREATED/ACCEPTED/REJECTED (yeu cau nguoi dung 2026-10-17),
+  // "target thang vao card de xuat do" thay vi chi mo dung hoi thoai.
+  scrollToMessageId?: string | null
 }
 
 /**
@@ -245,13 +251,6 @@ function formatWeekdayTime(iso: string) {
 // nguong da chot voi budgetAmount (PostTaskPage.tsx). O nhap nhan don vi NGHIN dong.
 const PROPOSAL_MIN_THOUSAND = 100
 const PROPOSAL_MAX_THOUSAND = 50_000
-
-// Nguong moi khoan "Chi phi phat sinh" - khop dung @Min/@Max cua ExtraCostItemInput.java (BE),
-// chot cung nguoi dung 2026-10-03. O nhap nhan don vi NGHIN dong, cung quy uoc voi o Ngan sach
-// (PostTaskPage.tsx) va o De xuat gia (PriceProposalDialog o tren).
-const EXTRA_COST_ITEM_MIN_THOUSAND = 10
-const EXTRA_COST_ITEM_MAX_THOUSAND = 10_000
-const AMOUNT_RANGE_MESSAGE = `Số tiền mỗi khoản phải từ ${formatVnd(EXTRA_COST_ITEM_MIN_THOUSAND * 1000)} đến ${formatVnd(EXTRA_COST_ITEM_MAX_THOUSAND * 1000)}.`
 
 interface PriceProposalDialogProps {
   busy: boolean
@@ -298,232 +297,6 @@ function PriceProposalDialog({ busy, onClose, onSubmit }: PriceProposalDialogPro
             </Button>
           </div>
         </div>
-      </Dialog>
-    </DialogViewport>
-  )
-}
-
-interface RescheduleProposalDialogProps {
-  busy: boolean
-  onClose: () => void
-  onSubmit: (proposedTimeIso: string, note: string) => void
-}
-
-/**
- * Modal "Đề xuất đổi lịch" mo tu composer - chi hien khi task da ASSIGNED (ca 2 phia deu de
- * xuat duoc, khac UC07 Tang 3 chi Poster sua truoc khi ASSIGNED). Dung chung cap ngay/gio +
- * splitScheduledAt/buildScheduledAtIso voi EditTaskDialog.tsx (UC07) de khong lech quy uoc
- * dinh dang. proposedTime phai o tuong lai (khop @Future tren CreateRescheduleProposalRequest).
- */
-function RescheduleProposalDialog({ busy, onClose, onSubmit }: RescheduleProposalDialogProps) {
-  useLockBodyScroll(true)
-  const [date, setDate] = useState('')
-  const [time, setTime] = useState(splitScheduledAt(undefined).time)
-  const [note, setNote] = useState('')
-  const [error, setError] = useState('')
-
-  const handleSubmit = () => {
-    if (!date) {
-      setError('Chọn ngày muốn đổi sang.')
-      return
-    }
-    const iso = buildScheduledAtIso(date, time)
-    if (!iso || new Date(iso).getTime() <= Date.now()) {
-      setError('Thời gian mới phải ở tương lai.')
-      return
-    }
-    onSubmit(iso, note.trim())
-  }
-
-  return (
-    <DialogViewport>
-      <Dialog title="Đề xuất đổi lịch" subtitle="Đối phương sẽ thấy đề xuất này ngay trong hội thoại và có thể đồng ý hoặc từ chối" onClose={onClose}>
-        <div className="flex flex-col gap-4">
-          <Field label="Thời gian mới" required error={error}>
-            <div className="flex items-center gap-2 flex-wrap">
-              <Input
-                type="date"
-                min={tomorrowDateString()}
-                value={date}
-                onChange={(e) => { setDate(e.target.value); setError('') }}
-                disabled={busy}
-                error={!!error}
-                style={{ maxWidth: 200 }}
-              />
-              <TimeSelect value={time} onChange={setTime} disabled={busy || !date} />
-            </div>
-          </Field>
-          <Field label="Lời nhắn" hint="Giải thích lý do đổi lịch, đối phương sẽ thấy ngay trong hội thoại.">
-            <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} />
-          </Field>
-          <div className="flex gap-3 justify-end">
-            <Button variant="secondary" onClick={onClose} disabled={busy}>Huỷ</Button>
-            <Button icon="calendar-clock" onClick={handleSubmit} disabled={busy}>
-              {busy ? 'Đang gửi…' : 'Gửi đề xuất'}
-            </Button>
-          </div>
-        </div>
-      </Dialog>
-    </DialogViewport>
-  )
-}
-
-interface ExtraCostRow {
-  name: string
-  amount: string
-  photoUrl?: string
-  uploading: boolean
-}
-
-interface ExtraCostDialogProps {
-  applicationId: string
-  busy: boolean
-  onClose: () => void
-  onSubmit: (note: string | undefined, items: ExtraCostItemInput[]) => void
-}
-
-/**
- * Modal "Chi phí phát sinh" (quyet dinh nguoi dung 2026-10-02) - CHI Tasker thay nut nay (thay
- * "Đề xuất giá" sau khi ASSIGNED + FULL_ESCROW, xem composer action row). Khac PriceProposalDialog
- * o cho cho phep gom NHIEU khoan trong 1 lan dang (moi khoan: ten + so tien bat buoc, anh tuy
- * chon qua uploadExtraCostImage) - mot batch gui 1 lan, khong sua tung khoan sau khi da dang (chi
- * Thu hoi ca batch roi dang lai, xem Javadoc BE TaskExtraCostBatch).
- */
-function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: ExtraCostDialogProps) {
-  useLockBodyScroll(true)
-  const [rows, setRows] = useState<ExtraCostRow[]>([{ name: '', amount: '', photoUrl: undefined, uploading: false }])
-  const [note, setNote] = useState('')
-  const [error, setError] = useState('')
-  const [uploadRowIndex, setUploadRowIndex] = useState<number | null>(null)
-  const photoInputRef = useRef<HTMLInputElement>(null)
-
-  const updateRow = (index: number, patch: Partial<ExtraCostRow>) => {
-    setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)))
-  }
-  const addRow = () => setRows((prev) => [...prev, { name: '', amount: '', photoUrl: undefined, uploading: false }])
-  const removeRow = (index: number) => setRows((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : prev))
-
-  const handlePickPhoto = (index: number) => {
-    setUploadRowIndex(index)
-    photoInputRef.current?.click()
-  }
-
-  const handlePhotoSelected = (file: File | undefined) => {
-    if (!file || uploadRowIndex == null) return
-    const index = uploadRowIndex
-    updateRow(index, { uploading: true })
-    uploadExtraCostImage(applicationId, file)
-      .then((photoUrl) => updateRow(index, { photoUrl, uploading: false }))
-      .catch(() => {
-        updateRow(index, { uploading: false })
-        useToastStore.getState().pushToast('danger', 'Tải ảnh lên thất bại, thử lại sau.')
-      })
-  }
-
-  const handleSubmit = () => {
-    const items: ExtraCostItemInput[] = []
-    for (const row of rows) {
-      const amountThousand = Number(row.amount)
-      if (!row.name.trim()) {
-        setError('Mỗi khoản cần có tên.')
-        return
-      }
-      if (!row.amount.trim() || Number.isNaN(amountThousand)
-        || amountThousand < EXTRA_COST_ITEM_MIN_THOUSAND || amountThousand > EXTRA_COST_ITEM_MAX_THOUSAND) {
-        setError(AMOUNT_RANGE_MESSAGE)
-        return
-      }
-      items.push({ name: row.name.trim(), amount: amountThousand * 1000, photoUrl: row.photoUrl })
-    }
-    onSubmit(note.trim() || undefined, items)
-  }
-
-  // True khi da nhap mot gia tri (khac rong) nhung ngoai khoang 10.000 d - 10.000.000 d - rong
-  // chua tinh la sai (chua go gi thi khong bao do), de khop dung yeu cau "nhap vao thi bao do
-  // ngay, khong doi den luc bam Gui" (nguoi dung 2026-10-03).
-  const isAmountOutOfRange = (amount: string) => {
-    if (!amount.trim()) return false
-    const n = Number(amount)
-    return Number.isNaN(n) || n < EXTRA_COST_ITEM_MIN_THOUSAND || n > EXTRA_COST_ITEM_MAX_THOUSAND
-  }
-  const hasOutOfRangeRow = rows.some((row) => isAmountOutOfRange(row.amount))
-
-  return (
-    <DialogViewport>
-      <Dialog
-        title="Chi phí phát sinh"
-        subtitle="Ghi lại khoản bạn đã ứng trước mua vật tư hoặc công làm phát sinh — Poster xem và duyệt ngay trong hội thoại"
-        onClose={onClose}
-        footer={
-          <div className="flex gap-3 justify-end" style={{ width: '100%' }}>
-            <Button variant="secondary" onClick={onClose} disabled={busy}>Huỷ</Button>
-            <Button icon="receipt" onClick={handleSubmit} disabled={busy || hasOutOfRangeRow}>
-              {busy ? 'Đang gửi…' : 'Đăng chi phí phát sinh'}
-            </Button>
-          </div>
-        }
-      >
-        {/* Noi dung co the dai (nhieu khoan) - gioi han chieu cao va cho cuon rieng, tranh dialog
-            cao qua man hinh che mat tieu de/nut hanh dong (nguoi dung bao cao 2026-10-03). Nut
-            Huy/Dang chuyen sang footer cua Dialog de luon co dinh, thay vi cuon theo noi dung. */}
-        <div className="flex flex-col gap-4" style={{ maxHeight: '55vh', overflowY: 'auto', paddingRight: 'var(--sp-1)' }}>
-          {rows.map((row, index) => (
-            <div key={index} className="flex flex-col gap-3" style={{ border: 'var(--bw) solid var(--border)', borderRadius: 'var(--r-md)', padding: 'var(--sp-4)' }}>
-              <div className="flex gap-2 items-start">
-                <div className="flex-1">
-                  <Field label="Tên khoản" required>
-                    <Input
-                      value={row.name}
-                      onChange={(e) => updateRow(index, { name: e.target.value })}
-                      disabled={busy}
-                      placeholder="Vd: Cụm vòi rửa gắn tường mới"
-                    />
-                  </Field>
-                </div>
-                {rows.length > 1 && (
-                  <IconButton
-                    icon="trash-2" label="Xoá khoản" title="Xoá khoản" size="sm" variant="ghost"
-                    onClick={() => removeRow(index)} disabled={busy}
-                    style={{ marginTop: 26, color: 'var(--danger)' }}
-                  />
-                )}
-              </div>
-              <Field
-                label="Số tiền" required
-                error={isAmountOutOfRange(row.amount) ? AMOUNT_RANGE_MESSAGE : undefined}
-                hint={!isAmountOutOfRange(row.amount) && row.amount ? formatVnd(Number(row.amount) * 1000) : undefined}
-              >
-                <Input
-                  numeric inputMode="numeric" suffix="nghìn đ"
-                  value={row.amount}
-                  onChange={(e) => updateRow(index, { amount: e.target.value.replace(/\D/g, '') })}
-                  disabled={busy}
-                  error={isAmountOutOfRange(row.amount)}
-                />
-              </Field>
-              <div className="flex items-center gap-3">
-                <Button
-                  variant="secondary" icon="image" onClick={() => handlePickPhoto(index)}
-                  disabled={busy || row.uploading}
-                >
-                  {row.uploading ? 'Đang tải ảnh…' : row.photoUrl ? 'Đổi ảnh' : 'Thêm ảnh minh chứng (tuỳ chọn)'}
-                </Button>
-                {row.photoUrl && !row.uploading && <Badge tone="success" icon="check">Đã đính kèm ảnh</Badge>}
-              </div>
-            </div>
-          ))}
-          {error && <Alert tone="danger" title="Thiếu thông tin">{error}</Alert>}
-          <Button variant="ghost" icon="plus" onClick={addRow} disabled={busy} style={{ border: 'var(--bw) solid var(--border)' }}>
-            Thêm khoản
-          </Button>
-          <Field label="Ghi chú chung" hint="Giải thích lý do phát sinh, Poster sẽ thấy ngay trong hội thoại.">
-            <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} />
-          </Field>
-        </div>
-        <input
-          ref={photoInputRef} type="file" accept="image/jpeg,image/png,image/webp" style={{ display: 'none' }}
-          onChange={(e) => { handlePhotoSelected(e.target.files?.[0]); e.target.value = '' }}
-        />
       </Dialog>
     </DialogViewport>
   )
@@ -676,6 +449,10 @@ export function InboxPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const messagesEndRef = useRef<HTMLDivElement>(null)
+  // Chong cuon lai nhieu lan toi cung 1 scrollToMessageId (xem useEffect ben duoi) khi messages
+  // doi tiep sau do (vd tin nhan moi toi qua WebSocket) - chi cuon dung 1 lan cho moi lan dieu
+  // huong toi voi 1 hint moi.
+  const scrolledToMessageIdRef = useRef<string | null>(null)
 
   const selectedItem = useMemo(
     () => items?.find((item) => item.applicationId === selectedApplicationId) ?? null,
@@ -715,9 +492,21 @@ export function InboxPage() {
    */
   const markRead = (applicationId: string) => {
     markChannelRead(applicationId)
-      .then(() => setItems((prev) => prev?.map((item) => (
-        item.applicationId === applicationId ? { ...item, unreadCount: 0 } : item
-      )) ?? prev))
+      .then(() => {
+        setItems((prev) => prev?.map((item) => (
+          item.applicationId === applicationId ? { ...item, unreadCount: 0 } : item
+        )) ?? prev)
+        // markChannelRead o BE KHONG phat InboxPingEvent (chi publish khi co tin nhan MOI toi, xem
+        // ChatService.java dong 884-886 - danh dau da doc thi khong) nen useAppShellSocket.ts
+        // khong tu refetch lai, badge "Tin nhắn" tren thanh dieu huong bi ket o so cu du hoi thoai
+        // dang mo da duoc doc xong (nguoi dung bao cao 2026-10-17). Goi lai dung cach
+        // refreshChatUnreadCount() cua useAppShellSocket.ts de dong bo lai badge tu du lieu that
+        // cua BE, thay vi tu tinh delta cuc bo (de tranh sai so do dua ra race voi ping tin nhan moi).
+        getInbox('ALL')
+          .then((allItems) => allItems.reduce((sum, item) => sum + item.unreadCount, 0))
+          .then((total) => useChatInboxStore.getState().setUnreadCount(total))
+          .catch(() => {})
+      })
       .catch(() => { /* badge se tu dung lai o lan refreshInbox ke tiep neu loi tam thoi */ })
   }
 
@@ -743,6 +532,24 @@ export function InboxPage() {
   }, [selectedApplicationId])
 
   /**
+   * Cuon thang toi dung card PRICE_PROPOSAL khi duoc dieu huong toi voi state.scrollToMessageId
+   * (xem ChatContactHint) - tu NotificationsPage.tsx (yeu cau nguoi dung 2026-10-17, "target
+   * thang vao card de xuat do"). Phai doi `messages` tai xong vi phan tu DOM `chat-message-${id}`
+   * chi ton tai sau khi tin nhan render; dung scrolledToMessageIdRef de chi cuon dung 1 lan cho
+   * moi hint, khong cuon lai khi messages doi tiep sau do (vd tin nhan moi toi qua WebSocket).
+   */
+  useEffect(() => {
+    const targetMessageId = contactHint?.scrollToMessageId
+    if (!selectedApplicationId || !messages || !targetMessageId) return
+    if (scrolledToMessageIdRef.current === targetMessageId) return
+    const element = document.getElementById(`chat-message-${targetMessageId}`)
+    if (!element) return
+    element.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    scrolledToMessageIdRef.current = targetMessageId
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedApplicationId, messages])
+
+  /**
    * Tong hop "Tien cua viec nay" phan chi phi phat sinh (quyet dinh nguoi dung 2026-10-02) - CHI
    * tai khi hoi thoai da ASSIGNED va booking chon FULL_ESCROW (API van tra duoc cho FEE_ONLY_ESCROW
    * nhung khong co y nghia hien thi, xem Javadoc BE ExtraCostMoneySummaryResponse) - tranh goi API
@@ -763,6 +570,16 @@ export function InboxPage() {
     refreshExtraCostSummary()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedApplicationId, selectedItem?.taskStatus, selectedItem?.paymentMethod])
+
+  // Realtime (2026-10-14, yeu cau nguoi dung) - dong bo voi PostAssignmentFlow.tsx: ben KHONG
+  // hanh dong thay summary moi NGAY, ke ca luc Tasker vua dang 1 batch MOI (truoc day o day chi
+  // refresh luc co SYSTEM message kem theo - xem onMessage cua useChatSocket ben duoi - nen bo
+  // sot submit(), vi no gui tin EXTRA_COST_BATCH chu khong phai SYSTEM). Cung dieu kien gate voi
+  // refreshExtraCostSummary o tren (taskStatus=ASSIGNED va paymentMethod=FULL_ESCROW).
+  const extraCostSocketApplicationId = selectedItem?.taskStatus === 'ASSIGNED' && selectedItem.paymentMethod === 'FULL_ESCROW'
+    ? (selectedApplicationId ?? null)
+    : null
+  useExtraCostSocket({ applicationId: extraCostSocketApplicationId, onSummaryChange: setExtraCostSummary })
 
   // Chi goi khi Inbox da tai xong VA applicationId dang mo khong nam trong do (kenh chua tung
   // duoc lazy-create) - vd bam "Nhắn tin" tu 1 don PENDING chua ai gui gi, hoac tu 1 don da
@@ -790,7 +607,12 @@ export function InboxPage() {
   useEffect(refreshTaskContext, [selectedItem])
 
   useEffect(() => {
+    // Co scrollToMessageId (xem useEffect phia tren, chay truoc effect nay trong cung 1 lan
+    // render) nghia la nguoi dung vao tu 1 thong bao de xuat gia cu the - khong tu cuon xuong
+    // cuoi, de nguyen vi tri da cuon toi dung card.
+    if (contactHint?.scrollToMessageId) return
     messagesEndRef.current?.scrollIntoView({ block: 'end' })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages])
 
   useChatSocket({
@@ -1222,6 +1044,18 @@ export function InboxPage() {
   const platformFeeRate = attachmentLimitParams?.platformFeeRate ?? null
   const isPosterSelectable = selectedItem?.viewerRole === 'POSTER' && !selectedItem.hasBooking
     && (selectedItem.applicationStatus === 'PENDING' || selectedItem.applicationStatus === 'INVITED')
+  // Badge "Ứng viên" o header chat (yeu cau nguoi dung 2026-10-16) - chi hien cho Poster (Tasker
+  // dang chat voi NGUOI DANG VIEC, khong phai ung vien), chi khi task con OPEN (chua ASSIGNED,
+  // dung chu "chua assign" cua nguoi dung) va don ung tuyen con dang "mo", chua gan booking nao.
+  // SUY LUAN pham vi "ung vien": tai dung tap PENDING/INVITED cua isPosterSelectable o tren (da
+  // duoc xac nhan truoc do cho nut "Chon nguoi nay"), cong them INQUIRING - vi trang "Ứng viên &
+  // chốt giá" (CandidateCard, TaskCandidatesPage.tsx) van liet INQUIRING chung 1 danh sach va
+  // dem vao tong so "Ứng viên" (DataRow label="Ứng viên"). Chi xet selectedItem (kenh chat da
+  // ton tai that) - khong mo rong cho noChannelStatus vi DTO do thieu hasBooking.
+  const isActiveCandidateChat = selectedItem?.viewerRole === 'POSTER' && selectedItem.taskStatus === 'OPEN'
+    && !selectedItem.hasBooking
+    && (selectedItem.applicationStatus === 'PENDING' || selectedItem.applicationStatus === 'INVITED'
+      || selectedItem.applicationStatus === 'INQUIRING')
   // Yeu cau nguoi dung 2026-09-30: "Chon nguoi nay" bat buoc task phai co scheduledAt - khop
   // dung guard MISSING_SCHEDULED_AT moi them o TaskApplicationService.confirm() (BE).
   const canConfirmFromChat = isPosterSelectable && posterFeeBase != null
@@ -1293,12 +1127,33 @@ export function InboxPage() {
                   src={(selectedItem?.counterpartAvatarUrl ?? noChannelStatus?.counterpartAvatarUrl ?? contactHint?.counterpartAvatarUrl) ?? undefined}
                   size={36}
                 />
-                <div className="flex-1" style={{ minWidth: 0 }}>
-                  <strong style={{ fontSize: 'var(--fs-body)', display: 'block' }}>
+                <div className="flex-1 flex items-center gap-2" style={{ minWidth: 0 }}>
+                  <strong style={{ fontSize: 'var(--fs-body)' }}>
                     {selectedItem?.counterpartName ?? noChannelStatus?.counterpartName ?? contactHint?.counterpartName ?? 'Cuộc trò chuyện mới'}
                   </strong>
+                  {isActiveCandidateChat && <Badge tone="info" icon="user">Ứng viên</Badge>}
                 </div>
                 {chatBlocked && blockedReasonLabel && <Badge tone="neutral" icon="lock">{blockedReasonLabel}</Badge>}
+                {/* Icon-only de header chat khong bi chat khi ten doi phuong dai - cong dung
+                    hien bang tooltip khi hover/focus. align="end" vi Card bao ngoai co
+                    overflow: hidden, tooltip can giua se bi cat o mep phai. */}
+                {selectedItem?.taskId && (
+                  <Tooltip label="Xem chi tiết công việc" align="end">
+                    <IconButton
+                      variant="outline"
+                      size="sm"
+                      icon="file-text"
+                      label="Xem chi tiết công việc"
+                      onClick={() =>
+                        navigate(
+                          selectedItem.viewerRole === 'POSTER'
+                            ? `/viec-cua-toi/${selectedItem.taskId}`
+                            : `/tim-viec/${selectedItem.taskId}`,
+                        )
+                      }
+                    />
+                  </Tooltip>
+                )}
               </div>
 
               {messages && (
@@ -1361,6 +1216,11 @@ export function InboxPage() {
                         onAccept={() => runProposalAction(message.id, acceptPriceProposal(selectedApplicationId, message.id))}
                         onReject={() => runProposalAction(message.id, rejectPriceProposal(selectedApplicationId, message.id))}
                         onWithdraw={() => runProposalAction(message.id, withdrawPriceProposal(selectedApplicationId, message.id))}
+                        messageActionsBusy={messageActionBusyId === message.id}
+                        onReply={() => setReplyTarget(message)}
+                        onReact={(emoji) => handleReactToMessage(message.id, emoji)}
+                        onPin={() => handlePinMessage(message.id)}
+                        onUnpin={() => handleUnpinMessage(message.id)}
                       />
                     )
                   }
@@ -1374,6 +1234,11 @@ export function InboxPage() {
                         onAccept={() => runProposalAction(message.id, acceptRescheduleProposal(selectedApplicationId, message.id))}
                         onReject={() => runProposalAction(message.id, rejectRescheduleProposal(selectedApplicationId, message.id))}
                         onWithdraw={() => runProposalAction(message.id, withdrawRescheduleProposal(selectedApplicationId, message.id))}
+                        messageActionsBusy={messageActionBusyId === message.id}
+                        onReply={() => setReplyTarget(message)}
+                        onReact={(emoji) => handleReactToMessage(message.id, emoji)}
+                        onPin={() => handlePinMessage(message.id)}
+                        onUnpin={() => handleUnpinMessage(message.id)}
                       />
                     )
                   }
@@ -1388,6 +1253,11 @@ export function InboxPage() {
                         onApprove={() => batchId && handleApproveExtraCost(batchId)}
                         onReject={() => batchId && handleRejectExtraCost(batchId)}
                         onWithdraw={() => batchId && handleWithdrawExtraCost(batchId)}
+                        messageActionsBusy={messageActionBusyId === message.id}
+                        onReply={() => setReplyTarget(message)}
+                        onReact={(emoji) => handleReactToMessage(message.id, emoji)}
+                        onPin={() => handlePinMessage(message.id)}
+                        onUnpin={() => handleUnpinMessage(message.id)}
                       />
                     )
                   }

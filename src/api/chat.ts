@@ -48,8 +48,9 @@ export interface ChatReactionResponse {
   emoji: string
 }
 
-// Khop dung vn.taskconnect.chat.api.ProposalStatus.
-export type ProposalStatus = 'PROPOSED' | 'ACCEPTED' | 'REJECTED'
+// Khop dung vn.taskconnect.chat.api.ProposalStatus. WITHDRAWN them 2026-10-12 (yeu cau nguoi
+// dung) - tach khoi REJECTED de phan biet "bi doi phuong tu choi" voi "chinh nguoi tao thu hoi".
+export type ProposalStatus = 'PROPOSED' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN'
 
 // Khop dung vn.taskconnect.chat.api.InboxTab (4 tab, xem InboxTab.java).
 export type InboxTab = 'ALL' | 'NEEDS_RESPONSE' | 'IN_PROGRESS' | 'CLOSED'
@@ -317,4 +318,9 @@ export function withdrawRescheduleProposal(applicationId: string, messageId: str
     `/chat/applications/${applicationId}/reschedule-proposals/${messageId}/withdraw`,
     { method: 'POST' },
   )
+}
+
+/** De xuat doi lich dang PROPOSED cua 1 application (null neu khong co) - PostAssignmentFlow.tsx goi khi vao trang de khoi tao card thong bao, truoc khi co cap nhat realtime qua useRescheduleProposalSocket. */
+export function getPendingRescheduleProposal(applicationId: string) {
+  return apiFetch<ChatMessageResponse | null>(`/chat/applications/${applicationId}/reschedule-proposals/pending`)
 }

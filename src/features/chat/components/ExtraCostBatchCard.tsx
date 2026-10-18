@@ -5,6 +5,8 @@ import type { ChatMessageResponse } from '../../../api/chat.ts'
 import type { ExtraCostBatchStatus } from '../../../api/tasks.ts'
 import { formatChatTime, formatVnd } from '../chatFormat.ts'
 import { ImageLightbox } from './ImageLightbox.tsx'
+import { MessageActionsRow } from './MessageActionsRow.tsx'
+import { ReactionsBar } from './ReactionsBar.tsx'
 
 interface ExtraCostBatchCardProps {
   message: ChatMessageResponse
@@ -13,6 +15,13 @@ interface ExtraCostBatchCardProps {
   onApprove: () => void
   onReject: () => void
   onWithdraw: () => void
+  // Rieng cho cum icon tha cam xuc/ghim/tra loi, xem comment tren PriceProposalCardProps -
+  // KHONG co thu hoi.
+  messageActionsBusy: boolean
+  onReply: () => void
+  onReact: (emoji: string) => void
+  onPin: () => void
+  onUnpin: () => void
 }
 
 const STATUS_BADGE: Record<ExtraCostBatchStatus, { tone: 'warning' | 'success' | 'neutral' | 'danger'; icon: string; label: string }> = {
@@ -30,7 +39,10 @@ const STATUS_BADGE: Record<ExtraCostBatchStatus, { tone: 'warning' | 'success' |
  * qua TaskFacade.findExtraCostBatch() moi lan GET/push, xem Javadoc ChatMessageResponse) -
  * component nay chi hien thi, khong tu tinh toan them.
  */
-export function ExtraCostBatchCard({ message, viewerAccountId, busy, onApprove, onReject, onWithdraw }: ExtraCostBatchCardProps) {
+export function ExtraCostBatchCard({
+  message, viewerAccountId, busy, onApprove, onReject, onWithdraw,
+  messageActionsBusy, onReply, onReact, onPin, onUnpin,
+}: ExtraCostBatchCardProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const mine = message.senderAccountId === viewerAccountId
   const batch = message.extraCostBatch
@@ -38,9 +50,19 @@ export function ExtraCostBatchCard({ message, viewerAccountId, busy, onApprove, 
   const pending = batch.status === 'PENDING'
   const badge = STATUS_BADGE[batch.status]
   const photoItems = batch.items.filter((item) => item.photoUrl != null)
+  const pinned = !!message.pinnedAt
+
+  const quickActions = (
+    <MessageActionsRow
+      canRecall={false} pinned={pinned} busy={messageActionsBusy}
+      onReply={onReply} onRecall={() => {}} onReact={onReact} onPin={onPin} onUnpin={onUnpin}
+    />
+  )
 
   return (
-    <div id={`chat-message-${message.id}`} style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+    <div id={`chat-message-${message.id}`}>
+    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start', alignItems: 'flex-end', gap: 'var(--sp-1)' }}>
+      {mine && quickActions}
       <div
         style={{
           maxWidth: '84%',
@@ -117,6 +139,11 @@ export function ExtraCostBatchCard({ message, viewerAccountId, busy, onApprove, 
           Gửi {formatChatTime(message.createdAt)}
         </p>
       </div>
+      {!mine && quickActions}
+    </div>
+    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} />
+    </div>
       {lightboxIndex !== null && (
         <ImageLightbox
           images={photoItems.map((item, i) => ({

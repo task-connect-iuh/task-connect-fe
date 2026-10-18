@@ -42,6 +42,17 @@ function createMarkerElement(svg: string): HTMLDivElement {
 interface DirectionsModalProps {
   destination: { lat: number; lng: number; addressText: string }
   onClose: () => void
+  // Khi co (2026-10-15, yeu cau nguoi dung) - hien them nut "Bat dau di chuyen" ngay trong dialog
+  // nay, thay vi o the chinh PostAssignmentFlow.tsx. Chi PostAssignmentFlow truyen vao luc
+  // travelStatus CONFIRMED (chua di chuyen) - xem Javadoc disabled cua nut ben duoi ve dieu kien
+  // khoa "mem" (chi khoa luc dang tai route, KHONG khoa khi tai loi - Tasker khong bi ket cung
+  // khong bam duoc neu VietMap Route API tam loi hoac tu choi quyen vi tri). KHONG tu dong dong
+  // dialog sau khi bam (2026-10-15, sua lai theo yeu cau nguoi dung - dong roi phai mo lai va
+  // doi tai lai route tu dau, gay kho chiu) - dialog tu "bien mat" nut nay o lan render ke tiep vi
+  // onStartMoving chi duoc truyen khi travelStatus CONFIRMED, PostAssignmentFlow.tsx cung da tu
+  // bao thanh cong qua toast rieng (xem handleStartMoving), khong can dong dialog de xac nhan.
+  onStartMoving?: () => void
+  startMovingBusy?: boolean
 }
 
 // Ma loi tra ve khi VietMap Route API khong kha dung sau khi backend da tu retry (het quota/
@@ -78,7 +89,7 @@ function formatDuration(seconds: number): string {
  * thuc te tren ban do, thay cho hanh vi cu la mo Google Maps o tab moi (TaskerJobsPage.tsx).
  * Mac dinh xe may (phuong tien pho bien nhat cua Tasker tai Viet Nam), co the doi sang o to.
  */
-export function DirectionsModal({ destination, onClose }: DirectionsModalProps) {
+export function DirectionsModal({ destination, onClose, onStartMoving, startMovingBusy }: DirectionsModalProps) {
   useLockBodyScroll(true)
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<InstanceType<typeof vietmapgl.Map> | null>(null)
@@ -207,7 +218,20 @@ export function DirectionsModal({ destination, onClose }: DirectionsModalProps) 
         subtitle={destination.addressText}
         onClose={onClose}
         style={{ maxWidth: 640 }}
-        footer={<Button variant="secondary" onClick={onClose}>Đóng</Button>}
+        footer={
+          <div className="flex gap-3 flex-wrap items-center">
+            <Button variant="secondary" onClick={onClose}>Đóng</Button>
+            {onStartMoving && (
+              <Button
+                icon="footprints"
+                disabled={loading || startMovingBusy}
+                onClick={onStartMoving}
+              >
+                Bắt đầu di chuyển
+              </Button>
+            )}
+          </div>
+        }
       >
         <div className="flex flex-col gap-3">
           <Tabs
