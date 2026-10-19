@@ -8,7 +8,8 @@ import { AppShell } from '../components/AppShell.tsx'
 import { ApiError } from '../api/client.ts'
 import { resolveBookingRedirect } from '../api/tasks.ts'
 
-export type PaymentReturnVariant = 'return' | 'cancel' | 'topup-return' | 'topup-cancel'
+export type PaymentReturnVariant =
+  | 'return' | 'cancel' | 'topup-return' | 'topup-cancel' | 'platform-fee-return' | 'platform-fee-cancel'
 
 /**
  * Landing page PayOS dieu huong ve SAU KHI Poster thanh toan/huy tren trang PayOS (Checkpoint 10,
@@ -20,12 +21,20 @@ export type PaymentReturnVariant = 'return' | 'cancel' | 'topup-return' | 'topup
  * resolveBookingRedirect() roi dieu huong tiep ve dung ThanhToanTamGiuPage.tsx (?topup=1 cho 2
  * variant topup). Trang thai THAT SU van lay tu webhook PayOS (da xu ly o backend truoc khi
  * trinh duyet kip chay toi day) - trang nay thuan tuy dieu huong/UX, KHONG tu doi trang thai gi.
+ *
+ * <p>Addendum (sua bug 2026-10-16) - them 2 variant platform-fee-return/-cancel, cung 404 y het
+ * (PaymentFacadeImpl.requestPlatformFeeCheckoutLink() da cau hinh 2 URL nay tu truoc nhung chua
+ * tung co route khop). Khac 4 variant con lai o 2 diem: (1) nguoi thanh toan la TASKER chu khong
+ * phai Poster (resolveBookingRedirect() da mo rong o backend de chap nhan ca taskerId), (2) dieu
+ * huong tiep ve /tim-viec/:taskId (TaskerJobDetailPage.tsx, PostAssignmentFlow nhanh phi nen
+ * tang) thay vi ThanhToanTamGiuPage.tsx - trang do la cua Poster, Tasker khong co quyen vao.
  */
 export function PaymentReturnPage({ variant }: { variant: PaymentReturnVariant }) {
   const navigate = useNavigate()
   const [error, setError] = useState<string | null>(null)
-  const isCancel = variant === 'cancel' || variant === 'topup-cancel'
+  const isCancel = variant === 'cancel' || variant === 'topup-cancel' || variant === 'platform-fee-cancel'
   const isTopup = variant === 'topup-return' || variant === 'topup-cancel'
+  const isPlatformFee = variant === 'platform-fee-return' || variant === 'platform-fee-cancel'
 
   useEffect(() => {
     const bookingId = new URLSearchParams(window.location.search).get('bookingId')
@@ -35,7 +44,12 @@ export function PaymentReturnPage({ variant }: { variant: PaymentReturnVariant }
     }
     resolveBookingRedirect(bookingId)
       .then(({ taskId, applicationId }) => {
-        navigate(`/viec-cua-toi/${taskId}/thanh-toan/${applicationId}${isTopup ? '?topup=1' : ''}`, { replace: true })
+        navigate(
+          isPlatformFee
+            ? `/tim-viec/${taskId}`
+            : `/viec-cua-toi/${taskId}/thanh-toan/${applicationId}${isTopup ? '?topup=1' : ''}`,
+          { replace: true },
+        )
       })
       .catch((err) => setError(err instanceof ApiError ? err.message : 'Không tìm thấy việc tương ứng.'))
     // eslint-disable-next-line react-hooks/exhaustive-deps

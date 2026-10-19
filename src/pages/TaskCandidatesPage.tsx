@@ -201,13 +201,21 @@ export function CandidateCard({
   const feeBase = candidate.agreedPriceAmount ?? task.budgetAmount
   // Yeu cau nguoi dung 2026-09-30: "Chon nguoi nay" bat buoc task phai co scheduledAt - khop
   // dung guard MISSING_SCHEDULED_AT moi them o TaskApplicationService.confirm() (BE).
+  // Booking vua tao con PENDING_ESCROW (da bam "Chon nguoi nay", dang cho Poster thanh toan) -
+  // hasBooking VAN la false luc nay THEO THIET KE (xem Javadoc BE isActiveBooking(), tranh Tasker
+  // nhay thang sang "Dang thuc hien" truoc khi tra tien xong), nhung phia Poster can phan biet
+  // rieng trang thai nay voi "chua chon ai" - neu khong se van hien nut "Chon nguoi nay" nhu chua
+  // co gi xay ra, bam lai se an ngay loi ESCROW_PAYMENT_IN_PROGRESS tu BE vi da co 1 PENDING_ESCROW
+  // cho task roi (bao cao nguoi dung: roi khoi trang thanh toan xong khong co duong quay lai).
+  const isPendingEscrow = candidate.bookingStatus === 'PENDING_ESCROW'
   const canConfirm = feeBase != null && task.scheduledAt != null && candidate.pendingProposalAmount == null
-    && candidate.status === 'PENDING' && task.status === 'OPEN' && !candidate.hasBooking
+    && candidate.status === 'PENDING' && task.status === 'OPEN' && !candidate.hasBooking && !isPendingEscrow
   // Ung vien THANG cua UC11 "Chon nguoi nay" giu nguyen status=PENDING (khong chuyen ACCEPTED) -
   // hasBooking moi la tin hieu dung "da duoc chon", nen phai loai rieng khoi isSelectableStatus,
   // neu khong nut "Chon nguoi nay"/"Tu choi" van hien cho ung vien da duoc giao viec (bao cao
-  // nguoi dung 2026-09-28).
-  const isSelectableStatus = (candidate.status === 'PENDING' || candidate.status === 'INVITED') && !candidate.hasBooking
+  // nguoi dung 2026-09-28). isPendingEscrow loai them (bao cao nguoi dung o tren).
+  const isSelectableStatus = (candidate.status === 'PENDING' || candidate.status === 'INVITED')
+    && !candidate.hasBooking && !isPendingEscrow
   // Cung nhom "da roi khoi vong doi" duoc lam toi hon o TaskerJobsPage.tsx (ApplicationRow) -
   // rut ung tuyen, bi Poster tu choi, hoac viec da giao cho Tasker khac (yeu cau nguoi dung).
   const isDimmed = candidate.status === 'WITHDRAWN' || candidate.status === 'REJECTED' || candidate.status === 'REJECTED_AUTO'
@@ -248,8 +256,10 @@ export function CandidateCard({
             {/* hasBooking rieng con duoc uu tien hien du 2 tag ke ca khi status con la PENDING -
                 UC11 "Chon nguoi nay" GIU NGUYEN status=PENDING (khong chuyen ACCEPTED, xem
                 Javadoc TaskApplicationService.confirm()), hasBooking moi la tin hieu "da duoc
-                chon" that su. */}
-            {(candidate.hasBooking || (candidate.status !== 'PENDING' && candidate.status !== 'INQUIRING')) && (
+                chon" that su. isPendingEscrow xen vao giua - da chon nhung chua tra tien xong. */}
+            {isPendingEscrow ? (
+              <Badge tone="warning" icon="clock">Chờ bạn thanh toán</Badge>
+            ) : (candidate.hasBooking || (candidate.status !== 'PENDING' && candidate.status !== 'INQUIRING')) && (
               <Badge tone={candidate.hasBooking ? 'success' : CANDIDATE_STATUS_TONE[candidate.status]}>
                 {candidate.hasBooking ? 'Đã chọn' : CANDIDATE_STATUS_LABEL[candidate.status]}
               </Badge>
@@ -363,6 +373,22 @@ export function CandidateCard({
           (Nhan tin, Lich su gia) va Tu choi dinh phai bang marginLeft:auto - auto-margin
           van day dung sang phai ke ca khi hang nay phai wrap, khac voi justify-content. */}
       <div className="flex flex-col gap-3" style={{ paddingTop: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
+        {/* Dang cho thanh toan (bao cao nguoi dung) - cho Poster 1 duong quay lai trang thanh
+            toan sau khi roi di (dong tab, bam nham Ve viec nay...), thay vi ket o the ung vien
+            voi nut "Chon nguoi nay" van hien nhung bam vao se bi BE tu choi ESCROW_PAYMENT_IN_PROGRESS. */}
+        {isPendingEscrow && (
+          <div className="flex gap-3 flex-wrap items-center">
+            <Button
+              icon="credit-card"
+              onClick={() => navigate(`/viec-cua-toi/${task.id}/thanh-toan/${candidate.id}`)}
+            >
+              Tiếp tục thanh toán
+            </Button>
+            <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+              Bạn đã chọn {candidate.taskerName ?? 'Tasker'} này nhưng chưa thanh toán xong.
+            </span>
+          </div>
+        )}
         {isSelectableStatus && (
           <div className="flex gap-3 flex-wrap items-center">
             <Button icon="user-round-check" disabled={!canConfirm || busy} onClick={onConfirm}>

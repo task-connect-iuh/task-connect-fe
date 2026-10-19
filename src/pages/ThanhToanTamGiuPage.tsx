@@ -86,15 +86,16 @@ export function ThanhToanTamGiuPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPending])
 
-  // Han thanh toan - uoc luong tu application.respondedAt (moc Poster bam "Chon nguoi nay",
-  // gan dung voi luc escrow hold duoc tao vi cung 1 request) + tham so he thong, KHONG phai
-  // truong expiresAt that cua escrow hold (API hien chua expose rieng truong nay cho FE - xem
-  // ghi chu trong bao cao tong ket). Chi dung de hien thi, khong dung de tu quyet dinh FAILED -
-  // trang thai that luon lay tu bookingStatus qua polling o tren.
+  // Han thanh toan - doc THANG tu application.escrowExpiresAt (lan giu tien dau) hoac
+  // summary.checkoutExpiresAt (phien "Nap" topup, bao cao nguoi dung - truoc day nhanh topup
+  // KHONG hien dem nguoc nao ca du BE da co han 15 phut cung tham so voi lan giu tien dau). Chi
+  // dung de hien thi, khong dung de tu quyet dinh FAILED - trang thai that luon lay tu
+  // bookingStatus/summary qua polling o tren.
   const deadline = useMemo(() => {
-    if (!application?.respondedAt || timeoutMinutes == null) return null
-    return new Date(application.respondedAt).getTime() + timeoutMinutes * 60000
-  }, [application?.respondedAt, timeoutMinutes])
+    const iso = isTopup ? summary?.checkoutExpiresAt : application?.escrowExpiresAt
+    if (!iso) return null
+    return new Date(iso).getTime()
+  }, [isTopup, summary?.checkoutExpiresAt, application?.escrowExpiresAt])
 
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
@@ -153,7 +154,7 @@ export function ThanhToanTamGiuPage() {
                         : `Việc đang được giữ chỗ cho ${taskerName}. Thanh toán trong thời hạn để xác nhận giao việc; quá hạn, lượt giao việc tự huỷ.`}
                     </p>
                   </div>
-                  {!isTopup && deadline && (
+                  {deadline && (
                     <div
                       className="flex flex-col"
                       style={{

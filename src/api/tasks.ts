@@ -380,6 +380,11 @@ export interface TaskApplicationResponse {
   // null khi hasBooking=false, nguoc lai la trang thai THAT cua booking (2026-10-05) - dung de
   // PostAssignmentFlow.tsx biet dang o buoc nao khi tai lai trang, khong phai tu bia state cuc bo.
   bookingStatus: BookingStatus | null
+  // Han chot that cua escrow hold (bao cao nguoi dung) - chi khac null khi bookingStatus =
+  // PENDING_ESCROW. THAY cho cach cu uoc luong tu respondedAt + system param (sai vi UC11 "Chon
+  // nguoi nay" khong doi respondedAt, xem ThanhToanTamGiuPage.tsx) - dung field nay truc tiep de
+  // dem nguoc.
+  escrowExpiresAt: string | null
   // Lich su cac moc dang chu y cua don nay (2026-10-06, yeu cau nguoi dung) - theo thu tu thoi
   // gian tang dan, dung de suy ra banner thong bao nao dang hien tren the ung vien, xem
   // deriveApplicantBanner() o TaskCandidatesPage.tsx.
@@ -691,6 +696,9 @@ export interface ExtraCostMoneySummaryResponse {
   // PENDING gan nhat, null neu khong co phien nao dang cho (da PAID het hoac chua tung "Nap").
   // Truoc day FE hoan toan bo qua field nay (xem ghi chu trong ThanhToanTamGiuPage.tsx).
   checkoutUrl: string | null
+  // Han chot phien topup PENDING gan nhat (bao cao nguoi dung - dem nguoc 15p khong hien o man
+  // "Nap them") - null cung dieu kien voi checkoutUrl.
+  checkoutExpiresAt: string | null
 }
 
 /** Tong hop tien cua 1 application - ca Poster va Tasker cua don do goi duoc. */

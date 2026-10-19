@@ -175,6 +175,24 @@ function App() {
             </RoleGuard>
           )}
         />
+        {/* Phi nen tang (COD) do chinh Tasker thanh toan, khac 4 route tren - xem addendum Javadoc
+            PaymentReturnPage.tsx. */}
+        <Route
+          path="/payment/platform-fee-return"
+          element={(
+            <RoleGuard allow={['tasker']}>
+              <PaymentReturnPage variant="platform-fee-return" />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/payment/platform-fee-cancel"
+          element={(
+            <RoleGuard allow={['tasker']}>
+              <PaymentReturnPage variant="platform-fee-cancel" />
+            </RoleGuard>
+          )}
+        />
         <Route
           path="/goi-y-tasker"
           element={(
