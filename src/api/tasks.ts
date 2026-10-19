@@ -106,6 +106,11 @@ export interface TaskResponse {
   // Dung o the cong viec trong "Viec cua toi" (TaskRow.tsx) de in dam + cham dau dong thong bao
   // "can xu ly" khi false, chu thuong khi true - xem Javadoc TaskResponse.posterHasViewed (BE).
   posterHasViewed: boolean
+  // So don dang co 1 de xuat gia PROPOSED do CHINH TASKER tao, Poster chua Dong y/Tu choi
+  // (2026-10-13, yeu cau nguoi dung) - cung dieu kien voi pendingApplicantCount (chi tinh khi
+  // task con OPEN o BE). Dung o the cong viec trong "Viec cua toi" (TaskRow.tsx) de gop vao dong
+  // thong bao "can xu ly" cung pendingApplicantCount - xem Javadoc TaskResponse.java ben BE.
+  pendingPriceProposalCount: number
 }
 
 // Khop vn.taskconnect.task.dto.response.TimeChangeSummaryResponse.java.
@@ -315,9 +320,11 @@ export const FIELD_LOCKED_ERROR_CODE = 'TSK-409-FIELD_LOCKED_HAS_APPLICANTS'
 // Khop dung vn.taskconnect.task.api.TaskApplicationInitiator.
 export type TaskApplicationInitiator = 'TASKER' | 'POSTER'
 
-// Khong co distanceKm (can vi tri Tasker + ban kinh mac dinh, OQ-02 con MO trong
-// docs/OPEN-QUESTIONS.md) va khong co diem uy tin/so luot danh gia Poster (module Review chua
-// ton tai) - hai truong nay backend khong tra, KHONG tu bia o day.
+// Khong co diem uy tin/so luot danh gia Poster (module Review chua ton tai) - truong nay
+// backend khong tra, KHONG tu bia o day. distanceKm them vao (2026-10-15, yeu cau nguoi dung) -
+// khoang cach haversine giua toa do ho so Tasker dang goi va toa do cong viec, null neu Tasker
+// chua khai bao toa do - khac OQ-02 (docs/OPEN-QUESTIONS.md, chi ve ban kinh loc/sap xep mac
+// dinh cho UC09), hien thi khoang cach khong can ban kinh do.
 export interface TaskFeedItemResponse {
   id: string
   categoryId: string
@@ -338,6 +345,7 @@ export interface TaskFeedItemResponse {
   posterName: string | null
   posterAvatarUrl: string | null
   createdAt: string
+  distanceKm: number | null
 }
 
 // proposedPrice/priceReason them 2026-09-30 (yeu cau nguoi dung) cho lua chon "De nghi mot muc
@@ -466,6 +474,37 @@ export interface MyApplicationResponse {
   // null khi hasBooking=false, nguoc lai la trang thai THAT cua booking (2026-10-05) - dung de
   // PostAssignmentFlow.tsx biet dang o buoc nao khi tai lai trang, khong phai tu bia state cuc bo.
   bookingStatus: BookingStatus | null
+  // Gio lam viec TRUOC lan Poster doi gio gan nhat - CHI co gia tri khi status =
+  // TIME_CHANGED_NEEDS_RECONFIRM (xem Javadoc MyApplicationResponse.java ben BE), null moi
+  // truong hop khac. Dung de hien "Gio cu" vs "Gio moi" o the can xac nhan lai (2026-10-12).
+  previousScheduledAt: string | null
+  // pendingProposalAmount/pendingProposalProposedBy them (2026-10-12, yeu cau nguoi dung) - cung
+  // nguon du lieu voi TaskApplicationResponse.pendingProposalAmount/pendingProposalProposedBy
+  // ben phia Poster. Khac null khi dang co 1 de xuat gia PROPOSED chua Dong y/Tu choi/Thu hoi;
+  // pendingProposalProposedBy=POSTER dung de hien banner "Nguoi dang vua de xuat gia" o the
+  // "Viec cua toi" (ApplicationRow). Dong y/Tu choi de xuat van CHI lam duoc trong khung chat
+  // (PriceProposalCard.tsx) - banner nay chi dieu huong sang do, khong goi accept/reject thang.
+  pendingProposalAmount: number | null
+  pendingProposalProposedBy: TaskApplicationInitiator | null
+  // timeChangedAt/pendingProposalAt them (2026-10-13, yeu cau nguoi dung) - thoi diem THAT xay
+  // ra cua lan doi gio/de xuat gia gan nhat, cung dieu kien null voi previousScheduledAt/
+  // pendingProposalAmount tuong ung (xem Javadoc MyApplicationResponse.java ben BE). Dung de gop
+  // 2 banner thanh 1 the duy nhat tren ApplicationRow, sap xep theo thu tu xay ra truoc-sau.
+  timeChangedAt: string | null
+  pendingProposalAt: string | null
+  // taskRejectionReason/taskCancelReason/taskReviewedAt them (2026-10-13, yeu cau nguoi dung) -
+  // doc lai Task.rejectionReason/cancelReason/reviewedAt (cung du lieu voi TaskResponse ben
+  // Poster), dung cho the "Ung tuyen da dong" cua Tasker khi viec bi Admin tu choi/Poster huy.
+  // taskReviewedAt la moc thoi gian Admin xu ly hau kiem gan nhat - CHI dung lam moc "luc Admin
+  // tu choi" khi taskStatus=REJECTED, vi don ung tuyen khong tu doi status/respondedAt luc nay.
+  taskRejectionReason: string | null
+  taskCancelReason: string | null
+  taskReviewedAt: string | null
+  // distanceKm them (2026-10-15, yeu cau nguoi dung) - khoang cach haversine giua toa do ho so
+  // Tasker va taskLat/taskLng (xem Javadoc MyApplicationResponse.java ben BE). Null neu Tasker
+  // chua khai bao toa do trong ho so - an han muc khoang cach o ApplicationRow trong truong hop
+  // nay thay vi hien gia tri sai/placeholder.
+  distanceKm: number | null
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */

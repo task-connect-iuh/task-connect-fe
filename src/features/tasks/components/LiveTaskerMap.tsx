@@ -19,6 +19,16 @@ const DEST_PIN_SVG = `<svg width="30" height="40" viewBox="0 0 30 40" xmlns="htt
 // duong) de phan biet voi ghim diem den (--teal-600, dam hon).
 const TASKER_DOT_SVG = `<div style="width:var(--sp-4);height:var(--sp-4);border-radius:50%;background:var(--teal-500);border:var(--bw) solid var(--paper-0);box-shadow:0 0 0 var(--bw-hair) var(--border)"></div>`
 
+/**
+ * MapLibre paint spec (line-color) khong doc duoc CSS custom property truc tiep - cung ly do/
+ * cach lam voi resolveColorToken() cua DirectionsModal.tsx.
+ */
+function resolveColorToken(token: string): string {
+  if (typeof window === 'undefined') return 'teal'
+  const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim()
+  return value || 'teal'
+}
+
 function createMarkerElement(svg: string): HTMLDivElement {
   const el = document.createElement('div')
   el.innerHTML = svg
@@ -76,17 +86,54 @@ export function LiveTaskerMap({ applicationId, destination }: LiveTaskerMapProps
       if (!map) return
       setHasLocation(true)
       const position: [number, number] = [ping.lng, ping.lat]
-      if (!taskerMarkerRef.current) {
-        taskerMarkerRef.current = new vietmapgl.Marker({ element: createMarkerElement(TASKER_DOT_SVG), anchor: 'center' })
-          .setLngLat(position)
-          .addTo(map)
-        map.fitBounds([position, [destination.lng, destination.lat]], { padding: 64, maxZoom: 15 })
-      } else {
-        taskerMarkerRef.current.setLngLat(position)
+      const placeOrMoveMarker = () => {
+        if (!taskerMarkerRef.current) {
+          taskerMarkerRef.current = new vietmapgl.Marker({ element: createMarkerElement(TASKER_DOT_SVG), anchor: 'center' })
+            .setLngLat(position)
+            .addTo(map)
+          // fitBounds truoc khi style load xong co the tinh sai kich thuoc container (zoom ra
+          // ca the gioi) - neu ping dau tien toi qua nhanh (vd Tasker da mo "Chi duong" tu truoc
+          // nen quyen vi tri da san, GPS "am" san), cung guard isStyleLoaded()/once('load') nhu
+          // DirectionsModal.tsx:199-200 thay vi goi fitBounds ngay lap tuc.
+          map.fitBounds([position, [destination.lng, destination.lat]], { padding: 64, maxZoom: 15 })
+        } else {
+          taskerMarkerRef.current.setLngLat(position)
+        }
       }
+      if (map.isStyleLoaded()) placeOrMoveMarker()
+      else map.once('load', placeOrMoveMarker)
       getRouteApi(ping.lat, ping.lng, destination.lat, destination.lng).then(setRoute).catch(() => { /* giu ETA cu neu loi tam thoi */ })
     },
   })
+
+  // Ve/cap nhat tuyen duong (source + layer 'route-line') moi khi co route moi - cung cach voi
+  // DirectionsModal.tsx:164-201, chi khac la o day khong ve lai marker/fitBounds (da co rieng o
+  // tren, chi goi 1 lan luc xuat hien vi tri dau tien).
+  useEffect(() => {
+    const map = mapRef.current
+    if (!map || !route || route.path.length === 0) return
+
+    const drawRoute = () => {
+      const coordinates = route.path.map((p) => [p.lng, p.lat])
+      const geojson = { type: 'Feature' as const, properties: {}, geometry: { type: 'LineString' as const, coordinates } }
+      const existingSource = map.getSource('route') as { setData: (data: unknown) => void } | undefined
+      if (existingSource) {
+        existingSource.setData(geojson)
+      } else {
+        map.addSource('route', { type: 'geojson', data: geojson })
+        map.addLayer({
+          id: 'route-line',
+          type: 'line',
+          source: 'route',
+          layout: { 'line-join': 'round', 'line-cap': 'round' },
+          paint: { 'line-color': resolveColorToken('--teal-500'), 'line-width': 5 },
+        })
+      }
+    }
+
+    if (map.isStyleLoaded()) drawRoute()
+    else map.once('load', drawRoute)
+  }, [route])
 
   return (
     <div className="flex flex-col gap-2">

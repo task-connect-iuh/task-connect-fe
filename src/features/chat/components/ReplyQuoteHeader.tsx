@@ -12,6 +12,7 @@ export function quoteSnippet(message: ChatMessageResponse): string {
     case 'FILE': return message.body || 'Đã gửi file'
     case 'PRICE_PROPOSAL': return 'Đề xuất giá'
     case 'RESCHEDULE_PROPOSAL': return 'Đề xuất đổi lịch'
+    case 'EXTRA_COST_BATCH': return 'Chi phí phát sinh'
     default: return message.body ?? ''
   }
 }

@@ -26,6 +26,7 @@ import {
 } from '../api/tasks.ts'
 import type { ExtraCostMoneySummaryResponse, TaskResponse, TaskStatus } from '../api/tasks.ts'
 import { ApiError } from '../api/client.ts'
+import { posterNeedsAction } from '../features/tasks/needsAction.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { LOCATION_TYPE_LABELS } from '../utils/locationType.ts'
 import { SUPPLIES_STATUS_LABELS } from '../utils/suppliesStatus.ts'
@@ -84,34 +85,31 @@ export const CATEGORY_ICON_BY_NAME: Record<string, string> = {
  * tien escrow TRUOC KHI luu Booking trong cung 1 transaction (xem docs/PROGRESS-PAYMENT-MODULE.md).
  * Vi vay ASSIGNED nhay THANG qua "Tam giu" (tick xanh, khong dung lai o active/hoang) sang
  * "Dang thuc hien" lam buoc active - tai thoi diem Task chuyen ASSIGNED, tien da giu xong that
- * roi, khong co khoang cho nao de hien "Tam giu" la buoc dang dien ra. COMPLETED (Task+Booking
- * cung chuyen COMPLETED 1 transaction, xem docs/PROGRESS-BOOKING-MODULE.md 2026-10-05) theo dung
- * nguyen tac do, tick "Dang thuc hien" va nhay sang "Giai ngan" active - CHUA phai giai ngan that
- * (EscrowHoldStatus van chi co HELD) nhung la buoc ke tiep hop ly ve mat hien thi. null nghia la
- * da roi khoi vong doi chuan (CANCELLED/REJECTED), khong hien tracker cho 2 truong hop nay.
+ * roi, khong co khoang cho nao de hien "Tam giu" la buoc dang dien ra. COMPLETED (2026-10-14,
+ * sua lai) tick luon ca "Giai ngan" va nhay sang "Danh gia" lam buoc active - giai ngan that da
+ * xong NGAY khi Task chuyen COMPLETED, cung 1 transaction voi BookingFacadeImpl.confirmCompletion()
+ * (xem docs/PROGRESS-BOOKING-MODULE.md 2026-10-07), nen khong con ly do dung lai o "Giai ngan"
+ * nhu truoc. CLOSED (that, tu 2026-10-14 - xem TaskFacade.closeTask()/ReviewFacadeImpl.submit())
+ * tra ve 6 (vuot chi so buoc cuoi 5) de LifecycleTracker tu tinh moi buoc, ke ca "Danh gia", deu
+ * la "done" (tick xanh) - dung luc ca hai ben da danh gia xong. null nghia la da roi khoi vong
+ * doi chuan (CANCELLED/REJECTED), khong hien tracker cho 2 truong hop nay.
  */
 export function lifecycleStepFor(status: TaskStatus): number | null {
   switch (status) {
     case 'PENDING_REVIEW': return 0
     case 'OPEN': return 1
     case 'ASSIGNED': return 3
-    case 'COMPLETED': return 4
-    case 'CLOSED': return 5
+    case 'COMPLETED': return 5
+    case 'CLOSED': return 6
     default: return null
   }
 }
 
-/**
- * Viec nay co dang "can Poster xu ly" hay khong (2026-10-06, yeu cau nguoi dung) - dung chung cho
- * tab "Can ban xu ly" va o thong ke tuong ung o MyTasksPage. 2 nhanh doc lap, KHONG loai tru nhau
- * voi cac tab khac: OPEN co don PENDING cho duyet (cung la tap con cua tab "Dang ghep viec") HOAC
- * ASSIGNED co needsPosterAction=true tu backend (Tasker da bao xong cho xac nhan hoan tat, hoac co
- * chi phi phat sinh dang cho duyet - xem TaskService.resolveNeedsPosterAction o BE, cung la tap
- * con cua tab "Da giao"). Mot viec vi vay co the nam o CA 2 tab cung luc.
- */
-function needsAction(t: TaskResponse): boolean {
-  return (t.status === 'OPEN' && t.pendingApplicantCount > 0) || (t.status === 'ASSIGNED' && t.needsPosterAction)
-}
+// Viec nay co dang "can Poster xu ly" hay khong (2026-10-06, yeu cau nguoi dung) - dung chung cho
+// tab "Can ban xu ly" va thong ke tuong ung o MyTasksPage. Logic that o features/tasks/needsAction.ts
+// (dat ten posterNeedsAction) de AppShell.tsx dung chung duoc ma khong tao import vong
+// (AppShell.tsx <-> MyTasksPage.tsx) - xem Javadoc day du o do.
+const needsAction = posterNeedsAction
 
 /** Viec da ket thuc khong con hoat dong (bi admin tu choi/da huy) - dung chung cho ca mau toi
  * cua TaskRow lan thu tu sap xep (day xuong cuoi) o tab "Tat ca" cua MyTasksPage, dong bo voi
@@ -120,19 +118,43 @@ function isTaskDimmed(task: TaskResponse): boolean {
   return task.status === 'REJECTED' || task.status === 'CANCELLED'
 }
 
+export interface TaskActionSummary {
+  tone: 'warning' | 'money'
+  icon: string
+  message: string
+}
+
 /**
- * Dong thong bao mo ta so luoc viec can Poster xu ly, hien ngay tren the cong viec (2026-10-10,
- * yeu cau nguoi dung) - CHI goi khi needsAction(task) da true. Chi dung du lieu dem co san tren
- * TaskResponse (khong co ten/so tien ung vien cu the - quyet dinh nguoi dung, tranh phai mo rong
- * BE de lay chi tiet tung don ung tuyen/chi phi phat sinh).
+ * Tom tat 1 dong viec can Poster xu ly, hien ngay tren the cong viec - CHI goi khi
+ * needsAction(task) da true. Rut gon lai thanh 1 hang duy nhat trong 1 Alert (2026-10-13, yeu
+ * cau nguoi dung "don gian hon, chung 1 hang") - ban thu truoc tach tung muc rieng (tieu de +
+ * mo ta, giong ApplicationRow ben TaskerJobsPage.tsx) bi danh gia ruom ra cho truong hop nay.
+ * Chi dung du lieu dem co san tren TaskResponse (khong co ten/so tien ung vien cu the - quyet
+ * dinh nguoi dung, tranh phai mo rong BE de lay chi tiet tung don). Export de OverviewPage.tsx
+ * dung lai dung logic cho muc "Cần bạn xử lý" (2026-10-18, rebuild theo mockup moi).
  */
-function needsActionMessage(task: TaskResponse): string {
-  if (task.status === 'OPEN') {
-    return task.newApplicantCount > 0
-      ? `Có ${task.newApplicantCount} ứng viên mới, tổng ${task.pendingApplicantCount} đang chờ bạn duyệt.`
-      : `Có ${task.pendingApplicantCount} ứng viên đang chờ bạn duyệt.`
+export function needsActionSummary(task: TaskResponse): TaskActionSummary {
+  if (task.status === 'ASSIGNED') {
+    return {
+      tone: 'warning',
+      icon: 'clipboard-check',
+      message: 'Có việc cần bạn xác nhận hoàn tất hoặc duyệt chi phí phát sinh.',
+    }
   }
-  return 'Có việc cần bạn xác nhận hoàn tất hoặc duyệt chi phí phát sinh.'
+  const parts: string[] = []
+  if (task.pendingApplicantCount > 0) {
+    parts.push(task.newApplicantCount > 0
+      ? `${task.newApplicantCount} ứng viên mới (tổng ${task.pendingApplicantCount} đang chờ bạn duyệt)`
+      : `${task.pendingApplicantCount} ứng viên đang chờ bạn duyệt`)
+  }
+  if (task.pendingPriceProposalCount > 0) {
+    parts.push(`${task.pendingPriceProposalCount} ứng viên vừa đề xuất giá mới`)
+  }
+  return {
+    tone: task.pendingApplicantCount === 0 && task.pendingPriceProposalCount > 0 ? 'money' : 'warning',
+    icon: task.pendingApplicantCount > 0 ? 'user-plus' : 'hand-coins',
+    message: `Có ${parts.join(', ')}.`,
+  }
 }
 
 export function formatBudget(amount: number | null) {
@@ -300,12 +322,13 @@ interface TaskRowProps {
  * (Card interactive + onClick) dieu huong sang /viec-cua-toi/:taskId (TaskDetailPage.tsx),
  * thay cho nut "Chi tiet" rieng truoc day (yeu cau nguoi dung 2026-10-05, theo mau tham khao) -
  * chevron-right ben phai la dau hieu "bam de xem chi tiet". Vung nut hanh dong (Sua/Huy/Tasker
- * goi y) chan noi bubble bang stopPropagation de khong vo tinh dieu huong khi bam nut.
+ * goi y/Nhan tin) chan noi bubble bang stopPropagation de khong vo tinh dieu huong khi bam nut.
  */
 function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
   const navigate = useNavigate()
   const step = lifecycleStepFor(task.status)
-  const showFooter = isPosterEditable(task.status) || task.status === 'OPEN'
+  const showFooter = isPosterEditable(task.status) || task.status === 'OPEN' || task.status === 'ASSIGNED'
+  const actionSummary = needsAction(task) ? needsActionSummary(task) : null
 
   return (
     <Card
@@ -369,9 +392,9 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
         </div>
         <div style={{ flex: '0 0 auto' }}>
           {task.finalAmount != null
-            ? <MoneyAmount value={task.finalAmount} size="md" label="Chi phí đã chốt" style={{ alignItems: 'flex-end' }} />
+            ? <MoneyAmount value={task.finalAmount} size="md" tone="money" label="Chi phí đã chốt" style={{ alignItems: 'flex-end' }} />
             : task.budgetAmount != null
-              ? <MoneyAmount value={task.budgetAmount} size="md" label="Ngân sách ban đầu" style={{ alignItems: 'flex-end' }} />
+              ? <MoneyAmount value={task.budgetAmount} size="md" tone="money" label="Ngân sách ban đầu" style={{ alignItems: 'flex-end' }} />
               : (
                   <div className="flex flex-col" style={{ alignItems: 'flex-end' }}>
                     <span className="tc-label" style={{ fontSize: 'var(--fs-label)' }}>Ngân sách</span>
@@ -388,50 +411,14 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
         </div>
       )}
 
-      {needsAction(task) && (
-        // Thong bao mo ta so luoc viec can xu ly (2026-10-10, yeu cau nguoi dung) - dang 1 dai
-        // phang nen tint (khong vien/box, theo mau tham khao nguoi dung gui 2026-10-11): cham
-        // tron + icon + chu dam ben trai. Bo nut "Xem..." rieng (2026-10-11, tiep theo - yeu cau
-        // nguoi dung) vi ca Card da la 1 nut bam dieu huong sang dung trang chi tiet nay roi, nut
-        // link them vao chi trung lap. Chua tung xem (posterHasViewed false) nen tint brand +
-        // cham mau brand + chu dam; da xem roi nhung chua xu ly xong thi nhat ve nen trong suot +
-        // bo cham + chu thuong.
-        <div
-          className="flex items-center gap-2"
-          style={{
-            background: task.posterHasViewed ? 'transparent' : 'var(--brand-tint)',
-            borderRadius: 'var(--r-md)',
-            padding: 'var(--sp-2) var(--sp-3)',
-          }}
-        >
-          {!task.posterHasViewed && (
-            <span
-              aria-hidden
-              style={{
-                width: 'var(--sp-2)', height: 'var(--sp-2)', borderRadius: '50%',
-                background: 'var(--brand)', flexShrink: 0,
-              }}
-            />
-          )}
-          <Icon
-            name={task.status === 'OPEN' ? 'user-plus' : 'clipboard-check'}
-            size={16}
-            style={{ color: 'var(--text-muted)', flexShrink: 0 }}
-          />
-          <p
-            style={{
-              margin: 0,
-              flex: 1,
-              minWidth: 0,
-              fontSize: 'var(--fs-sm)',
-              lineHeight: 1.5,
-              fontWeight: task.posterHasViewed ? 'var(--fw-regular)' : 'var(--fw-bold)',
-              color: 'var(--text-title)',
-            }}
-          >
-            {needsActionMessage(task)}
-          </p>
-        </div>
+      {/* Thong bao "can xu ly" cua task nay, rut gon chung 1 hang (2026-10-13, yeu cau nguoi
+          dung "don gian hon") - 1 Alert bo vien (doi tu dai phang nen tint 2026-10-10/2026-10-11),
+          nhung CHI 1 dong van ban duy nhat thay vi tach tung muc rieng. Khong them nut hanh dong
+          nao (ca the van la 1 nut bam dieu huong sang trang chi tiet). */}
+      {actionSummary && (
+        <Alert tone={actionSummary.tone} icon={actionSummary.icon}>
+          {actionSummary.message}
+        </Alert>
       )}
 
       {showFooter && (
@@ -453,6 +440,15 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
               style={{ marginLeft: 'auto' }}
             >
               Tasker gợi ý
+            </Button>
+          )}
+          {task.status === 'ASSIGNED' && task.winningApplicationId != null && (
+            <Button
+              variant="secondary" size="sm" icon="message-square"
+              onClick={() => navigate(`/tin-nhan/${task.winningApplicationId}`, { state: { counterpartName: task.taskerName } })}
+              style={{ marginLeft: 'auto' }}
+            >
+              Nhắn {task.taskerName ?? 'tasker'}
             </Button>
           )}
         </div>

@@ -25,6 +25,13 @@ interface ExtraCostBreakdownCardProps {
   // InboxPage.tsx/MyTasksPage.tsx (Poster) hay TaskerJobDetailPage.tsx (Tasker, khong co the
   // sidebar tuong duong nen van can thay day du o day).
   hideBreakdown?: boolean
+  // true o PostAssignmentFlow phia Poster (2026-10-14, yeu cau nguoi dung): the "Bước tiếp theo"
+  // phia tren da doi sang banner rieng "{Tasker} đề xuất thêm..." + nut "Xem & duyệt đề xuất" moi
+  // luc co pendingBatch (xem PostAssignmentFlow.tsx), nen phan "CHI PHÍ PHÁT SINH · CHỜ DUYỆT" o
+  // day thanh trung lap - an di, CHI phan nay (van giu nguyen "Cần nạp thêm"/nut "Nạp" ben tren).
+  // Mac dinh false, KHONG doi hanh vi InboxPage.tsx/MyTasksPage.tsx hay Tasker (khong co banner
+  // tuong duong nao khac bao pending, van can thay day du o day).
+  hidePendingBatch?: boolean
   // Co khi goi tu TaskDetailDialog (MyTasksPage.tsx, ngoai ngu canh chat): thay vi lap lai
   // Dong y/Tu choi/Thu hoi ngay trong dialog tinh, chi hien 1 nut dieu huong sang /tin-nhan de
   // thao tac dung cho trong hoi thoai co anh/ghi chu di kem (nguoi dung bao cao 2026-10-03).
@@ -51,7 +58,7 @@ interface ExtraCostBreakdownCardProps {
  */
 export function ExtraCostBreakdownCard({
   summary, viewerRole, topUpBusy, actionBusyBatchId, showFeeBaseRow = true, hideBreakdown = false,
-  onViewPendingInChat, onTopUp, onApprove, onReject, onWithdraw,
+  hidePendingBatch = false, onViewPendingInChat, onTopUp, onApprove, onReject, onWithdraw,
 }: ExtraCostBreakdownCardProps) {
   const pendingBatch = summary.pendingBatch
   const approvedItems = summary.approvedBatches.flatMap((batch) => batch.items)
@@ -115,7 +122,7 @@ export function ExtraCostBreakdownCard({
           </>
         )}
       </div>
-      {pendingBatch && (
+      {pendingBatch && !hidePendingBatch && (
         <div style={{ marginTop: 'var(--sp-3)', paddingTop: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
           <div className="flex items-center justify-between gap-2">
             <span className="tc-label">Chi phí phát sinh · chờ duyệt</span>

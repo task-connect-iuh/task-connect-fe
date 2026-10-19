@@ -17,6 +17,7 @@ function pinnedSnippet(message: ChatMessageResponse): string {
     case 'FILE': return message.body || 'File'
     case 'PRICE_PROPOSAL': return 'Đề xuất giá'
     case 'RESCHEDULE_PROPOSAL': return 'Đề xuất đổi lịch'
+    case 'EXTRA_COST_BATCH': return 'Chi phí phát sinh'
     default: return message.body ?? ''
   }
 }

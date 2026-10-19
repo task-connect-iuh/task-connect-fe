@@ -7,6 +7,7 @@ import { KycPage } from '../pages/KycPage.tsx'
 import { LandingPage } from '../pages/LandingPage.tsx'
 import { LoginPage } from '../pages/LoginPage.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
+import { NotificationsPage } from '../pages/NotificationsPage.tsx'
 import { OverviewPage } from '../pages/OverviewPage.tsx'
 import { PhoneVerificationGatePage } from '../pages/PhoneVerificationGatePage.tsx'
 import { PostTaskPage } from '../pages/PostTaskPage.tsx'
@@ -97,6 +98,14 @@ function App() {
           element={(
             <RoleGuard allow={['poster', 'tasker']}>
               <InboxPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/thong-bao"
+          element={(
+            <RoleGuard allow={['poster', 'tasker', 'admin']}>
+              <NotificationsPage />
             </RoleGuard>
           )}
         />

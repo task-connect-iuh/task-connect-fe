@@ -2,6 +2,8 @@ import { Button } from '@ds/components/core/Button'
 import type { ChatMessageResponse } from '../../../api/chat.ts'
 import { formatChatTime, formatVnd } from '../chatFormat.ts'
 import { ProposalStatusBadge } from './ProposalStatusBadge.tsx'
+import { MessageActionsRow } from './MessageActionsRow.tsx'
+import { ReactionsBar } from './ReactionsBar.tsx'
 
 interface PriceProposalCardProps {
   message: ChatMessageResponse
@@ -15,6 +17,14 @@ interface PriceProposalCardProps {
   onAccept: () => void
   onReject: () => void
   onWithdraw: () => void
+  // Rieng cho cum icon tha cam xuc/ghim/tra loi (them 2026-10-11 theo yeu cau nguoi dung: card
+  // de xuat gia tuong tac duoc nhu tin nhan thuong) - KHONG co thu hoi (canRecall luon false,
+  // de xuat gia thu hoi qua nut "Thu hồi" rieng cua chinh no, khac voi thu hoi TIN NHAN).
+  messageActionsBusy: boolean
+  onReply: () => void
+  onReact: (emoji: string) => void
+  onPin: () => void
+  onUnpin: () => void
 }
 
 /**
@@ -23,19 +33,32 @@ interface PriceProposalCardProps {
  * PROPOSED, chinh nguoi tao thay Thu hoi - dung 3 nut nhu mockup, khong co "Tra gia khac" rieng
  * (tra gia khac chinh la gui 1 PRICE_PROPOSAL moi sau khi de xuat nay het hieu luc).
  */
-export function PriceProposalCard({ message, viewerAccountId, platformFeeRate, busy, onAccept, onReject, onWithdraw }: PriceProposalCardProps) {
+export function PriceProposalCard({
+  message, viewerAccountId, platformFeeRate, busy, onAccept, onReject, onWithdraw,
+  messageActionsBusy, onReply, onReact, onPin, onUnpin,
+}: PriceProposalCardProps) {
   const mine = message.senderAccountId === viewerAccountId
   const status = message.proposalStatus ?? 'PROPOSED'
   const proposed = status === 'PROPOSED'
-  // ACCEPTED van la gia tri con hieu luc (chinh la gia chot) - CHI REJECTED (bi Tu choi hoac
-  // chinh nguoi de xuat Thu hoi) moi thuc su "khong con hieu luc". Truoc day dung chung dieu
-  // kien voi !proposed nen ACCEPTED bi gach ngang/mo giong het REJECTED, gay hieu lam (nguoi
-  // dung bao cao 2026-09-21).
-  const active = status !== 'REJECTED'
+  // ACCEPTED van la gia tri con hieu luc (chinh la gia chot) - CHI REJECTED/WITHDRAWN (bi Tu choi
+  // hoac chinh nguoi de xuat Thu hoi, tach rieng 2 gia tri nay tu 2026-10-12) moi thuc su "khong
+  // con hieu luc". Truoc day dung chung dieu kien voi !proposed nen ACCEPTED bi gach ngang/mo
+  // giong het REJECTED, gay hieu lam (nguoi dung bao cao 2026-09-21).
+  const active = status !== 'REJECTED' && status !== 'WITHDRAWN'
   const amount = message.priceProposalAmount ?? 0
+  const pinned = !!message.pinnedAt
+
+  const quickActions = (
+    <MessageActionsRow
+      canRecall={false} pinned={pinned} busy={messageActionsBusy}
+      onReply={onReply} onRecall={() => {}} onReact={onReact} onPin={onPin} onUnpin={onUnpin}
+    />
+  )
 
   return (
-    <div id={`chat-message-${message.id}`} style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+    <div id={`chat-message-${message.id}`}>
+    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start', alignItems: 'flex-end', gap: 'var(--sp-1)' }}>
+      {mine && quickActions}
       <div
         style={{
           maxWidth: '84%',
@@ -58,7 +81,7 @@ export function PriceProposalCard({ message, viewerAccountId, platformFeeRate, b
             fontSize: 'var(--fs-amount)',
             fontWeight: 'var(--fw-black)',
             color: active ? 'var(--amber-700)' : 'var(--text-muted)',
-            textDecoration: status === 'REJECTED' ? 'line-through' : 'none',
+            textDecoration: (status === 'REJECTED' || status === 'WITHDRAWN') ? 'line-through' : 'none',
           }}
         >
           {formatVnd(amount)}
@@ -101,6 +124,11 @@ export function PriceProposalCard({ message, viewerAccountId, platformFeeRate, b
           Gửi {formatChatTime(message.createdAt)}
         </p>
       </div>
+      {!mine && quickActions}
+    </div>
+    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} />
+    </div>
     </div>
   )
 }
