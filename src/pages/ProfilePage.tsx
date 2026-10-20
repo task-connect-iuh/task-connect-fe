@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Avatar } from '@ds/components/core/Avatar'
@@ -95,6 +96,25 @@ const ALLOWED_AVATAR_TYPES = ['image/jpeg', 'image/png', 'image/webp']
 // Muc chon san cho "Ban kinh lam viec uu tien" - khop bien @Min(1)/@Max(50) cua
 // UpdateProfileRequest.preferredRadiusKm o BE, khong cho go tay de tranh gia tri le.
 const RADIUS_OPTIONS = [3, 5, 10, 15, 20, 30, 50].map((km) => ({ value: String(km), label: `${km} km` }))
+
+// Id DOM cua tung Field dung de ghep voi nhan trong taskerMatchingMissingFields - phuc vu nut
+// "Xem trường còn thiếu" o khoi Alert "Hoan thien ho so de AI" (cuon toi + highlight tam thoi).
+// Dia chi/Khu vuc hoat dong chi ton tai trong DOM khi editMode=true (xem Field tai dong ~820).
+const MISSING_FIELD_IDS: Record<string, string> = {
+  'Địa chỉ': 'profile-field-address',
+  'Khu vực hoạt động': 'profile-field-operating-area',
+  'Bán kính làm việc ưu tiên': 'profile-field-radius',
+  'Lịch làm việc': 'profile-field-schedule',
+}
+
+// Vien tam thoi danh dau Field con thieu khi bam nut "Xem trường còn thiếu" - dung lai token
+// --warning (amber-500, khac --money amber-400) vi Alert bao quanh da dung tone="warning".
+const MISSING_FIELD_HIGHLIGHT_STYLE: CSSProperties = {
+  outline: '3px solid var(--warning)',
+  outlineOffset: 'var(--sp-1)',
+  borderRadius: 'var(--r-md)',
+  transition: 'outline-color var(--dur-slow) var(--ease-out)',
+}
 
 /**
  * Ho so ca nhan cua chinh minh - UC03. GET /users/me nem USR-404-PROFILE_NOT_FOUND neu chua
@@ -215,6 +235,10 @@ export function ProfilePage() {
   const [slotEnd, setSlotEnd] = useState('12:00')
   const [slotError, setSlotError] = useState('')
   const [slotBusy, setSlotBusy] = useState(false)
+
+  // Id cac Field dang duoc highlight tam thoi sau khi bam "Xem trường còn thiếu" o khoi Alert
+  // "Hoan thien ho so de AI" - rong khi khong co gi dang highlight.
+  const [highlightedFieldIds, setHighlightedFieldIds] = useState<Set<string>>(new Set())
 
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null)
   const [editDay, setEditDay] = useState('1')
@@ -696,6 +720,26 @@ export function ProfilePage() {
     : []
   const showTaskerMatchingAlert = showTaskerPanel && !isNewProfile && !slotsLoading && taskerMatchingMissingFields.length > 0
 
+  // Bam "Xem trường còn thiếu" o Alert "Hoan thien ho so de AI": bat editMode neu dang o che do
+  // xem (Dia chi/Khu vuc hoat dong chi nam trong DOM khi editMode=true, xem Field ~dong 840),
+  // roi highlight tam thoi toan bo Field con thieu - useEffect ben duoi lo cuon toi va tu tat.
+  const handleHighlightMissingFields = () => {
+    if (!editMode) setEditMode(true)
+    const ids = taskerMatchingMissingFields.map((label) => MISSING_FIELD_IDS[label]).filter((id): id is string => Boolean(id))
+    setHighlightedFieldIds(new Set(ids))
+  }
+
+  // Cuon toi Field dau tien dang highlight - chay sau khi DOM da commit nen van thay duoc Field
+  // Dia chi/Khu vuc hoat dong vua xuat hien do setEditMode(true) o tren cung luot render. Tu
+  // dong tat highlight sau vai giay de khong de vien canh bao nam mai tren man hinh.
+  useEffect(() => {
+    if (highlightedFieldIds.size === 0) return
+    const firstId = highlightedFieldIds.values().next().value
+    if (firstId) document.getElementById(firstId)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    const timer = window.setTimeout(() => setHighlightedFieldIds(new Set()), 2500)
+    return () => window.clearTimeout(timer)
+  }, [highlightedFieldIds])
+
   // Rail ben phai chi xuat hien khi co gi de hien: the ban do luc dang sua, khoi "Xac minh
   // danh tinh" hoac khoi "Hoan thien ho so de AI ghep viec" cho Tasker - khac editMode (chi
   // rieng the ban do), phai tinh gop ca 3.
@@ -816,11 +860,25 @@ export function ProfilePage() {
                           <Input value={fullName} onChange={(e) => setFullName(e.target.value)} disabled={busy} error={!!fieldErrors.fullName} />
                         </Field>
 
-                        <Field label="Khu vực hoạt động" required error={fieldErrors.operatingArea} hint="Tự động điền khi bạn chọn địa chỉ ở dưới — không gõ tay được">
+                        <Field
+                          id="profile-field-operating-area"
+                          label="Khu vực hoạt động"
+                          required
+                          error={fieldErrors.operatingArea}
+                          hint="Tự động điền khi bạn chọn địa chỉ ở dưới — không gõ tay được"
+                          style={highlightedFieldIds.has('profile-field-operating-area') ? MISSING_FIELD_HIGHLIGHT_STYLE : undefined}
+                        >
                           <Input value={operatingArea} readOnly disabled={busy} error={!!fieldErrors.operatingArea} />
                         </Field>
 
-                        <Field label="Địa chỉ" required error={fieldErrors.address} hint="Gõ để tìm và chỉ chọn từ danh sách gợi ý — không gõ tay giữ lại được">
+                        <Field
+                          id="profile-field-address"
+                          label="Địa chỉ"
+                          required
+                          error={fieldErrors.address}
+                          hint="Gõ để tìm và chỉ chọn từ danh sách gợi ý — không gõ tay giữ lại được"
+                          style={highlightedFieldIds.has('profile-field-address') ? MISSING_FIELD_HIGHLIGHT_STYLE : undefined}
+                        >
                           <AddressAutocomplete
                             value={addressText}
                             onSelectSuggestion={applySuggestion}
@@ -982,7 +1040,13 @@ export function ProfilePage() {
 
                   <div className="flex gap-4 flex-wrap">
                     <div style={{ flex: 1, minWidth: 200 }}>
-                      <Field label="Bán kính làm việc ưu tiên" hint="Phạm vi bạn muốn nhận việc quanh khu vực hoạt động" error={radiusError}>
+                      <Field
+                        id="profile-field-radius"
+                        label="Bán kính làm việc ưu tiên"
+                        hint="Phạm vi bạn muốn nhận việc quanh khu vực hoạt động"
+                        error={radiusError}
+                        style={highlightedFieldIds.has('profile-field-radius') ? MISSING_FIELD_HIGHLIGHT_STYLE : undefined}
+                      >
                         <Select
                           value={preferredRadiusKm}
                           onChange={(e) => void handleRadiusChange(e.target.value)}
@@ -1001,7 +1065,12 @@ export function ProfilePage() {
 
                   <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)' }} />
 
-                  <Field label="Lịch làm việc" hint="Giờ linh hoạt: nhận việc bất cứ lúc nào, không cần khai khung giờ cụ thể.">
+                  <Field
+                    id="profile-field-schedule"
+                    label="Lịch làm việc"
+                    hint="Giờ linh hoạt: nhận việc bất cứ lúc nào, không cần khai khung giờ cụ thể."
+                    style={highlightedFieldIds.has('profile-field-schedule') ? MISSING_FIELD_HIGHLIGHT_STYLE : undefined}
+                  >
                     <div className="flex gap-2 flex-wrap">
                       <Chip selected={availabilityMode === 'FLEXIBLE'} onClick={() => !availabilityModeBusy && void handleAvailabilityModeChange('FLEXIBLE')}>Giờ linh hoạt</Chip>
                       <Chip selected={availabilityMode !== 'FLEXIBLE'} onClick={() => !availabilityModeBusy && void handleAvailabilityModeChange('CUSTOM')}>Tự chọn khung giờ</Chip>
@@ -1117,6 +1186,11 @@ export function ProfilePage() {
                     icon="sparkles"
                     title="Hoàn thiện hồ sơ để AI ghép việc phù hợp hơn"
                     style={{ border: 'var(--bw) solid var(--border)' }}
+                    action={(
+                      <Button variant="secondary" size="sm" icon="search" onClick={handleHighlightMissingFields}>
+                        Xem trường còn thiếu
+                      </Button>
+                    )}
                   >
                     Còn thiếu: {taskerMatchingMissingFields.join(', ')}. Khai báo đầy đủ giúp hệ thống AI gợi ý việc phù hợp hơn khi Poster đăng việc.
                   </Alert>

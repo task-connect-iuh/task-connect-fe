@@ -106,6 +106,11 @@ export interface TaskResponse {
   // Dung o the cong viec trong "Viec cua toi" (TaskRow.tsx) de in dam + cham dau dong thong bao
   // "can xu ly" khi false, chu thuong khi true - xem Javadoc TaskResponse.posterHasViewed (BE).
   posterHasViewed: boolean
+  // So don dang co 1 de xuat gia PROPOSED do CHINH TASKER tao, Poster chua Dong y/Tu choi
+  // (2026-10-13, yeu cau nguoi dung) - cung dieu kien voi pendingApplicantCount (chi tinh khi
+  // task con OPEN o BE). Dung o the cong viec trong "Viec cua toi" (TaskRow.tsx) de gop vao dong
+  // thong bao "can xu ly" cung pendingApplicantCount - xem Javadoc TaskResponse.java ben BE.
+  pendingPriceProposalCount: number
 }
 
 // Khop vn.taskconnect.task.dto.response.TimeChangeSummaryResponse.java.
@@ -124,17 +129,18 @@ export interface TimeChangeSummaryResponse {
 // thong, he thong khong quan ly.
 export type PaymentMethod = 'FULL_ESCROW' | 'FEE_ONLY_ESCROW'
 
-// Khop dung vn.taskconnect.booking.api.BookingStatus - PENDING_ESCROW la gia tri CU (khong con
-// duong nao tao ra tu 2026-10-02, giu de tuong thich). CONFIRMED/AWAITING_CONFIRMATION/COMPLETED
-// la vong doi hoan tat THAT (2026-10-05, quyet dinh nguoi dung, 2 buoc khong timeout) - xem
-// reportApplicationDone()/confirmApplicationCompletion() ben duoi. MOVING/ARRIVED/WORKING them
-// 2026-10-07 (vong doi di chuyen/lam viec that, chen giua CONFIRMED va AWAITING_CONFIRMATION) -
-// xem startBookingMoving()/markBookingArrived()/startBookingWorking() ben duoi. KHONG co
-// CANCELLED - huy booking da CONFIRMED van ngoai pham vi (Payment chua co release()/refund()
-// nao ca).
+// Khop dung vn.taskconnect.booking.api.BookingStatus. Sua lai 2026-10-14 (Checkpoint 10) - ghi
+// chu CU o day da SAI so voi backend that: PENDING_ESCROW KHONG con la gia tri "chet" nua, tich
+// hop PayOS that (addendum 00-architecture.md) da hoi sinh no lam trang thai cho Poster thanh
+// toan that qua checkoutUrl (xem ConfirmApplicationResponse.checkoutUrl ben duoi) - booking CHUA
+// CONFIRMED ngay khi confirmApplication() tra ve nua. CANCELLED cung da them (PENDING_ESCROW het
+// han thanh toan -> CANCELLED, xem PaymentEscrowExpiryJob/BookingFacade.cancelEscrowFailed() phia
+// backend) - truoc day FE chua biet, khien khong co man hinh nao xu ly 2 truong hop nay (xem
+// ThanhToanTamGiuPage.tsx, man moi bu lai khoang trong nay).
 export type BookingStatus =
   | 'PENDING_ESCROW'
   | 'CONFIRMED'
+  | 'CANCELLED'
   | 'MOVING'
   | 'ARRIVED'
   | 'WORKING'
@@ -314,9 +320,11 @@ export const FIELD_LOCKED_ERROR_CODE = 'TSK-409-FIELD_LOCKED_HAS_APPLICANTS'
 // Khop dung vn.taskconnect.task.api.TaskApplicationInitiator.
 export type TaskApplicationInitiator = 'TASKER' | 'POSTER'
 
-// Khong co distanceKm (can vi tri Tasker + ban kinh mac dinh, OQ-02 con MO trong
-// docs/OPEN-QUESTIONS.md) va khong co diem uy tin/so luot danh gia Poster (module Review chua
-// ton tai) - hai truong nay backend khong tra, KHONG tu bia o day.
+// Khong co diem uy tin/so luot danh gia Poster (module Review chua ton tai) - truong nay
+// backend khong tra, KHONG tu bia o day. distanceKm them vao (2026-10-15, yeu cau nguoi dung) -
+// khoang cach haversine giua toa do ho so Tasker dang goi va toa do cong viec, null neu Tasker
+// chua khai bao toa do - khac OQ-02 (docs/OPEN-QUESTIONS.md, chi ve ban kinh loc/sap xep mac
+// dinh cho UC09), hien thi khoang cach khong can ban kinh do.
 export interface TaskFeedItemResponse {
   id: string
   categoryId: string
@@ -337,6 +345,7 @@ export interface TaskFeedItemResponse {
   posterName: string | null
   posterAvatarUrl: string | null
   createdAt: string
+  distanceKm: number | null
 }
 
 // proposedPrice/priceReason them 2026-09-30 (yeu cau nguoi dung) cho lua chon "De nghi mot muc
@@ -379,6 +388,11 @@ export interface TaskApplicationResponse {
   // null khi hasBooking=false, nguoc lai la trang thai THAT cua booking (2026-10-05) - dung de
   // PostAssignmentFlow.tsx biet dang o buoc nao khi tai lai trang, khong phai tu bia state cuc bo.
   bookingStatus: BookingStatus | null
+  // Han chot that cua escrow hold (bao cao nguoi dung) - chi khac null khi bookingStatus =
+  // PENDING_ESCROW. THAY cho cach cu uoc luong tu respondedAt + system param (sai vi UC11 "Chon
+  // nguoi nay" khong doi respondedAt, xem ThanhToanTamGiuPage.tsx) - dung field nay truc tiep de
+  // dem nguoc.
+  escrowExpiresAt: string | null
   // Lich su cac moc dang chu y cua don nay (2026-10-06, yeu cau nguoi dung) - theo thu tu thoi
   // gian tang dan, dung de suy ra banner thong bao nao dang hien tren the ung vien, xem
   // deriveApplicantBanner() o TaskCandidatesPage.tsx.
@@ -408,12 +422,20 @@ export interface ConfirmApplicationResponse {
   application: TaskApplicationResponse
   bookingId: string
   feeBaseAmount: number
-  // paymentMethod/escrowHeldAmount them 2026-10-02 - so tien THAT da tam giu (gia lap) theo
-  // phuong thuc Poster vua chon, khac feeBaseAmount khi paymentMethod = FEE_ONLY_ESCROW.
+  // paymentMethod/escrowHeldAmount them 2026-10-02 - so tien SE PHAI giu theo phuong thuc Poster
+  // vua chon, khac feeBaseAmount khi paymentMethod = FEE_ONLY_ESCROW. Tu tich hop PayOS that,
+  // escrowHeldAmount la MUC TIEU can giu (booking con PENDING_ESCROW luc nhan response nay),
+  // KHONG phai da giu duoc - xem checkoutUrl.
   paymentMethod: PaymentMethod
   escrowHeldAmount: number
   platformFee: number
   payoutEstimate: number
+  // Them 2026-10-14 (Checkpoint 10) - link PayOS that de Poster thanh toan, controller gan vao
+  // SAU khi goi BookingFacade.requestEscrowCheckoutLink() (xem Javadoc ConfirmApplicationResponse
+  // phia backend). FE PHAI dieu huong Poster sang ThanhToanTamGiuPage voi link nay ngay sau khi
+  // confirmApplication() thanh cong - truoc day FE bo qua field nay hoan toan (chi toast "da chon"
+  // roi refresh), khien Poster khong biet can thanh toan.
+  checkoutUrl: string | null
 }
 
 export interface MyApplicationResponse {
@@ -452,6 +474,37 @@ export interface MyApplicationResponse {
   // null khi hasBooking=false, nguoc lai la trang thai THAT cua booking (2026-10-05) - dung de
   // PostAssignmentFlow.tsx biet dang o buoc nao khi tai lai trang, khong phai tu bia state cuc bo.
   bookingStatus: BookingStatus | null
+  // Gio lam viec TRUOC lan Poster doi gio gan nhat - CHI co gia tri khi status =
+  // TIME_CHANGED_NEEDS_RECONFIRM (xem Javadoc MyApplicationResponse.java ben BE), null moi
+  // truong hop khac. Dung de hien "Gio cu" vs "Gio moi" o the can xac nhan lai (2026-10-12).
+  previousScheduledAt: string | null
+  // pendingProposalAmount/pendingProposalProposedBy them (2026-10-12, yeu cau nguoi dung) - cung
+  // nguon du lieu voi TaskApplicationResponse.pendingProposalAmount/pendingProposalProposedBy
+  // ben phia Poster. Khac null khi dang co 1 de xuat gia PROPOSED chua Dong y/Tu choi/Thu hoi;
+  // pendingProposalProposedBy=POSTER dung de hien banner "Nguoi dang vua de xuat gia" o the
+  // "Viec cua toi" (ApplicationRow). Dong y/Tu choi de xuat van CHI lam duoc trong khung chat
+  // (PriceProposalCard.tsx) - banner nay chi dieu huong sang do, khong goi accept/reject thang.
+  pendingProposalAmount: number | null
+  pendingProposalProposedBy: TaskApplicationInitiator | null
+  // timeChangedAt/pendingProposalAt them (2026-10-13, yeu cau nguoi dung) - thoi diem THAT xay
+  // ra cua lan doi gio/de xuat gia gan nhat, cung dieu kien null voi previousScheduledAt/
+  // pendingProposalAmount tuong ung (xem Javadoc MyApplicationResponse.java ben BE). Dung de gop
+  // 2 banner thanh 1 the duy nhat tren ApplicationRow, sap xep theo thu tu xay ra truoc-sau.
+  timeChangedAt: string | null
+  pendingProposalAt: string | null
+  // taskRejectionReason/taskCancelReason/taskReviewedAt them (2026-10-13, yeu cau nguoi dung) -
+  // doc lai Task.rejectionReason/cancelReason/reviewedAt (cung du lieu voi TaskResponse ben
+  // Poster), dung cho the "Ung tuyen da dong" cua Tasker khi viec bi Admin tu choi/Poster huy.
+  // taskReviewedAt la moc thoi gian Admin xu ly hau kiem gan nhat - CHI dung lam moc "luc Admin
+  // tu choi" khi taskStatus=REJECTED, vi don ung tuyen khong tu doi status/respondedAt luc nay.
+  taskRejectionReason: string | null
+  taskCancelReason: string | null
+  taskReviewedAt: string | null
+  // distanceKm them (2026-10-15, yeu cau nguoi dung) - khoang cach haversine giua toa do ho so
+  // Tasker va taskLat/taskLng (xem Javadoc MyApplicationResponse.java ben BE). Null neu Tasker
+  // chua khai bao toa do trong ho so - an han muc khoang cach o ApplicationRow trong truong hop
+  // nay thay vi hien gia tri sai/placeholder.
+  distanceKm: number | null
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */
@@ -545,6 +598,31 @@ export function confirmApplication(taskId: string, applicationId: string, paymen
   })
 }
 
+/**
+ * Xin lai (hoac tao moi neu lan truoc PayOS loi) link thanh toan cho escrow dang PENDING cua
+ * application nay (Checkpoint 10) - dung luc ThanhToanTamGiuPage.tsx tai lai trang, vi
+ * checkoutUrl cua confirmApplication() chi tra duoc 1 lan luc vua confirm xong. Idempotent, goi
+ * lai nhieu lan an toan.
+ */
+export function requestEscrowCheckoutLink(taskId: string, applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/${taskId}/applications/${applicationId}/escrow-checkout-link`, {
+    method: 'POST',
+  })
+}
+
+/**
+ * Tra nguoc bookingId -> taskId/applicationId (Checkpoint 10) - dung boi PaymentReturnPage.tsx
+ * (trang landing PayOS redirect ve sau thanh toan/huy, chi co bookingId trong query string).
+ */
+export interface BookingRedirect {
+  taskId: string
+  applicationId: string
+}
+
+export function resolveBookingRedirect(bookingId: string) {
+  return apiFetch<BookingRedirect>(`/tasks/applications/by-booking/${bookingId}`)
+}
+
 /** Poster tu choi mot ung vien. */
 export function rejectApplication(taskId: string, applicationId: string) {
   return apiFetch<TaskApplicationResponse>(`/tasks/${taskId}/applications/${applicationId}/reject`, { method: 'POST' })
@@ -611,7 +689,9 @@ export function getPriceHistory(applicationId: string) {
 // chot, chi cong don them vao so tien Poster phai tra.
 
 // Khop dung vn.taskconnect.task.api.ExtraCostBatchStatus.
-export type ExtraCostBatchStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN'
+// Them 'EXPIRED' 2026-10-14 - batch APPROVED ma phien "Nap" lien quan het han 15 phut chua thanh
+// toan thi tu dong chuyen ve day (revert lazy, xem TaskExtraCostService.buildSummary() phia BE).
+export type ExtraCostBatchStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
 
 export interface ExtraCostItem {
   id: string
@@ -651,11 +731,44 @@ export interface ExtraCostMoneySummaryResponse {
   requiredTotal: number
   // Phan con thieu so voi heldAmount hien tai (0 neu da du hoac thua) - dung hien "Can nap them" + nut "Nap".
   deltaNeeded: number
+  // Them 2026-10-14 (Checkpoint 10) - link PayOS that cua phien "Nap" chi phi phat sinh dang
+  // PENDING gan nhat, null neu khong co phien nao dang cho (da PAID het hoac chua tung "Nap").
+  // Truoc day FE hoan toan bo qua field nay (xem ghi chu trong ThanhToanTamGiuPage.tsx).
+  checkoutUrl: string | null
+  // Han chot phien topup PENDING gan nhat (bao cao nguoi dung - dem nguoc 15p khong hien o man
+  // "Nap them") - null cung dieu kien voi checkoutUrl.
+  checkoutExpiresAt: string | null
 }
 
 /** Tong hop tien cua 1 application - ca Poster va Tasker cua don do goi duoc. */
 export function getExtraCostSummary(applicationId: string) {
   return apiFetch<ExtraCostMoneySummaryResponse>(`/tasks/applications/${applicationId}/extra-costs/summary`)
+}
+
+/**
+ * 1 dong trong so thu nhap Tasker (Checkpoint 11) - khop EarningLedgerEntryResponse.java. Ghep
+ * san ten viec/taskId tu phia backend (Task module, qua BookingFacade.findById()) vao dung
+ * WithdrawRequestSummary cua Payment - FE khong phai tu ghep 2 API rieng nua. taskId/taskTitle
+ * co the null neu khong suy ra duoc booking/task lien quan (hiem, xem Javadoc backend).
+ */
+export interface EarningLedgerEntry {
+  id: string
+  bookingId: string | null
+  taskId: string | null
+  taskTitle: string | null
+  bankAccountId: string | null
+  amount: number
+  status: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
+  failureReason: string | null
+  retryCount: number
+  nextRetryAt: string | null
+  createdAt: string
+  completedAt: string | null
+}
+
+/** So thu nhap day du (kem ten viec) cua chinh Tasker dang goi - GET /tasks/applications/my-earnings. */
+export function getMyEarnings() {
+  return apiFetch<EarningLedgerEntry[]>('/tasks/applications/my-earnings')
 }
 
 export interface ExtraCostItemInput {
@@ -696,11 +809,55 @@ export function rejectExtraCostBatch(applicationId: string, batchId: string) {
   )
 }
 
-/** Poster bam "Nap" - nap them (gia lap) cho du so phai tra sau khi cac batch da duyet tang len. */
+/** Poster bam "Nap" - tao phien PayOS that cho du so phai tra sau khi cac batch da duyet tang len. */
 export function topUpExtraCostEscrow(applicationId: string) {
   return apiFetch<ExtraCostMoneySummaryResponse>(`/tasks/applications/${applicationId}/extra-costs/top-up`, {
     method: 'POST',
   })
+}
+
+// --- Phi nen tang luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - booking
+// FEE_ONLY_ESCROW tu day khong con giu gi qua PayOS luc Poster chon Tasker, toan bo la tien mat
+// giua Poster/Tasker. Tasker chi no lai phi nen tang cho TaskConnect SAU KHI Poster "Xac nhan
+// hoan tat" - khop dung PlatformFeeObligationSummary.java.
+
+export type PlatformFeeObligationStatus = 'PENDING' | 'OVERDUE' | 'PAID'
+
+export interface PlatformFeeObligationSummary {
+  id: string
+  bookingId: string
+  amount: number
+  status: PlatformFeeObligationStatus
+  dueAt: string
+  checkoutUrl: string | null
+}
+
+/** Tasker xem nghia vu nop phi nen tang cua booking nay - null neu booking la FULL_ESCROW hoac chua nghiem thu xong. */
+export function getPlatformFeeObligation(applicationId: string) {
+  return apiFetch<PlatformFeeObligationSummary | null>(`/tasks/applications/${applicationId}/booking/platform-fee`)
+}
+
+/** Tasker bam "Thanh toan" cho nghia vu phi nen tang - xin checkoutUrl PayOS. */
+export function requestPlatformFeeObligationCheckoutLink(applicationId: string) {
+  return apiFetch<PlatformFeeObligationSummary | null>(
+    `/tasks/applications/${applicationId}/booking/platform-fee/checkout-link`,
+    { method: 'POST' },
+  )
+}
+
+/** Mot nghia vu phi nen tang CHUA tra, kem ten viec - dung cho banner nhac no o TaskerOverview/TaskerJobsPage. */
+export interface MyPlatformFeeObligation {
+  bookingId: string
+  taskId: string | null
+  taskTitle: string | null
+  amount: number
+  status: PlatformFeeObligationStatus
+  dueAt: string
+}
+
+/** Danh sach nghia vu phi nen tang CHUA tra cua chinh Tasker - rong neu khong con no gi. */
+export function getMyPlatformFeeObligations() {
+  return apiFetch<MyPlatformFeeObligation[]>('/tasks/applications/my-platform-fee-obligations')
 }
 
 export interface ExtraCostImageUploadUrlResponse {
@@ -739,6 +896,9 @@ export interface BookingSummaryResponse {
   // thanh cong ngay luc do, 2026-10-07) - cac ham khac luon tra null cho 2 truong nay.
   platformFee: number | null
   taskerNetAmount: number | null
+  // Them 2026-10-14 (Checkpoint 10) - link PayOS cho escrow dang PENDING, chi khac null tren ket
+  // qua cua requestEscrowCheckoutLink() ben duoi.
+  checkoutUrl: string | null
 }
 
 /** Tasker bam "Bat dau di chuyen" - Booking chuyen CONFIRMED -> MOVING. */

@@ -25,6 +25,13 @@ interface ExtraCostBreakdownCardProps {
   // InboxPage.tsx/MyTasksPage.tsx (Poster) hay TaskerJobDetailPage.tsx (Tasker, khong co the
   // sidebar tuong duong nen van can thay day du o day).
   hideBreakdown?: boolean
+  // true o PostAssignmentFlow phia Poster (2026-10-14, yeu cau nguoi dung): the "Bước tiếp theo"
+  // phia tren da doi sang banner rieng "{Tasker} đề xuất thêm..." + nut "Xem & duyệt đề xuất" moi
+  // luc co pendingBatch (xem PostAssignmentFlow.tsx), nen phan "CHI PHÍ PHÁT SINH · CHỜ DUYỆT" o
+  // day thanh trung lap - an di, CHI phan nay (van giu nguyen "Cần nạp thêm"/nut "Nạp" ben tren).
+  // Mac dinh false, KHONG doi hanh vi InboxPage.tsx/MyTasksPage.tsx hay Tasker (khong co banner
+  // tuong duong nao khac bao pending, van can thay day du o day).
+  hidePendingBatch?: boolean
   // Co khi goi tu TaskDetailDialog (MyTasksPage.tsx, ngoai ngu canh chat): thay vi lap lai
   // Dong y/Tu choi/Thu hoi ngay trong dialog tinh, chi hien 1 nut dieu huong sang /tin-nhan de
   // thao tac dung cho trong hoi thoai co anh/ghi chu di kem (nguoi dung bao cao 2026-10-03).
@@ -41,20 +48,30 @@ interface ExtraCostBreakdownCardProps {
  * Phan "Chi phí chốt ban đầu + phát sinh đã đồng ý + tổng phải trả + cần nạp thêm + batch đang
  * chờ duyệt" cua 1 ExtraCostMoneySummaryResponse (quyet dinh nguoi dung 2026-10-02) - dung chung
  * giua InboxPage.tsx (khung chat) va MyTasksPage.tsx (TaskDetailDialog) de khong lap code 2 noi.
- * CHI co y nghia khi paymentMethod = FULL_ESCROW - caller tu quyet dinh co render component nay
- * hay khong (xem Javadoc BE ExtraCostMoneySummaryResponse).
+ *
+ * <p>Addendum (quyet dinh nguoi dung 2026-10-15) - tu dung duoc cho CA 2 paymentMethod (truoc do
+ * CHI FULL_ESCROW, FEE_ONLY_ESCROW bi an hoan toan o phia caller). Voi FEE_ONLY_ESCROW (luong
+ * "tra tien mat"): khong con khai niem "da tam giu" (heldAmount luon = 0, khong co y nghia) va
+ * deltaNeeded BE da ep ve 0 (xem TaskExtraCostService.buildSummary()) nen nut "Nap" khong bao gio
+ * hien - thay vao do hien 1 dong ghi chu ngan giai thich khoan phat sinh da cong thang vao tien
+ * mat, khong can nap qua he thong.
  */
 export function ExtraCostBreakdownCard({
   summary, viewerRole, topUpBusy, actionBusyBatchId, showFeeBaseRow = true, hideBreakdown = false,
-  onViewPendingInChat, onTopUp, onApprove, onReject, onWithdraw,
+  hidePendingBatch = false, onViewPendingInChat, onTopUp, onApprove, onReject, onWithdraw,
 }: ExtraCostBreakdownCardProps) {
   const pendingBatch = summary.pendingBatch
   const approvedItems = summary.approvedBatches.flatMap((batch) => batch.items)
+  const isCash = summary.paymentMethod === 'FEE_ONLY_ESCROW'
 
   return (
     <div style={{ marginTop: 'var(--sp-4)' }}>
       {!hideBreakdown && showFeeBaseRow && (
-        <DataRow label="Chi phí chốt ban đầu · đã tạm giữ" value={formatVnd(summary.feeBaseAmount)} numeric strong />
+        <DataRow
+          label={isCash ? 'Chi phí chốt ban đầu' : 'Chi phí chốt ban đầu · đã tạm giữ'}
+          value={formatVnd(summary.feeBaseAmount)}
+          numeric strong
+        />
       )}
       {!hideBreakdown && (
         <div style={{ marginTop: 'var(--sp-3)' }}>
@@ -74,26 +91,38 @@ export function ExtraCostBreakdownCard({
         {!hideBreakdown && (
           <>
             <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 'var(--sp-4)', padding: 'var(--sp-3) 0' }}>
-              <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)', color: 'var(--amber-700)' }}>Tổng Poster phải trả</span>
+              <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)', color: 'var(--amber-700)' }}>
+                {isCash ? 'Tổng tiền mặt Poster phải đưa' : 'Tổng Poster phải trả'}
+              </span>
               <MoneyAmount value={summary.requiredTotal} tone="money" size="md" />
             </div>
             <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 'var(--sp-1)', marginBottom: 0 }}>
               {formatVnd(summary.feeBaseAmount)} ban đầu + {formatVnd(summary.approvedExtraTotal)} phát sinh
             </p>
-            <DataRow label="Đã tạm giữ" value={`−${formatVnd(summary.heldAmount)}`} numeric />
+            {!isCash && <DataRow label="Đã tạm giữ" value={`−${formatVnd(summary.heldAmount)}`} numeric />}
           </>
         )}
-        {/* Luon hien dong nay (ke ca khi = 0) de nguoi xem thay du ca chuoi Tong -> Da tam giu ->
-            Can nap them, khong bi "cut cut" khi khong con no gi - nguoi dung bao cao 2026-10-03.
-            Nut Nap chi hien khi thuc su con no VA nguoi xem la Poster (nguoi duoc phep nap). */}
-        <DataRow label="Cần nạp thêm" value={formatVnd(summary.deltaNeeded)} numeric strong />
-        {summary.deltaNeeded > 0 && viewerRole === 'POSTER' && (
-          <Button block icon="wallet" style={{ marginTop: 'var(--sp-2)' }} disabled={topUpBusy} onClick={onTopUp}>
-            {topUpBusy ? 'Đang nạp…' : `Nạp ${formatVnd(summary.deltaNeeded)}`}
-          </Button>
+        {isCash ? (
+          !hideBreakdown && summary.approvedExtraTotal > 0 && (
+            <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 'var(--sp-2)', marginBottom: 0 }}>
+              Việc này trả tiền mặt trực tiếp - khoản phát sinh đã cộng thẳng vào tổng tiền mặt ở trên, không cần nạp qua hệ thống.
+            </p>
+          )
+        ) : (
+          <>
+            {/* Luon hien dong nay (ke ca khi = 0) de nguoi xem thay du ca chuoi Tong -> Da tam giu ->
+                Can nap them, khong bi "cut cut" khi khong con no gi - nguoi dung bao cao 2026-10-03.
+                Nut Nap chi hien khi thuc su con no VA nguoi xem la Poster (nguoi duoc phep nap). */}
+            <DataRow label="Cần nạp thêm" value={formatVnd(summary.deltaNeeded)} numeric strong />
+            {summary.deltaNeeded > 0 && viewerRole === 'POSTER' && (
+              <Button block icon="wallet" style={{ marginTop: 'var(--sp-2)' }} disabled={topUpBusy} onClick={onTopUp}>
+                {topUpBusy ? 'Đang nạp…' : `Nạp ${formatVnd(summary.deltaNeeded)}`}
+              </Button>
+            )}
+          </>
         )}
       </div>
-      {pendingBatch && (
+      {pendingBatch && !hidePendingBatch && (
         <div style={{ marginTop: 'var(--sp-3)', paddingTop: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
           <div className="flex items-center justify-between gap-2">
             <span className="tc-label">Chi phí phát sinh · chờ duyệt</span>

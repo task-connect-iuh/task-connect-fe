@@ -13,6 +13,9 @@ export interface ReviewResponse {
   revieweeId: string
   score: number
   comment: string | null
+  // Tag nhanh da chon luc gui (vd "Đúng giờ") - rong neu khong chon tag nao hoac danh gia gui
+  // truoc V65 (du lieu cu van gop trong comment, khong hoi to - xem ReviewFacadeImpl.toView()).
+  tags: string[]
   visibilityStatus: ReviewVisibilityStatus
   createdAt: string
 }
@@ -24,10 +27,10 @@ export interface ReviewPairResponse {
 }
 
 /** Gui 1 danh gia cho application nay - chi goi duoc khi booking da COMPLETED, moi nguoi gui toi da 1 lan. */
-export function submitReview(applicationId: string, score: number, comment: string | undefined) {
+export function submitReview(applicationId: string, score: number, comment: string | undefined, tags: string[]) {
   return apiFetch<ReviewResponse>(`/tasks/applications/${applicationId}/reviews`, {
     method: 'POST',
-    body: { score, comment },
+    body: { score, comment, tags },
   })
 }
 

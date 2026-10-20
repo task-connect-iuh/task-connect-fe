@@ -3,6 +3,8 @@ import { Icon } from '@ds/components/core/Icon'
 import type { ChatMessageResponse } from '../../../api/chat.ts'
 import { formatChatTime } from '../chatFormat.ts'
 import { ProposalStatusBadge } from './ProposalStatusBadge.tsx'
+import { MessageActionsRow } from './MessageActionsRow.tsx'
+import { ReactionsBar } from './ReactionsBar.tsx'
 
 interface RescheduleProposalCardProps {
   message: ChatMessageResponse
@@ -11,6 +13,13 @@ interface RescheduleProposalCardProps {
   onAccept: () => void
   onReject: () => void
   onWithdraw: () => void
+  // Rieng cho cum icon tha cam xuc/ghim/tra loi, xem comment tren PriceProposalCardProps -
+  // KHONG co thu hoi.
+  messageActionsBusy: boolean
+  onReply: () => void
+  onReact: (emoji: string) => void
+  onPin: () => void
+  onUnpin: () => void
 }
 
 /**
@@ -19,13 +28,26 @@ interface RescheduleProposalCardProps {
  * thay vi so tien. Man tao de xuat doi lich rieng (kem xu ly khoang tam giu chua du) chua lam o
  * round nay - the nay chi hien/xu ly de xuat da co san trong lich su chat.
  */
-export function RescheduleProposalCard({ message, viewerAccountId, busy, onAccept, onReject, onWithdraw }: RescheduleProposalCardProps) {
+export function RescheduleProposalCard({
+  message, viewerAccountId, busy, onAccept, onReject, onWithdraw,
+  messageActionsBusy, onReply, onReact, onPin, onUnpin,
+}: RescheduleProposalCardProps) {
   const mine = message.senderAccountId === viewerAccountId
   const status = message.proposalStatus ?? 'PROPOSED'
   const proposed = status === 'PROPOSED'
+  const pinned = !!message.pinnedAt
+
+  const quickActions = (
+    <MessageActionsRow
+      canRecall={false} pinned={pinned} busy={messageActionsBusy}
+      onReply={onReply} onRecall={() => {}} onReact={onReact} onPin={onPin} onUnpin={onUnpin}
+    />
+  )
 
   return (
-    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+    <div id={`chat-message-${message.id}`}>
+    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start', alignItems: 'flex-end', gap: 'var(--sp-1)' }}>
+      {mine && quickActions}
       <div
         style={{
           maxWidth: '84%',
@@ -75,6 +97,11 @@ export function RescheduleProposalCard({ message, viewerAccountId, busy, onAccep
           Gửi {formatChatTime(message.createdAt)}
         </p>
       </div>
+      {!mine && quickActions}
+    </div>
+    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} />
+    </div>
     </div>
   )
 }

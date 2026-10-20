@@ -5,11 +5,21 @@ import logoInverse from '@ds/assets/logo-lockup-inverse.svg'
 import { Avatar } from '@ds/components/core/Avatar'
 import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
+import { Badge } from '@ds/components/core/Badge'
 import { RoleSwitcher } from '@ds/components/navigation/RoleSwitcher'
 import { logout as logoutRequest } from '../api/auth.ts'
 import { getMyProfile } from '../api/users.ts'
+import { getUnreadNotificationCount } from '../api/notifications.ts'
+import { getInbox } from '../api/chat.ts'
+import { getMyApplications, getMyTasks } from '../api/tasks.ts'
+import { useAppShellSocket } from '../features/notifications/useAppShellSocket.ts'
+import { NotificationPanel } from '../features/notifications/NotificationPanel.tsx'
+import { posterNeedsAction, taskerNeedsActionCount } from '../features/tasks/needsAction.ts'
 import { broadcastLogout } from '../stores/authBroadcast.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
+import { useChatInboxStore } from '../stores/useChatInboxStore.ts'
+import { useJobsBadgeStore } from '../stores/useJobsBadgeStore.ts'
+import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useProfileStore } from '../stores/useProfileStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { Tooltip } from './Tooltip.tsx'
@@ -38,10 +48,13 @@ const POSTER_ONLY_NAV: NavItem[] = [
   { value: 'matches', label: 'Tasker gợi ý', icon: 'radar', to: '/goi-y-tasker' },
 ]
 
-const REST_NAV: NavItem[] = [
+const CHAT_NAV: NavItem[] = [
   { value: 'chat', label: 'Tin nhắn', icon: 'message-square', to: '/tin-nhan' },
+]
+const PROFILE_NAV: NavItem[] = [
   { value: 'profile', label: 'Hồ sơ', icon: 'user-round', to: '/ho-so' },
 ]
+const REST_NAV: NavItem[] = [...CHAT_NAV, ...PROFILE_NAV]
 
 // Chi Tasker moi can xac thuc danh tinh va khai bao ky nang (xem docs/PROGRESS-FE-USER-MODULE.md
 // "KYC Tasker-only") - Task Poster khong thay muc nay. Xac thuc danh tinh (KYC, UC05) va
@@ -50,9 +63,16 @@ const REST_NAV: NavItem[] = [
 // tach giao dien xac thuc cong viec. "jobs" gop chung value voi POSTER_ONLY_NAV (cung tro ve
 // "/viec-cua-toi", JobsPage.tsx tu re nhanh theo activeRole) de active-tab hoat dong dung ca
 // 2 vai tro. "feed" (UC10, TaskerFeedPage.tsx) la man rieng cua Tasker, Poster khong co.
-const TASKER_ONLY_NAV: NavItem[] = [
+// "earnings" (UC12/UC13, Checkpoint 10) thay vi tri nut "Xem ví"/"Mở ví" truoc day luon bi khoa
+// (disabled, title="Ví chưa khả dụng") o TaskerJobsPage.tsx/PostAssignmentFlow.tsx - rut tien tu
+// do da bi thay bang he thong tu dong chi tra (Checkpoint 8/9), nen khong con "vi" nao de Tasker
+// tu mo/rut nua, chi con so theo doi thu nhap (ThuNhapPage.tsx).
+const TASKER_JOBS_NAV: NavItem[] = [
   { value: 'feed', label: 'Tìm việc', icon: 'search', to: '/tim-viec' },
   { value: 'jobs', label: 'Việc của tôi', icon: 'clipboard-list', to: '/viec-cua-toi' },
+  { value: 'earnings', label: 'Thu nhập', icon: 'hand-coins', to: '/thu-nhap' },
+]
+const TASKER_VERIFY_NAV: NavItem[] = [
   { value: 'kyc', label: 'Xác thực danh tính', icon: 'shield-check', to: '/xac-thuc-danh-tinh' },
   { value: 'skills', label: 'Kỹ năng & chứng chỉ', icon: 'hard-hat', to: '/ho-so-nang-luc' },
 ]
@@ -102,10 +122,14 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
   const setActiveRole = useAuthStore((state) => state.setActiveRole)
   const roleSwitcherValue = activeRole === 'tasker' ? 'tasker' : 'poster'
   const nav = activeRole === 'tasker'
-    ? [...OVERVIEW_NAV, ...REST_NAV, ...TASKER_ONLY_NAV]
+    ? [...OVERVIEW_NAV, ...TASKER_JOBS_NAV, ...CHAT_NAV, ...TASKER_VERIFY_NAV, ...PROFILE_NAV]
     : [...OVERVIEW_NAV, ...POSTER_ONLY_NAV, ...REST_NAV]
 
   const profile = useProfileStore((state) => state.profile)
+  const unreadNotificationCount = useNotificationStore((state) => state.unreadCount)
+  const lastNotificationPush = useNotificationStore((state) => state.lastPush)
+  const chatUnreadCount = useChatInboxStore((state) => state.unreadCount)
+  const jobsNeedsActionCount = useJobsBadgeStore((state) => state.needsActionCount)
 
   // AppShell duoc moi trang tu dung lai (khong phai layout route ben ngoai <Routes>), nen
   // remount moi lan chuyen trang - chi goi GET /users/me MOT LAN cho ca phien nho vao guard
@@ -115,6 +139,64 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
     if (profile) return
     getMyProfile().then((response) => useProfileStore.getState().setProfile(response)).catch(() => {})
   }, [profile])
+
+  // Ket noi WebSocket DUY NHAT cho ca 2 badge (chuong UC17 + so Tin nhan chua doc) - song suot
+  // phien vi AppShell luon duoc mount sau dang nhap, xem Javadoc useAppShellSocket.ts. Doc lai
+  // ca 2 so 1 lan moi lan AppShell remount (chuyen trang) de badge khong bi lech neu bo lo ban
+  // tin WebSocket luc mang chap chon - gia re (1-2 GET dem), khong can guard "if (profile)" nhu
+  // avatar.
+  useAppShellSocket()
+  useEffect(() => {
+    getUnreadNotificationCount().then((count) => useNotificationStore.getState().setUnreadCount(count)).catch(() => {})
+    getInbox('ALL')
+      .then((items) => items.reduce((sum, item) => sum + item.unreadCount, 0))
+      .then((total) => useChatInboxStore.getState().setUnreadCount(total))
+      .catch(() => {})
+  }, [])
+
+  // Badge "Cần bạn xử lý" cho muc nav "Viec cua toi" (xem useJobsBadgeStore.ts) - khong co kenh
+  // WebSocket rieng (chi "Tin nhan" va chuong thong bao moi co), nen doc lai moi lan AppShell
+  // mount (chuyen trang, giong 2 fetch tren) VA moi lan co thong bao moi day ve qua WebSocket
+  // (lastNotificationPush, vd TASK_APPLICATION_CREATED/TASK_ASSIGNED/BOOKING_REPORTED_COMPLETED)
+  // de badge cap nhat gan nhu realtime ma khong can them ha tang WebSocket moi - dung lai dung
+  // mot nguon logic voi trang chi tiet (features/tasks/needsAction.ts).
+  useEffect(() => {
+    if (activeRole === 'tasker') {
+      Promise.all([getMyApplications(), getInbox('NEEDS_RESPONSE')])
+        .then(([applications, needsResponse]) => {
+          const needsResponseIds = new Set(needsResponse.map((item) => item.applicationId))
+          useJobsBadgeStore.getState().setNeedsActionCount(taskerNeedsActionCount(applications, needsResponseIds))
+        })
+        .catch(() => {})
+    } else {
+      getMyTasks()
+        .then((tasks) => useJobsBadgeStore.getState().setNeedsActionCount(tasks.filter(posterNeedsAction).length))
+        .catch(() => {})
+    }
+  }, [activeRole, lastNotificationPush])
+
+  // Flyout thong bao mo canh chuong (xem NotificationPanel.tsx) thay vi dieu huong thang sang
+  // /thong-bao nhu truoc - notifRef bao ca nut chuong lan flyout de phan biet "bam ra ngoai" (dong
+  // lai) voi "bam lai vao chuong" (chinh nut chuong tu toggle, khong de handler ngoai dong roi mo
+  // lai ngay trong cung 1 lan bam).
+  const [notifOpen, setNotifOpen] = useState(false)
+  const notifRef = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    if (!notifOpen) return
+    const handlePointerDown = (event: MouseEvent) => {
+      if (notifRef.current && !notifRef.current.contains(event.target as Node)) setNotifOpen(false)
+    }
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setNotifOpen(false)
+    }
+    document.addEventListener('mousedown', handlePointerDown)
+    document.addEventListener('keydown', handleKeyDown)
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown)
+      document.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [notifOpen])
 
   const navRef = useRef<HTMLElement>(null)
   const [navScroll, setNavScroll] = useState({ left: false, right: false })
@@ -166,9 +248,31 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
           <div className="flex-1" />
           <div className="flex items-center gap-2">
             <RoleSwitcher value={roleSwitcherValue} onChange={setActiveRole} compact />
-            <Tooltip label="Thông báo">
-              <IconButton icon="bell" label="Thông báo" size="sm" style={{ color: 'var(--on-deep)' }} />
-            </Tooltip>
+            <span ref={notifRef} className="relative inline-flex">
+              <Tooltip label="Thông báo">
+                <IconButton
+                  icon="bell"
+                  label="Thông báo"
+                  size="sm"
+                  style={{ color: 'var(--on-deep)' }}
+                  onClick={() => setNotifOpen((open) => !open)}
+                />
+              </Tooltip>
+              {unreadNotificationCount > 0 && (
+                <Badge
+                  tone="warning"
+                  solid
+                  style={{
+                    position: 'absolute', top: -4, right: -4, padding: '0 5px',
+                    minWidth: 16, height: 16, fontSize: 10, justifyContent: 'center',
+                    pointerEvents: 'none',
+                  }}
+                >
+                  {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
+                </Badge>
+              )}
+              {notifOpen && <NotificationPanel onClose={() => setNotifOpen(false)} />}
+            </span>
             <Avatar name={profile?.fullName || 'Tài khoản'} src={profile?.avatarUrl ?? undefined} size={36} />
             <Tooltip label="Đăng xuất">
               <IconButton icon="log-out" label="Đăng xuất" size="sm" style={{ color: 'var(--on-deep)' }} onClick={handleLogout} />
@@ -218,6 +322,24 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
                 return (
                   <Link key={item.value} to={item.to} style={style}>
                     <Icon name={item.icon} size={17} />{item.label}
+                    {item.value === 'chat' && chatUnreadCount > 0 && (
+                      <Badge
+                        tone="warning"
+                        solid
+                        style={{ padding: '0 6px', minWidth: 18, height: 18, fontSize: 11, justifyContent: 'center' }}
+                      >
+                        {chatUnreadCount > 99 ? '99+' : chatUnreadCount}
+                      </Badge>
+                    )}
+                    {item.value === 'jobs' && jobsNeedsActionCount > 0 && (
+                      <Badge
+                        tone="warning"
+                        solid
+                        style={{ padding: '0 6px', minWidth: 18, height: 18, fontSize: 11, justifyContent: 'center' }}
+                      >
+                        {jobsNeedsActionCount > 99 ? '99+' : jobsNeedsActionCount}
+                      </Badge>
+                    )}
                   </Link>
                 )
               })}

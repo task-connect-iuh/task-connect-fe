@@ -24,7 +24,9 @@ import type { ExtraCostMoneySummaryResponse, PaymentMethod, TaskApplicationRespo
 import { acceptPriceProposal, createPriceProposal, getMessages, rejectPriceProposal } from '../api/chat.ts'
 import { getPublicProfile } from '../api/users.ts'
 import type { PublicProfileResponse } from '../api/users.ts'
+import type { NotificationType } from '../api/notifications.ts'
 import { ApiError } from '../api/client.ts'
+import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { LOCATION_TYPE_LABELS } from '../utils/locationType.ts'
 import { SUPPLIES_STATUS_LABELS } from '../utils/suppliesStatus.ts'
@@ -40,7 +42,10 @@ import {
   CATEGORY_ICON_BY_NAME, formatBudget, formatDateTime, formatWeekdayTime, isPosterEditable, lifecycleStepFor,
   TASK_STATUS_LABEL, TASK_STATUS_TONE,
 } from './MyTasksPage.tsx'
-import { ApplicantNotificationBanner, applicantAttentionTier, CandidateCard, ConfirmDialog } from './TaskCandidatesPage.tsx'
+import {
+  ApplicantNotificationBanner, applicantAttentionTier, CANDIDATE_STATUS_LABEL, CANDIDATE_STATUS_TONE,
+  CandidateCard, ConfirmDialog,
+} from './TaskCandidatesPage.tsx'
 
 /**
  * Header co the bam de dong/mo 1 khoi ung vien ("Ung vien" hoac "Dang hoi them") - dung chung
@@ -145,6 +150,15 @@ function ProposePriceDialog({ taskerName, busy, onClose, onSubmit }: ProposePric
  * TaskCandidatesPage.tsx (/viec-cua-toi/:taskId/ung-vien) va TaskDetailDialog (trong
  * MyTasksPage.tsx) VAN GIU NGUYEN, khong xoa - chi khong con duoc link toi tu TaskRow nua.
  */
+// Cac loai push WebSocket (xem useAppShellSocket.ts) khien noi dung trang nay thay doi trong luc
+// Poster dang mo san - xem useEffect doc lastNotificationPush ben duoi (them 2026-10-17, audit
+// toan bo "realtime khi dang mo chi tiet viec" theo yeu cau nguoi dung). Trang nay hien CUNG 1
+// danh sach ung vien voi TaskCandidatesPage.tsx (xem Javadoc class tren) nen can CUNG 1 tap loai
+// anh huong danh sach do (TASK_APPLICATION_CREATED/TASK_TIME_RECONFIRMED/TASK_APPLICATION_WITHDRAWN),
+// cong them TASK_REJECTED_BY_ADMIN (da co tu truoc, rieng cho trang nay vi chi Poster moi vao duoc).
+const REALTIME_REFRESH_TYPES = new Set<NotificationType>([
+  'TASK_APPLICATION_CREATED', 'TASK_TIME_RECONFIRMED', 'TASK_APPLICATION_WITHDRAWN', 'TASK_REJECTED_BY_ADMIN',
+])
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>()
   const navigate = useNavigate()
@@ -163,10 +177,18 @@ export function TaskDetailPage() {
   const [infoOpen, setInfoOpen] = useState(false)
   const [editOpen, setEditOpen] = useState(false)
   const [cancelOpen, setCancelOpen] = useState(false)
-  // Dong/mo doc lap 2 khoi "Ung vien" va "Dang hoi them" (yeu cau nguoi dung 2026-10-06) -
-  // mac dinh mo ca hai, giu dung hanh vi hien thi nhu truoc khi tach khoi.
+  // Dong/mo doc lap 3 khoi "Ung vien", "Dang hoi them" va "Da rut & tu choi" (yeu cau nguoi
+  // dung 2026-10-06, mo rong 2026-10-16) - "Ung vien"/"Dang hoi them" mac dinh mo nhu truoc,
+  // rieng "Da rut & tu choi" mac dinh DONG (yeu cau nguoi dung) vi la cac ung vien khong con
+  // hoat dong, khong can chu y ngay.
   const [candidatesOpen, setCandidatesOpen] = useState(true)
   const [inquiringOpen, setInquiringOpen] = useState(true)
+  const [withdrawnOpen, setWithdrawnOpen] = useState(false)
+  // Dong/mo khoi "Nguoi tung quan tam" o man CANCELLED/REJECTED (them 2026-10-11, yeu cau nguoi
+  // dung, tham khao hinh mau "chi tiet cong viec khi huy/bi tu choi") - mac dinh dong (chi xem lai
+  // khi can, khac candidatesOpen/inquiringOpen vi day la man "da ket thuc", khong con gi can xu ly
+  // ngay nen khong uu tien mo san.
+  const [interestedOpen, setInterestedOpen] = useState(false)
   // Buoc mo phong hien tai cua PostAssignmentFlow (ASSIGNED/COMPLETED/CLOSED) - ghi de
   // lifecycleStepFor(task.status) de LifecycleTracker o header khong dung im trong khi noi dung
   // ben duoi da chuyen sang giai doan khac, xem PostAssignmentFlow.onStageChange.
@@ -190,6 +212,19 @@ export function TaskDetailPage() {
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được công việc.'))
   }
   useEffect(refresh, [taskId])
+
+  // Co thay doi anh huong task/danh sach ung vien trong luc Poster dang mo san trang chi tiet nay
+  // (WebSocket, xem useAppShellSocket.ts) - tu lam moi, khong bat Poster phai F5 (quyet dinh
+  // nguoi dung "man hinh dang mo tu cap nhat", cung co che voi TaskCandidatesPage.tsx/
+  // TaskerJobDetailPage.tsx, xem docs/adr/ADR-005, yeu cau nguoi dung 2026-10-17). Xem
+  // REALTIME_REFRESH_TYPES o dau file.
+  const lastNotificationPush = useNotificationStore((state) => state.lastPush)
+  useEffect(() => {
+    if (lastNotificationPush && REALTIME_REFRESH_TYPES.has(lastNotificationPush.type) && lastNotificationPush.taskId === taskId) {
+      refresh()
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lastNotificationPush])
 
   // Poster vua mo trang nay - danh dau da tung xem (2026-10-10, yeu cau nguoi dung), lam dong
   // thong bao "can xu ly" cua task nay tren the "Viec cua toi" het dam/dau cham o lan xem tiep
@@ -303,13 +338,13 @@ export function TaskDetailPage() {
 
   const handleConfirmed = (paymentMethod: PaymentMethod) => {
     if (!taskId || !confirmTarget) return
-    setProcessingId(confirmTarget.id)
-    confirmApplication(taskId, confirmTarget.id, paymentMethod)
-      .then(() => {
-        useToastStore.getState().pushToast('success', 'Đã chọn Tasker này cho công việc.')
-        setConfirmTarget(null)
-        refresh()
-      })
+    const applicationId = confirmTarget.id
+    setProcessingId(applicationId)
+    // Booking vua tao con PENDING_ESCROW (tich hop PayOS that) - dieu huong sang trang thanh
+    // toan thay vi toast "da chon" roi refresh, cung sua nhu TaskCandidatesPage.tsx (xem
+    // docs/PROGRESS-PAYMENT-MODULE.md Checkpoint 10 - truoc day ca 2 noi deu bo qua checkoutUrl).
+    confirmApplication(taskId, applicationId, paymentMethod)
+      .then(() => navigate(`/viec-cua-toi/${taskId}/thanh-toan/${applicationId}`))
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận thất bại, thử lại sau.'))
       .finally(() => setProcessingId(null))
   }
@@ -326,10 +361,19 @@ export function TaskDetailPage() {
   const lowestOffer = offerAmounts.length > 0 ? Math.min(...offerAmounts) : null
   const highestOffer = offerAmounts.length > 0 ? Math.max(...offerAmounts) : null
   // Tach rieng "Dang hoi them" (status INQUIRING - chua ung tuyen that, chi dang chat hoi
-  // truoc) khoi "Ung vien" that su (moi status con lai) - yeu cau nguoi dung 2026-10-06: 2
-  // khoi hien thi rieng, nguoi chi hoi them khong tinh vao so luong ung vien.
-  const applicants = useMemo(() => candidates?.filter((c) => c.status !== 'INQUIRING') ?? null, [candidates])
+  // truoc) va "Da rut & tu choi" (status WITHDRAWN/REJECTED - khong con hoat dong) khoi "Ung
+  // vien" that su (cac status con lai) - yeu cau nguoi dung 2026-10-06, mo rong 2026-10-16: 3
+  // khoi hien thi rieng, nguoi chi hoi them hoac da rut/bi tu choi khong tinh vao so luong
+  // ung vien.
+  const applicants = useMemo(
+    () => candidates?.filter((c) => c.status !== 'INQUIRING' && c.status !== 'WITHDRAWN' && c.status !== 'REJECTED') ?? null,
+    [candidates],
+  )
   const inquiries = useMemo(() => candidates?.filter((c) => c.status === 'INQUIRING') ?? null, [candidates])
+  const withdrawnOrRejected = useMemo(
+    () => candidates?.filter((c) => c.status === 'WITHDRAWN' || c.status === 'REJECTED') ?? null,
+    [candidates],
+  )
   // Thu tu uu tien (yeu cau nguoi dung 2026-10-06, mo rong 2026-10-10): ung vien da duoc chon
   // (hasBooking) len dau, ke tiep xep theo tung muc "can chu y" (de xuat gia moi cho quyet dinh
   // uu tien hon banner chi mang tinh thong tin, xem Javadoc applicantAttentionTier), tranh Poster
@@ -366,6 +410,37 @@ export function TaskDetailPage() {
     ?.filter((c) => c.pendingProposalAmount != null && c.pendingProposalProposedBy === 'TASKER').length ?? 0
   const winner = candidates?.find((c) => c.hasBooking) ?? null
   const step = task ? (mockStep ?? lifecycleStepFor(task.status)) : null
+
+  // "Nguoi tung quan tam" (man CANCELLED/REJECTED, them 2026-10-11, yeu cau nguoi dung) - TOAN
+  // BO don (ca INQUIRING), khac applicants/inquiries o tren (da tach rieng cho man OPEN). Task
+  // REJECTED chua tung hien thi voi Tasker nao (con PENDING_REVIEW luc Admin tu choi) nen danh
+  // sach nay luon rong cho truong hop do - khong can nhanh rieng.
+  const interestedCandidates = candidates ?? []
+  const interestedAppliedCount = interestedCandidates.filter((c) => c.status !== 'INQUIRING').length
+  const interestedInquiryCount = interestedCandidates.filter((c) => c.status === 'INQUIRING').length
+  // Khoang thoi gian co nguoi ung tuyen (som nhat - muon nhat, theo createdAt tung don) - dung lam
+  // moc "X tasker ung tuyen" tren timeline the VIEC DA HUY, chi tinh don da ung tuyen that
+  // (khong tinh INQUIRING, tham khao hinh mau timeline nguoi dung gui).
+  const appliedTimestamps = interestedCandidates
+    .filter((c) => c.status !== 'INQUIRING')
+    .map((c) => c.createdAt)
+    .sort()
+  // "X tasker ung tuyen" chi hien 1 ngay khi nguoi dau/nguoi cuoi ung tuyen CUNG 1 ngay (yeu cau
+  // nguoi dung 2026-10-11, sau khi thay formatDateTime lap lai ca 2 dau ngay giong nhau) - gio
+  // dau - gio cuoi, roi moi toi ngay 1 lan. Khac ngay thi giu nguyen ca 2 moc day du (ngay rieng
+  // cho tung dau) nhu truoc.
+  const appliedTimeRangeLabel = (() => {
+    if (appliedTimestamps.length === 0) return ''
+    if (appliedTimestamps.length === 1) return formatDateTime(appliedTimestamps[0])
+    const first = new Date(appliedTimestamps[0])
+    const last = new Date(appliedTimestamps[appliedTimestamps.length - 1])
+    const sameDay = first.getFullYear() === last.getFullYear()
+      && first.getMonth() === last.getMonth() && first.getDate() === last.getDate()
+    if (sameDay) {
+      return `${first.toLocaleTimeString('vi-VN')} – ${last.toLocaleTimeString('vi-VN')} ${first.toLocaleDateString('vi-VN')}`
+    }
+    return `${formatDateTime(appliedTimestamps[0])} – ${formatDateTime(appliedTimestamps[appliedTimestamps.length - 1])}`
+  })()
 
   useEffect(() => {
     if (!winner?.taskerId) { setWinnerProfile(null); return }
@@ -446,16 +521,6 @@ export function TaskDetailPage() {
 
       {task && (
         <div className="flex flex-col gap-5">
-          {task.status === 'REJECTED' && task.rejectionReason && (
-            <Alert tone="danger" title="Lý do công việc bị từ chối">{task.rejectionReason}</Alert>
-          )}
-          {task.status === 'CANCELLED' && (
-            <Alert tone="info" title="Công việc đã huỷ">
-              Công việc này đã bị huỷ, không còn hoạt động nào tiếp theo.
-              {task.cancelReason && ` Lý do: ${task.cancelReason}`}
-            </Alert>
-          )}
-
           <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 340px', gap: 'var(--sp-6)', alignItems: 'start' }}>
             <div className="flex flex-col gap-5" style={{ minWidth: 0 }}>
               {task.status === 'OPEN' && (
@@ -550,6 +615,37 @@ export function TaskDetailPage() {
                       ))}
                     </div>
                   )}
+
+                  {/* Khoi rieng cho ung vien da rut ung tuyen hoac bi tu choi (status
+                      WITHDRAWN/REJECTED, them 2026-10-16, yeu cau nguoi dung) - an han toan bo
+                      khoi neu khong co ai, cung quy uoc voi khoi "Dang hoi them" o tren. */}
+                  {withdrawnOrRejected != null && withdrawnOrRejected.length > 0 && (
+                    <div className="flex flex-col gap-4">
+                      <CandidateSectionHeader
+                        title="Đã rút & từ chối"
+                        count={withdrawnOrRejected.length}
+                        subtitle="Không còn hoạt động, không tính vào số ứng viên"
+                        open={withdrawnOpen}
+                        onToggle={() => setWithdrawnOpen((v) => !v)}
+                      />
+                      {withdrawnOpen && withdrawnOrRejected.map((candidate) => (
+                        <div key={candidate.id} className="flex flex-col gap-2">
+                          <ApplicantNotificationBanner candidate={candidate} />
+                          <CandidateCard
+                            candidate={candidate}
+                            task={task}
+                            busy={processingId === candidate.id}
+                            onConfirm={() => setConfirmTarget(candidate)}
+                            onReject={() => handleReject(candidate)}
+                            onViewHistory={() => setHistoryApplicationId(candidate.id)}
+                            onAcceptProposal={() => handleAcceptProposal(candidate)}
+                            onRejectProposal={() => handleRejectProposal(candidate)}
+                            onProposePrice={() => setProposeTarget(candidate)}
+                          />
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </>
               )}
 
@@ -558,6 +654,7 @@ export function TaskDetailPage() {
                   <>
                     <PostAssignmentFlow
                       role="POSTER"
+                      taskId={task.id}
                       otherName={winner.taskerName ?? 'Tasker'}
                       scheduledAt={task.scheduledAt}
                       addressText={task.addressText}
@@ -594,6 +691,78 @@ export function TaskDetailPage() {
                     Không tìm thấy thông tin Tasker đã nhận việc này.
                   </p>
                 )
+              )}
+
+              {/* The "VIEC DA HUY"/"BAI DANG BI TU CHOI" (them 2026-10-11, yeu cau nguoi dung,
+                  tham khao hinh mau "chi tiet cong viec khi huy/bi tu choi") - thay cho Alert ly
+                  do don le truoc day, gom ca ly do + 1 dong thoi gian ngan (dung createdAt/
+                  updatedAt that co san, KHONG bia them lich su trang thai chi tiet hon - UC08
+                  "theo doi vong doi" day du van de dot sau, xem comment dau file). */}
+              {task.status === 'CANCELLED' && (
+                <Card tone="sunken" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
+                  <div className="flex items-center gap-2 tc-label">
+                    <Icon name="trash-2" size={15} />
+                    Việc đã huỷ
+                  </div>
+                  <div>
+                    <strong style={{ fontSize: 'var(--fs-h3)' }}>Bạn đã huỷ việc lúc {formatDateTime(task.updatedAt)}</strong>
+                    <p style={{ margin: 'var(--sp-2) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                      {interestedAppliedCount > 0
+                        ? `Bạn huỷ khi chưa chọn tasker nên chưa có tiền nào bị tạm giữ. ${interestedAppliedCount} ứng viên đã được báo việc không còn nhận người.`
+                        : 'Bạn huỷ khi chưa chọn tasker nên chưa có tiền nào bị tạm giữ và chưa có ai ứng tuyển.'}
+                    </p>
+                  </div>
+                  {task.cancelReason && <Alert tone="info" title="Lý do huỷ">{task.cancelReason}</Alert>}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)', paddingTop: 'var(--sp-4)' }}>
+                    <div className="flex items-center gap-2">
+                      <Icon name="file-plus-2" size={16} style={{ color: 'var(--text-muted)' }} />
+                      <span style={{ flex: 1, fontSize: 'var(--fs-sm)' }}>Bạn đăng việc</span>
+                      <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{formatDateTime(task.createdAt)}</span>
+                    </div>
+                    {appliedTimestamps.length > 0 && (
+                      <div className="flex items-center gap-2">
+                        <Icon name="users" size={16} style={{ color: 'var(--text-muted)' }} />
+                        <span style={{ flex: 1, fontSize: 'var(--fs-sm)' }}>{interestedAppliedCount} tasker ứng tuyển</span>
+                        <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+                          {appliedTimeRangeLabel}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-center gap-2">
+                      <Icon name="trash-2" size={16} style={{ color: 'var(--text-muted)' }} />
+                      <span style={{ flex: 1, fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)' }}>Bạn huỷ việc</span>
+                      <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{formatDateTime(task.updatedAt)}</span>
+                    </div>
+                  </div>
+                </Card>
+              )}
+
+              {task.status === 'REJECTED' && (
+                <Card tone="sunken" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
+                  <div className="flex items-center gap-2 tc-label">
+                    <Icon name="shield-x" size={15} />
+                    Bài đăng bị từ chối
+                  </div>
+                  <div>
+                    <strong style={{ fontSize: 'var(--fs-h3)' }}>Admin chưa duyệt bài đăng của bạn</strong>
+                    <p style={{ margin: 'var(--sp-2) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                      Bài chưa hiển thị với tasker nào nên chưa có ứng viên và chưa có tiền nào bị giữ.
+                    </p>
+                  </div>
+                  {task.rejectionReason && <Alert tone="danger" title="Lý do từ chối">{task.rejectionReason}</Alert>}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)', paddingTop: 'var(--sp-4)' }}>
+                    <div className="flex items-center gap-2">
+                      <Icon name="file-plus-2" size={16} style={{ color: 'var(--text-muted)' }} />
+                      <span style={{ flex: 1, fontSize: 'var(--fs-sm)' }}>Bạn gửi bài đăng</span>
+                      <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{formatDateTime(task.createdAt)}</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Icon name="shield-x" size={16} style={{ color: 'var(--text-muted)' }} />
+                      <span style={{ flex: 1, fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)' }}>Admin từ chối</span>
+                      <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{formatDateTime(task.updatedAt)}</span>
+                    </div>
+                  </div>
+                </Card>
               )}
             </div>
 
@@ -650,8 +819,99 @@ export function TaskDetailPage() {
                   </p>
                 </>
               )}
+
+              {/* The vi cho man CANCELLED/REJECTED (them 2026-10-11) - huy/tu choi hien chi lam
+                  duoc truoc khi chon tasker (isPosterEditable: OPEN/PENDING_REVIEW, xem dau file)
+                  nen escrow CHAC CHAN chua tung giu dong nao - so lieu 0 o day la that, khong
+                  phai placeholder cho tinh toan chua lam. */}
+              {(task.status === 'CANCELLED' || task.status === 'REJECTED') && (
+                <Card tone="money" padding="var(--sp-5)">
+                  <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
+                    <Icon name="wallet" size={15} />
+                    Không có khoản nào
+                  </div>
+                  <div style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-black)', marginBottom: 'var(--sp-3)' }}>
+                    0 đ
+                  </div>
+                  <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    {task.status === 'CANCELLED'
+                      ? 'Bạn huỷ khi chưa chọn tasker nên ví chưa bị trừ gì.'
+                      : 'Bài chưa được duyệt nên ví chưa bị trừ gì.'}
+                  </p>
+                  <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
+                  <DataRow label="Đã tạm giữ" value="0 đ" numeric />
+                  {task.status === 'CANCELLED' && <DataRow label="Phí huỷ" value="0 đ" numeric />}
+                  <DataRow label="Hoàn về ví" value="0 đ" numeric strong />
+                </Card>
+              )}
             </div>
           </div>
+
+          {/* "Nguoi tung quan tam" - danh sach CHI XEM (them 2026-10-11, yeu cau nguoi dung) cho
+              man CANCELLED/REJECTED, dat BEN DUOI ca 2 the tren. REJECTED luon rong (task chua
+              tung len OPEN nen chua tung hien voi Tasker nao) nen tu an ca khoi, khong can rieng
+              dieu kien theo status. Dung lai nguyen du lieu candidates da fetch o tren (ten, anh
+              dai dien, trang thai, gia de xuat neu co, thoi gian ung tuyen/hoi them) - KHONG goi
+              them getPublicProfile cho tung nguoi de lay diem/khoang cach (yeu cau nguoi dung:
+              dung du lieu san co, tranh N loi goi API moi lan mo trang). */}
+          {(task.status === 'CANCELLED' || task.status === 'REJECTED') && interestedCandidates.length > 0 && (
+            <div className="flex flex-col gap-4">
+              <CandidateSectionHeader
+                title="Người từng quan tâm"
+                count={interestedCandidates.length}
+                subtitle={[
+                  interestedAppliedCount > 0 ? `${interestedAppliedCount} ứng viên` : null,
+                  interestedInquiryCount > 0 ? `${interestedInquiryCount} hỏi thăm` : null,
+                  'chỉ xem',
+                ].filter(Boolean).join(' · ')}
+                open={interestedOpen}
+                onToggle={() => setInterestedOpen((v) => !v)}
+              />
+              {interestedOpen && (
+                <Card padding="var(--sp-2) var(--sp-5)">
+                  {[...interestedCandidates]
+                    .sort((a, b) => {
+                      if ((a.status === 'INQUIRING') !== (b.status === 'INQUIRING')) {
+                        return Number(a.status === 'INQUIRING') - Number(b.status === 'INQUIRING')
+                      }
+                      return a.createdAt.localeCompare(b.createdAt)
+                    })
+                    .map((candidate) => {
+                      const price = candidate.agreedPriceAmount ?? candidate.pendingProposalAmount
+                      return (
+                        <div
+                          key={candidate.id}
+                          className="flex items-center gap-3"
+                          style={{ padding: 'var(--sp-3) 0', borderBottom: 'var(--bw-hair) solid var(--border-subtle)' }}
+                        >
+                          <Avatar name={candidate.taskerName ?? 'Tasker'} src={candidate.taskerAvatarUrl ?? undefined} size={40} />
+                          <div className="flex-1" style={{ minWidth: 0 }}>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <strong style={{ fontSize: 'var(--fs-body)' }}>{candidate.taskerName ?? 'Tasker'}</strong>
+                              <Badge tone={CANDIDATE_STATUS_TONE[candidate.status]}>{CANDIDATE_STATUS_LABEL[candidate.status]}</Badge>
+                            </div>
+                            <div style={{ marginTop: 2, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+                              {candidate.status === 'INQUIRING' ? 'Hỏi thêm lúc' : 'Ứng tuyển lúc'} {formatDateTime(candidate.createdAt)}
+                            </div>
+                          </div>
+                          {price != null && (
+                            <span className="tc-num" style={{ flex: '0 0 auto', fontSize: 'var(--fs-body)', fontWeight: 'var(--fw-bold)', color: 'var(--text-title)' }}>
+                              {formatVnd(price)}
+                            </span>
+                          )}
+                          <Button variant="ghost" size="sm" icon="message-square" onClick={() => navigate(`/tin-nhan/${candidate.id}`)} style={{ flex: '0 0 auto' }}>
+                            Xem tin nhắn
+                          </Button>
+                        </div>
+                      )
+                    })}
+                  <p style={{ margin: 0, padding: 'var(--sp-3) 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    Danh sách chỉ để bạn xem lại, không còn chọn hay đề nghị giá được nữa. Muốn làm lại, hãy đăng lại việc và mời họ.
+                  </p>
+                </Card>
+              )}
+            </div>
+          )}
         </div>
       )}
 
