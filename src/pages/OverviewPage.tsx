@@ -18,6 +18,8 @@ import { ApiError } from '../api/client.ts'
 import { browseOpenTasks, getMyApplications, getMyTasks } from '../api/tasks.ts'
 import type { MyApplicationResponse, TaskFeedItemResponse, TaskResponse } from '../api/tasks.ts'
 import { getSystemParameters } from '../api/systemParameters.ts'
+import { getOverviewSummary } from '../api/payment.ts'
+import type { OverviewSummary } from '../api/payment.ts'
 import type { NotificationItemResponse } from '../api/notifications.ts'
 import { posterNeedsAction } from '../features/tasks/needsAction.ts'
 import { resolveNotificationTarget } from '../features/notifications/notificationDisplay.ts'
@@ -283,12 +285,20 @@ function StatsSection({ doneLabel, doneTotal, activeTotal, bars, categories, kpi
 function PosterOverview() {
   const navigate = useNavigate()
   const [tasks, setTasks] = useState<TaskResponse[] | null>(null)
+  const [overview, setOverview] = useState<OverviewSummary | null>(null)
   const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
     getMyTasks()
       .then(setTasks)
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được việc của bạn.'))
+    getOverviewSummary()
+      .then(setOverview)
+      .catch((error) => {
+        if (!(error instanceof ApiError)) {
+          setLoadError('Không tải được dữ liệu tổng hợp.')
+        }
+      })
   }, [])
 
   const assignedTasks = useMemo(() => (tasks ?? []).filter((task) => task.status === 'ASSIGNED'), [tasks])
@@ -385,12 +395,16 @@ function PosterOverview() {
         <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
           <Card tone="money" padding="var(--sp-5)">
             <div className="tc-label">Tiền đang tạm giữ</div>
-            <div className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 800, color: 'var(--amber-700)', marginTop: 4 }}>—</div>
+            <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 800, color: 'var(--amber-700)', marginTop: 4 }}>
+              {overview ? `${overview.heldAsPoster.toLocaleString('vi-VN')} đ` : '—'}
+            </div>
             <div className="mt-2">{assignedTasks.length > 0 && <StatusPill status="HELD" size="sm" />}</div>
           </Card>
           <Card padding="var(--sp-5)">
             <div className="tc-label">Đã giải ngân</div>
-            <div className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 800, color: 'var(--text-title)', marginTop: 4 }}>—</div>
+            <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 800, color: 'var(--text-title)', marginTop: 4 }}>
+              {overview ? `${overview.releasedAsPoster.toLocaleString('vi-VN')} đ` : '—'}
+            </div>
           </Card>
           <Card padding="var(--sp-5)">
             <div className="tc-label">Đã chi năm {currentYear}</div>
@@ -543,6 +557,7 @@ function TaskerOverview() {
   const navigate = useNavigate()
   const { ready, kycStatus } = useTaskerEligibility()
   const [applications, setApplications] = useState<MyApplicationResponse[] | null>(null)
+  const [overview, setOverview] = useState<OverviewSummary | null>(null)
   const [feed, setFeed] = useState<TaskFeedItemResponse[] | null>(null)
   const [platformFeeRate, setPlatformFeeRate] = useState<number | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -551,6 +566,13 @@ function TaskerOverview() {
     getMyApplications()
       .then(setApplications)
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được việc của bạn.'))
+    getOverviewSummary()
+      .then(setOverview)
+      .catch((error) => {
+        if (!(error instanceof ApiError)) {
+          setLoadError('Không tải được dữ liệu tổng hợp.')
+        }
+      })
     browseOpenTasks().then(setFeed).catch(() => {})
     getSystemParameters().then((params) => setPlatformFeeRate(params.platformFeeRate)).catch(() => {})
   }, [])
@@ -654,13 +676,21 @@ function TaskerOverview() {
         <div className="flex flex-col gap-5">
           <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
             <Card tone="money" padding="var(--sp-5)">
-              <DataRow label="Đang tạm giữ cho bạn" value="—" numeric strong />
+              <div className="tc-label">Đang tạm giữ cho bạn</div>
+              <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 800, color: 'var(--amber-700)', marginTop: 4 }}>
+                {overview ? `${overview.heldAsTasker.toLocaleString('vi-VN')} đ` : '—'}
+              </div>
             </Card>
             <Card padding="var(--sp-5)">
-              <DataRow label="Có thể rút" value="—" numeric strong />
-              <Button block variant="money" size="sm" icon="banknote-arrow-down" disabled title="Ví chưa khả dụng" style={{ marginTop: 'var(--sp-3)' }}>
-                Rút tiền
-              </Button>
+              <div className="tc-label">Tổng thu nhập</div>
+              <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 800, color: 'var(--text-title)', marginTop: 4 }}>
+                {overview ? `${overview.completedPayouts.toLocaleString('vi-VN')} đ` : '—'}
+              </div>
+              {overview && overview.completedPayouts > 0 && (
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 'var(--sp-2)' }}>
+                  Đã về tài khoản
+                </div>
+              )}
             </Card>
             <Card padding="var(--sp-5)">
               <DataRow label="Việc đã hoàn tất" value={String(completedCount)} numeric strong />

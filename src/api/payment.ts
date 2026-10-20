@@ -12,6 +12,25 @@ export interface WalletSummary {
   balance: number
 }
 
+/**
+ * Tong hop tam giu/giai ngan/vi cho trang Overview (yeu cau nguoi dung 2026-10-20) - khop vn.taskconnect.payment.api.dto.OverviewSummary.
+ * Dung chung cho ca Poster va Tasker - vai tro nao thi chi lay truong lien quan.
+ */
+export interface OverviewSummary {
+  /** Tong held_amount dang giu (HELD) cua tat ca booking accountId nay la POSTER - dung cho the "Tien dang tam giu" cua Poster. */
+  heldAsPoster: number
+  /** Tong held_amount da giai ngan (RELEASED) cua tat ca booking accountId nay la POSTER - dung cho the "Da giai ngan" cua Poster. */
+  releasedAsPoster: number
+  /** Tong held_amount dang giu (HELD) cua tat ca booking accountId nay la TASKER - dung cho the "Dang tam giu cho ban" cua Tasker. */
+  heldAsTasker: number
+  /**
+   * Tong tien da duoc chi tra thanh cong (COMPLETED) cho tasker nay - dung cho the "Tong thu
+   * nhap" cua Tasker. Tinh tu payment_withdraw_requests.amount voi status = COMPLETED (tien
+   * da duoc chuyen ve ngan hang that su, khong con trong vi).
+   */
+  completedPayouts: number
+}
+
 /** Khop vn.taskconnect.payment.api.dto.WalletTransactionSummary. */
 export interface WalletTransactionSummary {
   id: string
@@ -52,6 +71,14 @@ export interface WithdrawRequestSummary {
 /** So du vi hien tai cua chinh Tasker dang goi - GET /payment/wallet. */
 export function getWallet() {
   return apiFetch<WalletSummary>('/payment/wallet')
+}
+
+/**
+ * Tong hop tam giu/giai ngan/vi cho trang Overview (yeu cau nguoi dung 2026-10-20) - GET /payment/overview.
+ * Dung chung cho ca Poster va Tasker - vai tro nao thi chi lay truong lien quan.
+ */
+export function getOverviewSummary() {
+  return apiFetch<OverviewSummary>('/payment/overview')
 }
 
 /** Lich su giao dich vi, moi nhat truoc - GET /payment/wallet/transactions. */
