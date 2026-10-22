@@ -15,11 +15,12 @@ import { TaskCard } from '@ds/components/marketplace/TaskCard'
 import { AppShell } from '../components/AppShell.tsx'
 import { PlatformFeeObligationBanner } from '../features/tasks/components/PlatformFeeObligationBanner.tsx'
 import { ApiError } from '../api/client.ts'
-import { browseOpenTasks, getMyApplications, getMyTasks } from '../api/tasks.ts'
-import type { MyApplicationResponse, TaskFeedItemResponse, TaskResponse } from '../api/tasks.ts'
+import { browseOpenTasks, getMyApplications, getMyEarnings, getMyTasks } from '../api/tasks.ts'
+import type { EarningLedgerEntry, MyApplicationResponse, TaskFeedItemResponse, TaskResponse } from '../api/tasks.ts'
 import { getSystemParameters } from '../api/systemParameters.ts'
 import { getOverviewSummary } from '../api/payment.ts'
 import type { OverviewSummary } from '../api/payment.ts'
+import { formatVnd } from '../features/chat/chatFormat.ts'
 import type { NotificationItemResponse } from '../api/notifications.ts'
 import { posterNeedsAction } from '../features/tasks/needsAction.ts'
 import { resolveNotificationTarget } from '../features/notifications/notificationDisplay.ts'
@@ -558,6 +559,7 @@ function TaskerOverview() {
   const { ready, kycStatus } = useTaskerEligibility()
   const [applications, setApplications] = useState<MyApplicationResponse[] | null>(null)
   const [overview, setOverview] = useState<OverviewSummary | null>(null)
+  const [earnings, setEarnings] = useState<EarningLedgerEntry[] | null>(null)
   const [feed, setFeed] = useState<TaskFeedItemResponse[] | null>(null)
   const [platformFeeRate, setPlatformFeeRate] = useState<number | null>(null)
   const [loadError, setLoadError] = useState('')
@@ -573,9 +575,26 @@ function TaskerOverview() {
           setLoadError('Không tải được dữ liệu tổng hợp.')
         }
       })
+    getMyEarnings().then(setEarnings).catch(() => {})
     browseOpenTasks().then(setFeed).catch(() => {})
     getSystemParameters().then((params) => setPlatformFeeRate(params.platformFeeRate)).catch(() => {})
   }, [])
+
+  // Khop ThuNhapPage.tsx: "thu nhap thang" = tong cac dong so thu nhap phat sinh trong thang
+  // hien tai (theo createdAt), khong phai tong luy ke toan bo lich su - yeu cau nguoi dung 2026-10-22.
+  const now = new Date()
+  const monthlyEarnings = useMemo(
+    () => (earnings ?? []).filter((r) => { const d = new Date(r.createdAt); return d.getMonth() === now.getMonth() && d.getFullYear() === now.getFullYear() }),
+    [earnings],
+  )
+  const monthlyEarningsTotal = monthlyEarnings.reduce((sum, r) => sum + r.amount, 0)
+  // earnings[].amount la so tien THUC NHAN (da tru phi, xem EarningLedgerEntry/PaymentFacade) -
+  // suy nguoc tong phi da tru tu platformFeeRate de hien "da tru phi xx" nhu mockup, vi API chua
+  // tra rieng truong fee.
+  const monthlyFeeTotal = platformFeeRate != null && platformFeeRate < 1
+    ? Math.round(monthlyEarningsTotal * platformFeeRate / (1 - platformFeeRate))
+    : null
+  const todayShort = now.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })
 
   const activeApplications = useMemo(
     () => (applications ?? []).filter((app) => app.hasBooking && app.taskStatus === 'ASSIGNED'),
@@ -674,27 +693,30 @@ function TaskerOverview() {
 
       <div className="grid gap-6 items-start" style={{ gridTemplateColumns: '1.8fr 1fr' }}>
         <div className="flex flex-col gap-5">
-          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
-            <Card tone="money" padding="var(--sp-5)">
+          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
+            <Card tone="money" padding="var(--sp-6)">
               <div className="tc-label">Đang tạm giữ cho bạn</div>
-              <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 800, color: 'var(--amber-700)', marginTop: 4 }}>
+              <div className="tc-num" style={{ fontSize: 'var(--fs-h2)', fontWeight: 800, color: 'var(--amber-700)', marginTop: 4 }}>
                 {overview ? `${overview.heldAsTasker.toLocaleString('vi-VN')} đ` : '—'}
               </div>
-            </Card>
-            <Card padding="var(--sp-5)">
-              <div className="tc-label">Tổng thu nhập</div>
-              <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 800, color: 'var(--text-title)', marginTop: 4 }}>
-                {overview ? `${overview.completedPayouts.toLocaleString('vi-VN')} đ` : '—'}
-              </div>
-              {overview && overview.completedPayouts > 0 && (
-                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 'var(--sp-2)' }}>
-                  Đã về tài khoản
+              {applications && (
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 'var(--sp-3)' }}>
+                  {activeApplications.length} việc đã nhận. Về ví khi người đăng nghiệm thu
+                  {platformFeeRate != null ? `, sau phí ${Math.round(platformFeeRate * 100)}%.` : '.'}
                 </div>
               )}
             </Card>
-            <Card padding="var(--sp-5)">
-              <DataRow label="Việc đã hoàn tất" value={String(completedCount)} numeric strong />
-              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 'var(--sp-3)' }}>Trong toàn bộ lịch sử của bạn</div>
+            <Card padding="var(--sp-6)">
+              <div className="tc-label">{`Thu nhập tháng ${now.getMonth() + 1}`}</div>
+              <div className="tc-num" style={{ fontSize: 'var(--fs-h2)', fontWeight: 800, color: 'var(--text-title)', marginTop: 4 }}>
+                {earnings ? formatVnd(monthlyEarningsTotal) : '—'}
+              </div>
+              {earnings && (
+                <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 'var(--sp-3)' }}>
+                  {monthlyEarnings.length} việc đến {todayShort}
+                  {monthlyFeeTotal != null ? ` · đã trừ phí ${formatVnd(monthlyFeeTotal)}` : ''}
+                </div>
+              )}
             </Card>
           </div>
 
