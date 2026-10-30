@@ -13,7 +13,6 @@ import { getExtraCostSummary, getTask, getTaskApplicants, requestEscrowCheckoutL
 import type { ExtraCostMoneySummaryResponse, TaskApplicationResponse, TaskResponse } from '../api/tasks.ts'
 import { getSystemParameters } from '../api/systemParameters.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
-import { useToastStore } from '../stores/useToastStore.ts'
 
 /**
  * Man "Thanh toan tam giu" (Checkpoint 10, bu khoang trong FE sau khi tich hop PayOS that) -
@@ -40,8 +39,6 @@ export function ThanhToanTamGiuPage() {
   const [initialCheckoutUrl, setInitialCheckoutUrl] = useState<string | null>(null)
   const [timeoutMinutes, setTimeoutMinutes] = useState<number | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [checking, setChecking] = useState(false)
-  const [notYet, setNotYet] = useState(false)
 
   const refresh = () => {
     if (!taskId || !applicationId) return Promise.resolve()
@@ -103,15 +100,6 @@ export function ThanhToanTamGiuPage() {
     const t = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(t)
   }, [isPending, deadline])
-
-  const handleRecheck = () => {
-    setChecking(true)
-    setNotYet(false)
-    refresh()
-      .then(() => setNotYet(true))
-      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Kiểm tra thất bại, thử lại sau.'))
-      .finally(() => setChecking(false))
-  }
 
   // QUAN TRONG: deltaNeeded CHI dung dung cho topup - holdInitial() (phia BE) ghi heldAmount =
   // dung muc tieu ngay tu luc tao ban ghi PENDING (chua thu that), nen deltaNeeded = requiredTotal
@@ -179,15 +167,7 @@ export function ThanhToanTamGiuPage() {
                   >
                     Thanh toán qua PayOS
                   </Button>
-                  <Button variant="secondary" size="lg" icon="refresh-cw" disabled={checking} onClick={handleRecheck}>
-                    Tôi đã thanh toán
-                  </Button>
                 </div>
-                {notYet && (
-                  <Alert tone="info" title="Chưa nhận được xác nhận từ PayOS">
-                    Nếu bạn vừa chuyển khoản, chờ thêm vài giây rồi bấm lại. Trang cũng tự cập nhật khi PayOS báo kết quả.
-                  </Alert>
-                )}
                 {!checkoutUrl && (
                   <Alert tone="warning" title="Chưa tạo được link thanh toán">
                     Cổng PayOS không phản hồi lúc tạo link. Việc vẫn giữ chỗ đến hết thời hạn; tải lại trang để thử lấy link mới.
