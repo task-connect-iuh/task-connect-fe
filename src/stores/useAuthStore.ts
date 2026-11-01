@@ -51,28 +51,31 @@ const ROLE_MAP: Record<AccountRole, Role> = {
   ADMIN: 'admin',
 }
 
-// Luu lai vai tro dang xem (Poster/Tasker) qua lan F5 trong CUNG mot tab. Day khong phai
-// du lieu nghiep vu (token, so du...) - chi la mot tuy chon giao dien giong theme, thuoc
-// dung ngoai le cho phep cua 21-react-frontend.md ("Cam localStorage luu du lieu nghiep
-// vu. Chi dung cho lua chon giao dien nhu theme"). Dung sessionStorage (khong phai
-// localStorage): tu xoa khi dong tab/trinh duyet, khong ton tai vinh vien.
-const ACTIVE_ROLE_STORAGE_KEY = 'tc-active-role'
+// Nho vai tro dang xem (Poster/Tasker) cua TUNG tai khoan, song qua F5, dong tab va ca
+// dang xuat/dang nhap lai. Day khong phai du lieu nghiep vu (token, so du...) - chi la mot
+// tuy chon giao dien giong theme, thuoc dung ngoai le cho phep cua 21-react-frontend.md
+// ("Cam localStorage luu du lieu nghiep vu. Chi dung cho lua chon giao dien nhu theme").
+// Khoa theo accountId de nhieu tai khoan dung chung mot trinh duyet khong lan vai tro cua
+// nhau, va KHONG bi xoa luc logout()/expireSession() - do chinh la diem cua tinh nang.
+const ACTIVE_ROLE_STORAGE_PREFIX = 'tc-active-role:'
 
-function persistActiveRole(role: Role | null) {
+function persistActiveRole(accountId: string | undefined, role: Role | null) {
+  if (!accountId || !role) return
   try {
-    if (role) sessionStorage.setItem(ACTIVE_ROLE_STORAGE_KEY, role)
-    else sessionStorage.removeItem(ACTIVE_ROLE_STORAGE_KEY)
+    localStorage.setItem(ACTIVE_ROLE_STORAGE_PREFIX + accountId, role)
   } catch {
-    // sessionStorage co the bi chan (che do rieng tu nghiem ngat) - bo qua, khong lam gian
+    // localStorage co the bi chan (che do rieng tu nghiem ngat) - bo qua, khong lam gian
     // doan luong dang nhap chi vi mot tuy chon UI khong luu duoc.
   }
 }
 
-/** Doc lai vai tro da luu tu lan truoc (neu co) - AuthBootstrap dung de khoi phuc dung vai tro dang xem sau F5, thay vi luon roi ve Poster mac dinh. */
-export function readPersistedActiveRole(): Role | null {
+/** Doc vai tro da luu cua tai khoan nay, chi tra ve neu tai khoan van con giu vai tro do (vd vai tro bi thu hoi thi roi ve mac dinh). */
+function readPersistedActiveRole(session: Session): Role | null {
   try {
-    const stored = sessionStorage.getItem(ACTIVE_ROLE_STORAGE_KEY)
-    return stored === 'poster' || stored === 'tasker' || stored === 'admin' ? stored : null
+    const stored = localStorage.getItem(ACTIVE_ROLE_STORAGE_PREFIX + session.account.id)
+    return stored === 'poster' || stored === 'tasker' || stored === 'admin'
+      ? (session.account.roles.includes(stored) ? stored : null)
+      : null
   } catch {
     return null
   }
@@ -102,21 +105,20 @@ export const useAuthStore = create<AuthState>((set) => ({
   needsPhoneVerification: false,
 
   setSession: (session, activeRole, needsPhoneVerification) => {
-    // Mac dinh vao vai tro Poster sau dang nhap (quyet dinh da chot) - tai khoan tu dang ky
-    // luon co ca 2 vai tro, chon vai tro dang hoat dong that su la viec cua man hinh khac,
-    // lam sau. Chi roi ve roles[0] khi tai khoan khong co Poster (vd tai khoan Admin).
-    // activeRole truyen vao tu ben ngoai (AuthBootstrap khoi phuc tu sessionStorage luc F5,
-    // hoac refreshSession trong api/client.ts giu nguyen vai tro dang co giua phien) duoc
-    // uu tien truoc, chi roi ve mac dinh Poster khi khong co gia tri nao duoc truyen.
+    // Thu tu uu tien: (1) activeRole truyen vao tu ben ngoai (refreshSession trong
+    // api/client.ts giu nguyen vai tro dang co giua phien), (2) vai tro da nho cua tai khoan
+    // nay tu lan dung truoc (qua F5, dang xuat/dang nhap lai), (3) mac dinh Poster (quyet dinh
+    // da chot) - chi roi ve roles[0] khi tai khoan khong co Poster (vd tai khoan Admin).
     const resolvedRole = activeRole
+      ?? (session ? readPersistedActiveRole(session) : null)
       ?? (session?.account.roles.includes('poster') ? 'poster' : session?.account.roles[0])
       ?? null
-    persistActiveRole(resolvedRole)
+    persistActiveRole(session?.account.id, resolvedRole)
     set({ session, activeRole: resolvedRole, sessionExpired: false, needsPhoneVerification: !!needsPhoneVerification })
   },
 
   setActiveRole: (activeRole) => {
-    persistActiveRole(activeRole)
+    persistActiveRole(useAuthStore.getState().session?.account.id, activeRole)
     set({ activeRole })
   },
   clearPhoneVerificationGate: () => set({ needsPhoneVerification: false }),
@@ -126,13 +128,8 @@ export const useAuthStore = create<AuthState>((set) => ({
     state.session ? { session: { ...state.session, account: { ...state.session.account, status } } } : {}
   )),
 
-  logout: () => {
-    persistActiveRole(null)
-    set({ session: null, activeRole: null, sessionExpired: false, needsPhoneVerification: false })
-  },
+  // Co y KHONG xoa vai tro da nho (xem persistActiveRole) de lan dang nhap sau van vao dung vai tro cu.
+  logout: () => set({ session: null, activeRole: null, sessionExpired: false, needsPhoneVerification: false }),
 
-  expireSession: () => {
-    persistActiveRole(null)
-    set({ session: null, activeRole: null, sessionExpired: true, needsPhoneVerification: false })
-  },
+  expireSession: () => set({ session: null, activeRole: null, sessionExpired: true, needsPhoneVerification: false }),
 }))

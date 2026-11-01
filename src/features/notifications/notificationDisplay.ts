@@ -1,4 +1,5 @@
 import { getApplicationChatStatus } from '../../api/chat.ts'
+import { getMyApplications } from '../../api/tasks.ts'
 import type { NotificationItemResponse, NotificationType } from '../../api/notifications.ts'
 import type { Role } from '../../stores/useAuthStore.ts'
 
@@ -29,7 +30,23 @@ export const TYPE_ICON: Record<NotificationType, string> = {
   RESCHEDULE_PROPOSAL_CREATED: 'calendar-clock',
   RESCHEDULE_PROPOSAL_ACCEPTED: 'calendar-check',
   RESCHEDULE_PROPOSAL_REJECTED: 'calendar-x',
+  BOOKING_TASKER_MOVING: 'navigation',
+  BOOKING_TASKER_ARRIVED: 'map-pin',
+  KYC_APPROVED: 'shield-check',
+  KYC_REJECTED: 'shield-x',
+  CERTIFICATION_APPROVED: 'badge-check',
+  CERTIFICATION_REJECTED: 'x-circle',
+  TASKER_INVITE_RECEIVED: 'send',
+  TASKER_INVITE_ACCEPTED: 'user-check',
+  TASKER_INVITE_DECLINED: 'user-minus',
+  EXTRA_COST_SUBMITTED: 'receipt',
+  EXTRA_COST_REJECTED: 'receipt',
 }
+
+// Moc tien do cua booking gui cho Poster, mo chi tiet viec thay vi khung chat.
+const POSTER_BOOKING_TYPES = new Set<NotificationType>([
+  'BOOKING_TASKER_MOVING', 'BOOKING_TASKER_ARRIVED', 'BOOKING_REPORTED_COMPLETED',
+])
 
 /**
  * Noi dieu huong khi bam vao 1 thong bao - theo dung type, dung route da co san trong App.tsx.
@@ -37,11 +54,10 @@ export const TYPE_ICON: Record<NotificationType, string> = {
  * the nen quay ve dung khung chat/PostAssignmentFlow cua application do (/tin-nhan/:applicationId)
  * - noi duy nhat ca Poster lan Tasker deu xem duoc chi tiet booking. TASK_APPLICATION_CREATED
  * quay ve danh sach ung vien cua task (Poster). TASK_CLOSED khong gan applicationId (co the anh
- * huong nhieu don) nen quay ve chi tiet task - van de 2 route /viec-cua-toi/:taskId (chi
- * allow=['poster']) trong khi TASK_CLOSED thuc te gui CA 2 ben (TaskClosedListener goi
- * notifyTaskClosed 2 lan, posterId roi taskerId) la han che da co TRUOC dot sua 2026-10-17 nay,
- * CHUA sua (Tasker bam thong bao nay van bi RoleGuard chan - ghi lai de biet, ngoai pham vi yeu
- * cau lan nay). TASK_CANCELLED (sua 2026-10-17, cung phat hien trong dot audit nay) truoc do CUNG
+ * huong nhieu don) nen quay ve chi tiet task; TASK_CLOSED gui CA 2 ben (TaskClosedListener goi
+ * notifyTaskClosed 2 lan, posterId roi taskerId) nen resolveNotificationTarget() tra cuu ben nhan
+ * truoc (2026-10-31), ham nay chi la nhanh cua Poster.
+ * TASK_CANCELLED (sua 2026-10-17, phat hien trong dot audit 2026-10-17) truoc do CUNG
  * mang loi tuong tu - notifyTaskCancelled() chi gui cho taskerId (xem NotificationFacadeImpl) nhung
  * route lai tro ve /viec-cua-toi/:taskId (Poster) - Tasker bam vao se bi RoleGuard chan. Da doi
  * sang nhanh /tim-viec/:taskId ben duoi + resolveTargetRole() ep 'tasker'.
@@ -65,6 +81,16 @@ export const TYPE_ICON: Record<NotificationType, string> = {
  * hasBooking=true va chuyen sang PostAssignmentFlow, khong can qua khung chat truoc nua.
  */
 export function resolveTargetPath(item: NotificationItemResponse): string | null {
+  // 2026-10-28: KYC/chung chi/loi moi truc tiep - khong gan voi 1 khung chat nen khong roi xuong
+  // duong mac dinh /tin-nhan/:applicationId. KYC va chung chi quay ve dung man hinh cua Tasker;
+  // TASKER_INVITE_RECEIVED quay ve danh sach "Viec cua toi" (noi Tasker Chap nhan/Tu choi loi moi,
+  // xem TaskerJobsPage.tsx); TASKER_INVITE_ACCEPTED/DECLINED quay ve chi tiet task cua Poster.
+  if (item.type === 'KYC_APPROVED' || item.type === 'KYC_REJECTED') return '/xac-thuc-danh-tinh'
+  if (item.type === 'CERTIFICATION_APPROVED' || item.type === 'CERTIFICATION_REJECTED') return '/ho-so-nang-luc'
+  if (item.type === 'TASKER_INVITE_RECEIVED') return '/viec-cua-toi'
+  if (item.type === 'TASKER_INVITE_ACCEPTED' || item.type === 'TASKER_INVITE_DECLINED') {
+    return item.taskId ? `/viec-cua-toi/${item.taskId}` : null
+  }
   if (
     item.type === 'TASK_APPLICATION_CREATED'
     || item.type === 'TASK_TIME_RECONFIRMED'
@@ -80,6 +106,9 @@ export function resolveTargetPath(item: NotificationItemResponse): string | null
   if (item.type === 'TASK_CLOSED' || item.type === 'TASK_REJECTED_BY_ADMIN') {
     return item.taskId ? `/viec-cua-toi/${item.taskId}` : null
   }
+  // 2026-10-31 (yeu cau nguoi dung): moc tien do booking mo chi tiet viec thay vi khung chat.
+  if (item.taskId && POSTER_BOOKING_TYPES.has(item.type)) return `/viec-cua-toi/${item.taskId}`
+  if (item.taskId && item.type === 'BOOKING_COMPLETED') return `/tim-viec/${item.taskId}`
   if (
     item.type === 'TASK_TIME_CHANGED_NEEDS_RECONFIRM'
     || item.type === 'TASK_APPLICATION_REJECTED'
@@ -107,6 +136,15 @@ export function resolveTargetPath(item: NotificationItemResponse): string | null
  * allow=['poster'] nen ep 'poster' cung ly do.
  */
 export function resolveTargetRole(item: NotificationItemResponse): Role | null {
+  // 2026-10-28: KYC/chung chi/loi moi nhan duoc luon gui cho Tasker; loi moi Tasker da phan hoi luon gui cho Poster.
+  if (
+    item.type === 'KYC_APPROVED'
+    || item.type === 'KYC_REJECTED'
+    || item.type === 'CERTIFICATION_APPROVED'
+    || item.type === 'CERTIFICATION_REJECTED'
+    || item.type === 'TASKER_INVITE_RECEIVED'
+  ) return 'tasker'
+  if (item.type === 'TASKER_INVITE_ACCEPTED' || item.type === 'TASKER_INVITE_DECLINED') return 'poster'
   if (
     item.type === 'TASK_TIME_CHANGED_NEEDS_RECONFIRM'
     || item.type === 'TASK_APPLICATION_REJECTED'
@@ -114,8 +152,9 @@ export function resolveTargetRole(item: NotificationItemResponse): Role | null {
     || item.type === 'TASK_APPLICATION_REJECTED_BY_ADMIN'
     || item.type === 'TASK_ASSIGNED'
     || item.type === 'TASK_CANCELLED'
+    || item.type === 'BOOKING_COMPLETED'
   ) return 'tasker'
-  if (item.type === 'TASK_REJECTED_BY_ADMIN') return 'poster'
+  if (item.type === 'TASK_REJECTED_BY_ADMIN' || POSTER_BOOKING_TYPES.has(item.type)) return 'poster'
   return null
 }
 
@@ -142,14 +181,18 @@ export function resolveTargetState(item: NotificationItemResponse): Record<strin
     || item.type === 'TASK_APPLICATION_REJECTED_AUTO'
     || item.type === 'TASK_APPLICATION_REJECTED_BY_ADMIN'
     || item.type === 'TASK_ASSIGNED'
+    || item.type === 'BOOKING_COMPLETED'
   ) {
     return { applicationId: item.applicationId }
   }
   return { scrollToMessageId: item.chatMessageId }
 }
 
-const RESCHEDULE_PROPOSAL_TYPES = new Set<NotificationType>([
+// Nguoi nhan co the la Poster hoac Tasker nen phai hoi vai tro qua chat status. REVIEW_RECEIVED khong
+// kem taskId (xem NotificationFacadeImpl.notifyReviewReceived) nen taskId cung lay tu day.
+const ROLE_LOOKUP_TYPES = new Set<NotificationType>([
   'RESCHEDULE_PROPOSAL_CREATED', 'RESCHEDULE_PROPOSAL_ACCEPTED', 'RESCHEDULE_PROPOSAL_REJECTED',
+  'REVIEW_INVITED', 'REVIEW_RECEIVED',
 ])
 
 /**
@@ -168,17 +211,30 @@ const RESCHEDULE_PROPOSAL_TYPES = new Set<NotificationType>([
 export async function resolveNotificationTarget(
   item: NotificationItemResponse,
 ): Promise<{ path: string; state: Record<string, unknown>; role: Role | null } | null> {
-  if (RESCHEDULE_PROPOSAL_TYPES.has(item.type) && item.taskId && item.applicationId) {
+  if (ROLE_LOOKUP_TYPES.has(item.type) && item.applicationId) {
     try {
       const status = await getApplicationChatStatus(item.applicationId)
       const role: Role = status.viewerRole === 'POSTER' ? 'poster' : 'tasker'
-      const path = role === 'poster' ? `/viec-cua-toi/${item.taskId}` : `/tim-viec/${item.taskId}`
+      const taskId = item.taskId ?? status.taskId
+      const path = role === 'poster' ? `/viec-cua-toi/${taskId}` : `/tim-viec/${taskId}`
       // Ben Tasker can { applicationId } de TaskerJobDetailPage.tsx chon dung don (xem Javadoc
       // resolveTargetState() o tren) - ben Poster khong can, trang tu doc task.winningApplicationId.
       return { path, state: role === 'tasker' ? { applicationId: item.applicationId } : {}, role }
     } catch {
       // Rot xuong duong mac dinh ben duoi.
     }
+  }
+  // TASK_CLOSED gui cho CA 2 ben va khong kem applicationId: co don cua minh cho task nay thi nguoi nhan la
+  // Tasker, khong co (hoac tai khoan khong co vai tro Tasker nen API tu choi) thi la Poster cua task.
+  if (item.type === 'TASK_CLOSED' && item.taskId) {
+    try {
+      const apps = (await getMyApplications()).filter((a) => a.taskId === item.taskId)
+      const mine = apps.find((a) => a.hasBooking) ?? apps[0]
+      if (mine) return { path: `/tim-viec/${item.taskId}`, state: { applicationId: mine.applicationId }, role: 'tasker' }
+    } catch {
+      // Khong tra cuu duoc - coi la Poster o dong duoi.
+    }
+    return { path: `/viec-cua-toi/${item.taskId}`, state: {}, role: 'poster' }
   }
   const path = resolveTargetPath(item)
   if (!path) return null

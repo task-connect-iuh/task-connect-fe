@@ -330,3 +330,114 @@
     opacity: var(--ll-idle);
   }
 }
+
+/* ===== Layout responsive dung chung =====
+   Trang dung style inline cua React nen khong viet duoc media query tai cho - cac lop duoi day
+   thay cho gridTemplateColumns inline (inline style luon thang class, nen phai BO gridTemplateColumns
+   o JSX khi dung lop nay). Gap/alignItems van de inline nhu cu. Nguong 960px khop .tc-suggested-layout
+   o tren: duoi 960px moi rail/cot phu xep xuong duoi noi dung chinh thanh 1 cot. */
+.tc-cols-rail,
+.tc-cols-rail-left,
+.tc-cols-main-side,
+.tc-cols-content-rail,
+.tc-cols-inbox {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 960px) {
+  /* Noi dung chinh + rail phai rong --tc-rail (mac dinh 340px, truyen qua style={{'--tc-rail': ...}}). */
+  .tc-cols-rail {
+    grid-template-columns: minmax(0, 1fr) var(--tc-rail, 340px);
+  }
+  /* Rail trai (bo loc o TaskerFeedPage) + noi dung chinh. */
+  .tc-cols-rail-left {
+    grid-template-columns: var(--tc-rail, 300px) minmax(0, 1fr);
+  }
+  /* Noi dung chinh + cot phu theo ti le --tc-main (mac dinh 2.3fr, OverviewPage dung 1.8fr). */
+  .tc-cols-main-side {
+    grid-template-columns: minmax(0, var(--tc-main, 2.3fr)) minmax(0, 1fr);
+  }
+  /* Form rong toi da --content-max + cot phu (PostTaskPage, ProfilePage). */
+  .tc-cols-content-rail {
+    grid-template-columns: minmax(0, var(--content-max)) minmax(0, 1fr);
+  }
+  /* Rail dinh (sticky) chi co nghia khi rail nam canh noi dung - xep chong len nhau thi phai tha troi. */
+  .tc-sticky-rail {
+    position: sticky;
+    top: var(--sp-5);
+  }
+}
+/* Hang the so lieu: 3 cot tu 480px, hep hon thi xep doc de nhan khong bi be thanh 3 dong. */
+.tc-cols-3 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 480px) {
+  .tc-cols-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+/* Luoi 2 cot (the cong viec, o nhap lieu cap doi): 1 cot duoi 480px. */
+.tc-cols-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 480px) {
+  .tc-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* Chi hien o man hinh hep (.tc-show-*) / an o man hinh hep (.tc-hide-*) - thay cho hidden + md:block cua
+   Tailwind khi can tach 2 ban render cung noi dung. -sm: duoi 640px (vd logo day du -> logo rut gon);
+   -xs: duoi 480px (vd avatar o thanh tren). */
+.tc-show-sm, .tc-show-xs { display: none; }
+@media (max-width: 639px) {
+  .tc-show-sm { display: inline-block; }
+  .tc-hide-sm { display: none !important; }
+}
+@media (max-width: 479px) {
+  .tc-show-xs { display: inline-flex; }
+  .tc-hide-xs { display: none !important; }
+}
+/* Thanh tren AppShell: 96px o desktop (logo 80px), thu lai 64px o man hinh hep (logo rut gon 48px). */
+.tc-topbar-row { min-height: 96px; }
+@media (max-width: 639px) {
+  .tc-topbar-row { min-height: 64px; padding-top: var(--sp-2); padding-bottom: var(--sp-2); }
+}
+/* Bien the ti le/rong cho cac lop .tc-cols-* o tren (dat cung className, khong dung style inline de khoi can ep kieu CSSProperties). */
+.tc-cols-main-side--wide { --tc-main: 1.8fr; }
+.tc-cols-rail--lg { --tc-rail: 380px; }
+
+/* ===== Man "Tin nhan" (InboxPage.tsx): danh sach hoi thoai | khung chat | rail thong tin viec =====
+   >=1100px: 3 cot (320 | chat | 320). 800-1099px: danh sach + chat, rail xuong duoi chiem het hang.
+   <800px: 1 cot kieu ung dung chat - chua chon hoi thoai thi chi hien danh sach; da chon (data-has-selection)
+   thi chi hien khung chat (+ rail xuong duoi) va nut quay lai o dau khung chat. */
+.tc-cols-inbox .tc-inbox-chat { height: min(720px, 85dvh); min-height: 420px; }
+.tc-cols-inbox .tc-inbox-back { display: inline-flex; }
+@media (min-width: 800px) {
+  .tc-cols-inbox { grid-template-columns: 320px minmax(0, 1fr); }
+  .tc-cols-inbox .tc-inbox-rail { grid-column: 1 / -1; }
+  .tc-cols-inbox .tc-inbox-chat { height: 720px; }
+  .tc-cols-inbox .tc-inbox-back { display: none; }
+}
+@media (min-width: 1100px) {
+  .tc-cols-inbox { grid-template-columns: 320px minmax(0, 1fr) 320px; }
+  .tc-cols-inbox .tc-inbox-rail { grid-column: auto; position: sticky; top: var(--sp-5); max-height: 720px; overflow-y: auto; }
+}
+@media (max-width: 799px) {
+  .tc-cols-inbox[data-has-selection='true'] .tc-inbox-list { display: none !important; }
+  .tc-cols-inbox[data-has-selection='false'] .tc-inbox-chat,
+  .tc-cols-inbox[data-has-selection='false'] .tc-inbox-rail { display: none !important; }
+}
+
+/* Hang Tabs cua DS (Tabs.jsx chi doc, nowrap) khong co overflow rieng - boc trong lop nay de tu cuon ngang
+   khi nhieu tab hon be rong man hinh (MyTasksPage, TaskerJobsPage). min-width: max-content de duong
+   gach chan van chay het hang tab thay vi dut o mep. */
+.tc-tabs-scroll { overflow-x: auto; max-width: 100%; }
+.tc-tabs-scroll > [role='tablist'] { min-width: max-content; }
+
+/* Khoi tieu de + hang nut o dau trang chi tiet (TaskDetailPage, TaskerJobDetailPage): flex-basis de hang nut
+   xuong dong duoi tieu de khi man hinh hep thay vi ep tieu de thanh cot chu. */
+.tc-head-title { flex: 1 1 260px; }
+/* Ten doi phuong o header khung chat (InboxPage): basis nho de badge trang thai xuong dong thay vi bop ten. */
+.tc-inbox-name { flex: 1 1 140px; }

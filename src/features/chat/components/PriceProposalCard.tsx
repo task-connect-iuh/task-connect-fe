@@ -25,6 +25,8 @@ interface PriceProposalCardProps {
   onReact: (emoji: string) => void
   onPin: () => void
   onUnpin: () => void
+  // Hoi thoai da dong: chi xem, an het nut Dong y/Tu choi/Thu hoi va cum icon tuong tac.
+  readOnly?: boolean
 }
 
 /**
@@ -35,7 +37,7 @@ interface PriceProposalCardProps {
  */
 export function PriceProposalCard({
   message, viewerAccountId, platformFeeRate, busy, onAccept, onReject, onWithdraw,
-  messageActionsBusy, onReply, onReact, onPin, onUnpin,
+  messageActionsBusy, onReply, onReact, onPin, onUnpin, readOnly = false,
 }: PriceProposalCardProps) {
   const mine = message.senderAccountId === viewerAccountId
   const status = message.proposalStatus ?? 'PROPOSED'
@@ -48,7 +50,7 @@ export function PriceProposalCard({
   const amount = message.priceProposalAmount ?? 0
   const pinned = !!message.pinnedAt
 
-  const quickActions = (
+  const quickActions = readOnly ? null : (
     <MessageActionsRow
       canRecall={false} pinned={pinned} busy={messageActionsBusy}
       onReply={onReply} onRecall={() => {}} onReact={onReact} onPin={onPin} onUnpin={onUnpin}
@@ -73,7 +75,7 @@ export function PriceProposalCard({
           <span className="tc-label" style={{ color: active ? 'var(--amber-700)' : undefined }}>
             {mine ? 'Bạn đề xuất giá' : 'Đề xuất giá'}
           </span>
-          <ProposalStatusBadge status={status} mine={mine} />
+          <ProposalStatusBadge status={status} mine={mine} closed={readOnly} />
         </div>
         <span
           className="tc-num"
@@ -99,7 +101,7 @@ export function PriceProposalCard({
         {message.body && (
           <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', marginTop: 4, lineHeight: 1.55 }}>{message.body}</p>
         )}
-        {proposed && (
+        {proposed && !readOnly && (
           <div className="flex gap-2 flex-wrap" style={{ marginTop: 'var(--sp-3)' }}>
             {!mine && (
               <>
@@ -127,7 +129,7 @@ export function PriceProposalCard({
       {!mine && quickActions}
     </div>
     <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
-      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} />
+      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} readOnly={readOnly} />
     </div>
     </div>
   )

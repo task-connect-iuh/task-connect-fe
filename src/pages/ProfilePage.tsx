@@ -10,7 +10,7 @@ import { Chip } from '@ds/components/core/Chip'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Input } from '@ds/components/forms/Input'
-import { Select } from '@ds/components/forms/Select'
+import { Select } from '../components/Select.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { DataRow } from '@ds/components/marketplace/DataRow'
 import { AddressAutocomplete } from '../components/AddressAutocomplete.tsx'
@@ -750,7 +750,7 @@ export function ProfilePage() {
       {loading
         ? null
         : (
-            <div style={{ display: 'grid', gridTemplateColumns: hasSidebar ? 'minmax(0,var(--content-max)) 1fr' : 'minmax(0,var(--content-max))', gap: 'var(--sp-6)', alignItems: 'start' }}>
+            <div className={hasSidebar ? 'tc-cols-content-rail' : undefined} style={{ display: 'grid', gridTemplateColumns: hasSidebar ? undefined : 'minmax(0,var(--content-max))', gap: 'var(--sp-6)', alignItems: 'start' }}>
             <div className="flex flex-col gap-6">
               {loadError && <Alert tone="danger" title="Không tải được hồ sơ">{loadError}</Alert>}
               {isNewProfile && (

@@ -10,8 +10,9 @@ import { Dialog } from '@ds/components/feedback/Dialog'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
+import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
 import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
-import { Select } from '@ds/components/forms/Select'
+import { Select } from '../components/Select.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
 import { AddressAutocomplete } from '../components/AddressAutocomplete.tsx'
@@ -468,7 +469,7 @@ export function PostTaskPage() {
 
   return (
     <AppShell navValue="post" title="Đăng việc" subtitle="Mô tả công việc cần làm, Tasker phù hợp sẽ ứng tuyển">
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,var(--content-max)) 1fr', gap: 'var(--sp-6)', alignItems: 'start' }}>
+      <div className="tc-cols-content-rail" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-5)' }}>
           {phoneVerified === false && (
             <Alert
@@ -614,7 +615,7 @@ export function PostTaskPage() {
             label="Ngân sách"
             hint="Nhập theo đơn vị nghìn đồng — vd nhập 50 nghĩa là 50.000 đ. Không bắt buộc, để trống hiển thị 'thoả thuận'; đã nhập thì phải trong khoảng 100.000 đ – 50.000.000 đ"
             error={errors.budgetAmount}
-            style={{ maxWidth: 280 }}
+            style={{ maxWidth: 360 }}
           >
             <Input
               numeric inputMode="numeric"
@@ -624,6 +625,7 @@ export function PostTaskPage() {
               disabled={busy}
               error={!!errors.budgetAmount}
             />
+            <QuickAmountChips value={budget} onChange={setBudget} disabled={busy} />
           </Field>
 
           <Field label="Tình trạng vật tư" required error={errors.suppliesStatus}>

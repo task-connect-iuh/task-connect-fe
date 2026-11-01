@@ -28,7 +28,7 @@ interface ExtraCostBreakdownCardProps {
   // true o PostAssignmentFlow phia Poster (2026-10-14, yeu cau nguoi dung): the "Bước tiếp theo"
   // phia tren da doi sang banner rieng "{Tasker} đề xuất thêm..." + nut "Xem & duyệt đề xuất" moi
   // luc co pendingBatch (xem PostAssignmentFlow.tsx), nen phan "CHI PHÍ PHÁT SINH · CHỜ DUYỆT" o
-  // day thanh trung lap - an di, CHI phan nay (van giu nguyen "Cần nạp thêm"/nut "Nạp" ben tren).
+  // day thanh trung lap - an di, CHI phan nay (van giu nguyen "Cần thanh toán"/nut "Thanh toán" ben tren).
   // Mac dinh false, KHONG doi hanh vi InboxPage.tsx/MyTasksPage.tsx hay Tasker (khong co banner
   // tuong duong nao khac bao pending, van can thay day du o day).
   hidePendingBatch?: boolean
@@ -38,6 +38,8 @@ interface ExtraCostBreakdownCardProps {
   // Khong truyen (InboxPage.tsx, da la chinh man chat) thi giu nguyen hanh vi Dong y/Tu choi/
   // Thu hoi day du nhu truoc.
   onViewPendingInChat?: () => void
+  // Hoi thoai da dong (InboxPage): chi xem so lieu, an nut Thanh toan va khoi "cho duyet" (khong con duyet duoc).
+  readOnly?: boolean
   onTopUp: () => void
   onApprove: (batchId: string) => void
   onReject: (batchId: string) => void
@@ -53,7 +55,7 @@ interface ExtraCostBreakdownCardProps {
  */
 export function ExtraCostBreakdownCard({
   summary, viewerRole, topUpBusy, actionBusyBatchId, showFeeBaseRow = true, hideBreakdown = false,
-  hidePendingBatch = false, onViewPendingInChat, onTopUp, onApprove, onReject, onWithdraw,
+  hidePendingBatch = false, onViewPendingInChat, readOnly = false, onTopUp, onApprove, onReject, onWithdraw,
 }: ExtraCostBreakdownCardProps) {
   const pendingBatch = summary.pendingBatch
   const approvedItems = summary.approvedBatches.flatMap((batch) => batch.items)
@@ -93,14 +95,14 @@ export function ExtraCostBreakdownCard({
         {/* Luon hien dong nay (ke ca khi = 0) de nguoi xem thay du ca chuoi Tong -> Da tam giu ->
             Can nap them, khong bi "cut cut" khi khong con no gi - nguoi dung bao cao 2026-10-03.
             Nut Nap chi hien khi thuc su con no VA nguoi xem la Poster (nguoi duoc phep nap). */}
-        <DataRow label="Cần nạp thêm" value={formatVnd(summary.deltaNeeded)} numeric strong />
-        {summary.deltaNeeded > 0 && viewerRole === 'POSTER' && (
+        <DataRow label="Cần thanh toán" value={formatVnd(summary.deltaNeeded)} numeric strong />
+        {summary.deltaNeeded > 0 && viewerRole === 'POSTER' && !readOnly && (
           <Button block icon="wallet" style={{ marginTop: 'var(--sp-2)' }} disabled={topUpBusy} onClick={onTopUp}>
-            {topUpBusy ? 'Đang nạp…' : `Nạp ${formatVnd(summary.deltaNeeded)}`}
+            {topUpBusy ? 'Đang thanh toán…' : `Thanh toán ${formatVnd(summary.deltaNeeded)}`}
           </Button>
         )}
       </div>
-      {pendingBatch && !hidePendingBatch && (
+      {pendingBatch && !hidePendingBatch && !readOnly && (
         <div style={{ marginTop: 'var(--sp-3)', paddingTop: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
           <div className="flex items-center justify-between gap-2">
             <span className="tc-label">Chi phí phát sinh · chờ duyệt</span>

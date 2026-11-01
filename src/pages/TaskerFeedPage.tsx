@@ -9,6 +9,7 @@ import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
+import { Select } from '../components/Select.tsx'
 import { KycStatus } from '@ds/components/marketplace/KycStatus'
 import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
 import { Tabs } from '@ds/components/navigation/Tabs'
@@ -19,7 +20,16 @@ import { ApiError } from '../api/client.ts'
 import { toKycStatusState, useTaskerEligibility } from '../features/tasker/useTaskerEligibility.ts'
 import { formatDistance } from './TaskerJobsPage.tsx'
 
-type SortMode = 'newest' | 'pay'
+type SortMode = 'newest' | 'nearest' | 'pay'
+
+// Cac muc ban kinh de Tasker loc viec theo khoang cach tu dia chi ho so (2026-10-27, yeu cau nguoi
+// dung) - gia tri la km, 'all' = khong loc. Danh sach muc la lua chon giao dien (chua co trong
+// docs/, khac OQ-02 ve ban kinh ghep viec cua Poster), de doi o 1 cho nay.
+const RADIUS_OPTIONS_KM = [2, 5, 10, 20, 50]
+const RADIUS_SELECT_OPTIONS = [
+  { value: 'all', label: 'Tất cả khoảng cách' },
+  ...RADIUS_OPTIONS_KM.map((km) => ({ value: String(km), label: `${km} km` })),
+]
 
 function formatScheduleLabel(iso: string | null) {
   if (!iso) return 'Thời gian thoả thuận'
@@ -79,9 +89,10 @@ function FeedJobCard({ job, eligible, previouslyWithdrawn, onClick }: FeedJobCar
  * that tu listServiceCategories() (khong hardcode), va danh dau "Can chung chi" cho viec thuoc
  * nhom Tasker CHUA co ky nang VERIFIED (thuc thi that o TaskerJobDetailPage khi bam Gui ung
  * tuyen, o day chi la goi y truoc). Danh sach viec goi that qua browseOpenTasks() (module Task,
- * khong con la MOCK_FEED_JOBS - xem docs/TASK-MODULE-SPLIT.md). Chua co bo loc/sap xep theo
- * khoang cach vi Matching/Redis Geo chua ton tai (OQ-02 con MO, xem docs/OPEN-QUESTIONS.md) -
- * chi con loc theo tu khoa + danh muc va sap theo moi nhat/tra cao. KHONG hien so nguoi ung
+ * khong con la MOCK_FEED_JOBS - xem docs/TASK-MODULE-SPLIT.md). Loc theo tu khoa + danh muc +
+ * ban kinh (2026-10-27, yeu cau nguoi dung - loc phia FE tren distanceKm BE da tra san, chi hien
+ * khi Tasker da khai bao dia chi ho so; khong lien quan Matching/Redis Geo hay OQ-02) va sap theo
+ * moi nhat/gan nhat (theo distanceKm, chi khi co dia chi ho so)/tra cao. KHONG hien so nguoi ung
  * tuyen (yeu cau nguoi dung, tang bao mat). Chi role TASKER vao duoc (RoleGuard o App.tsx).
  */
 export function TaskerFeedPage() {
@@ -92,6 +103,8 @@ export function TaskerFeedPage() {
   const [q, setQ] = useState('')
   const [categoryId, setCategoryId] = useState<string>('all')
   const [sort, setSort] = useState<SortMode>('newest')
+  // Ban kinh loc theo distanceKm ('all' = khong loc) - xem RADIUS_OPTIONS_KM.
+  const [radius, setRadius] = useState<string>('all')
   // Chi dung de nhac "Ban tung ung tuyen viec nay" tren the feed - loi tai khong chan xem/ung
   // tuyen feed nen bo qua lang le, khong hien Alert loadError rieng cho no.
   const [withdrawnTaskIds, setWithdrawnTaskIds] = useState<Set<string>>(new Set())
@@ -118,18 +131,30 @@ export function TaskerFeedPage() {
       .catch(() => {})
   }, [])
 
+  // Tasker da khai bao dia chi/toa do ho so <=> BE tra distanceKm khac null (xem Javadoc
+  // TaskFeedItemResponse.distanceKm) - chi khi do moi hien o loc ban kinh, neu khong khong co gi de loc.
+  const hasProfileLocation = useMemo(() => (jobs ?? []).some((job) => job.distanceKm != null), [jobs])
+  const radiusKm = hasProfileLocation && radius !== 'all' ? Number(radius) : null
+
   const filtered = useMemo(() => {
     const list = (jobs ?? [])
       .filter((job) => categoryId === 'all' || job.categoryId === categoryId)
       .filter((job) => job.title.toLowerCase().includes(q.toLowerCase()))
+      .filter((job) => radiusKm == null || (job.distanceKm != null && job.distanceKm <= radiusKm))
     return [...list].sort((a, b) => {
       if (sort === 'pay') return (b.budgetAmount ?? 0) - (a.budgetAmount ?? 0)
+      // Gan nhat: distanceKm tang dan, viec khong co khoang cach (null) xuong cuoi.
+      if (sort === 'nearest') return (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity)
       return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     })
-  }, [jobs, q, categoryId, sort])
+  }, [jobs, q, categoryId, sort, radiusKm])
 
   return (
-    <AppShell navValue="feed" title="Việc quanh bạn" subtitle="5 nhóm dịch vụ điện – nước">
+    <AppShell
+      navValue="feed"
+      title="Việc quanh bạn"
+      subtitle={radiusKm != null ? `5 nhóm dịch vụ điện – nước · bán kính ${radiusKm} km` : '5 nhóm dịch vụ điện – nước'}
+    >
       {(loadError || eligibilityError) && <Alert tone="danger" title="Không tải được dữ liệu">{loadError || eligibilityError}</Alert>}
 
       {ready && kycStatus !== 'VERIFIED' && (
@@ -151,12 +176,17 @@ export function TaskerFeedPage() {
         />
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '300px 1fr', gap: 'var(--sp-6)', alignItems: 'start' }}>
-        <div className="flex flex-col gap-5" style={{ position: 'sticky', top: 'var(--sp-5)' }}>
+      <div className="tc-cols-rail-left" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
+        <div className="flex flex-col gap-5 tc-sticky-rail">
           <Card padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
             <Field label="Từ khoá">
               <Input icon="search" placeholder="sửa điện, sửa nước…" value={q} onChange={(e) => setQ(e.target.value)} />
             </Field>
+            {hasProfileLocation && (
+              <Field label="Bán kính" hint="Tính từ địa chỉ trong hồ sơ của bạn">
+                <Select value={radius} options={RADIUS_SELECT_OPTIONS} onChange={(e) => setRadius(e.target.value)} />
+              </Field>
+            )}
             <div>
               <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Danh mục</div>
               <div className="flex flex-col items-start gap-2">
@@ -171,11 +201,21 @@ export function TaskerFeedPage() {
 
         <div className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-4">
-            <Tabs value={sort} onChange={(v) => setSort(v as SortMode)} tabs={[{ value: 'newest', label: 'Mới nhất' }, { value: 'pay', label: 'Trả cao' }]} style={{ flex: 1 }} />
+            {/* Tab "Gần nhất" chỉ có khi Tasker đã khai báo địa chỉ hồ sơ (có distanceKm để sắp). */}
+            <Tabs
+              value={sort}
+              onChange={(v) => setSort(v as SortMode)}
+              tabs={[
+                { value: 'newest', label: 'Mới nhất' },
+                ...(hasProfileLocation ? [{ value: 'nearest', label: 'Gần nhất' }] : []),
+                { value: 'pay', label: 'Trả cao' },
+              ]}
+              style={{ flex: 1, gap: 'var(--sp-8)' }}
+            />
             <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>{filtered.length} việc</span>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-4)' }}>
+          <div className="tc-cols-2" style={{ gap: 'var(--sp-4)' }}>
             {filtered.map((job) => (
               <FeedJobCard
                 key={job.id}
@@ -191,9 +231,9 @@ export function TaskerFeedPage() {
             <EmptyState
               icon="search-x"
               title="Không có việc nào khớp bộ lọc"
-              action={<Button variant="secondary" size="sm" onClick={() => { setQ(''); setCategoryId('all') }}>Xoá bộ lọc</Button>}
+              action={<Button variant="secondary" size="sm" onClick={() => { setQ(''); setCategoryId('all'); setRadius('all') }}>Xoá bộ lọc</Button>}
             >
-              Thử đổi từ khoá hoặc bỏ bớt danh mục.
+              Thử đổi từ khoá, tăng bán kính hoặc bỏ bớt danh mục.
             </EmptyState>
           )}
         </div>

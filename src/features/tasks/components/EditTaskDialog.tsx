@@ -5,7 +5,8 @@ import { DataRow } from '@ds/components/marketplace/DataRow'
 import { Dialog } from '@ds/components/feedback/Dialog'
 import { Field } from '@ds/components/forms/Field'
 import { Input } from '@ds/components/forms/Input'
-import { Select } from '@ds/components/forms/Select'
+import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
+import { Select } from '../../../components/Select.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { TimeSelect } from '../../../components/TimeSelect.tsx'
@@ -195,7 +196,7 @@ export function EditTaskDialog({ task, onClose, onSaved }: EditTaskDialogProps) 
               label="Ngân sách"
               hint="Đơn vị nghìn đồng — để trống hiển thị 'thoả thuận'"
               error={errors.budgetAmount}
-              style={{ maxWidth: 280 }}
+              style={{ maxWidth: 360 }}
             >
               <Input
                 numeric inputMode="numeric"
@@ -205,6 +206,7 @@ export function EditTaskDialog({ task, onClose, onSaved }: EditTaskDialogProps) 
                 disabled={busy || budgetLocked}
                 error={!!errors.budgetAmount}
               />
+              <QuickAmountChips value={budget} onChange={setBudget} disabled={busy || budgetLocked} />
             </Field>
 
             <Field

@@ -11,7 +11,8 @@ import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
-import { LifecycleTracker } from '@ds/components/marketplace/LifecycleTracker'
+import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
+import { JobLifecycleTracker } from '../features/tasks/components/JobLifecycleTracker.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
@@ -44,7 +45,7 @@ import {
 } from './MyTasksPage.tsx'
 import {
   ApplicantNotificationBanner, applicantAttentionTier, CANDIDATE_STATUS_LABEL, CANDIDATE_STATUS_TONE,
-  CandidateCard, ConfirmDialog,
+  CandidateCard, ConfirmDialog, isCandidateEnded,
 } from './TaskCandidatesPage.tsx'
 
 /**
@@ -123,6 +124,7 @@ function ProposePriceDialog({ taskerName, busy, onClose, onSubmit }: ProposePric
               disabled={busy}
               error={!!error}
             />
+            <QuickAmountChips value={amountThousand} onChange={setAmountThousand} disabled={busy} />
           </Field>
           <Field label="Lời nhắn" hint="Giải thích lý do mức giá này, Tasker sẽ thấy ngay.">
             <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} />
@@ -158,6 +160,8 @@ function ProposePriceDialog({ taskerName, busy, onClose, onSubmit }: ProposePric
 // cong them TASK_REJECTED_BY_ADMIN (da co tu truoc, rieng cho trang nay vi chi Poster moi vao duoc).
 const REALTIME_REFRESH_TYPES = new Set<NotificationType>([
   'TASK_APPLICATION_CREATED', 'TASK_TIME_RECONFIRMED', 'TASK_APPLICATION_WITHDRAWN', 'TASK_REJECTED_BY_ADMIN',
+  // 2026-10-28: Tasker vua nhan loi moi truc tiep -> task chuyen ASSIGNED, trang phai doi sang luong sau giao viec.
+  'TASKER_INVITE_ACCEPTED',
 ])
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>()
@@ -351,9 +355,11 @@ export function TaskDetailPage() {
 
   // "De nghi thap nhat/cao nhat" o the ngan sach (sidebar OPEN) - gia HIEN TAI cua tung ung vien
   // (da chot neu co, khong thi lay de xuat dang cho phan hoi), KHONG tinh ung vien chua co gia
-  // nao (ca agreedPriceAmount lan pendingProposalAmount deu null).
+  // nao (ca agreedPriceAmount lan pendingProposalAmount deu null) va ung vien da roi khoi vong doi
+  // (rut/bi tu choi/het han - xem isCandidateEnded).
   const offerAmounts = useMemo(
     () => (candidates ?? [])
+      .filter((c) => !isCandidateEnded(c))
       .map((c) => c.agreedPriceAmount ?? c.pendingProposalAmount)
       .filter((amount): amount is number => amount != null),
     [candidates],
@@ -407,9 +413,9 @@ export function TaskDetailPage() {
   // doc thang tu pendingProposalAmount/pendingProposalProposedBy da co san, khong can du lieu BE
   // moi. Dung o banner header khoi "Ung vien".
   const pendingTaskerProposalCount = applicants
-    ?.filter((c) => c.pendingProposalAmount != null && c.pendingProposalProposedBy === 'TASKER').length ?? 0
+    ?.filter((c) => !isCandidateEnded(c) && c.pendingProposalAmount != null && c.pendingProposalProposedBy === 'TASKER').length ?? 0
   const winner = candidates?.find((c) => c.hasBooking) ?? null
-  const step = task ? (mockStep ?? lifecycleStepFor(task.status)) : null
+  const step = task ? (mockStep ?? lifecycleStepFor(task.status, task.awaitingCompletionConfirm)) : null
 
   // "Nguoi tung quan tam" (man CANCELLED/REJECTED, them 2026-10-11, yeu cau nguoi dung) - TOAN
   // BO don (ca INQUIRING), khac applicants/inquiries o tren (da tach rieng cho man OPEN). Task
@@ -462,12 +468,12 @@ export function TaskDetailPage() {
 
       {task && (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-4)', alignItems: 'start' }}>
-            <div className="flex flex-col items-start gap-2" style={{ minWidth: 0 }}>
+          <div className="flex flex-wrap items-start justify-between" style={{ gap: 'var(--sp-4)' }}>
+            <div className="tc-head-title flex flex-col items-start gap-2" style={{ minWidth: 0 }}>
               <Badge tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Badge>
               <h1 style={{ fontSize: 'var(--fs-h2)' }}>{task.title}</h1>
             </div>
-            <div className="flex gap-2 justify-end" style={{ flexShrink: 0 }}>
+            <div className="flex flex-wrap gap-2 justify-end" style={{ flexShrink: 0 }}>
               {isPosterEditable(task.status) && (
                 <>
                   <Button variant="secondary" size="sm" icon="pencil" onClick={() => setEditOpen(true)}>Chỉnh sửa</Button>
@@ -506,7 +512,7 @@ export function TaskDetailPage() {
 
           {step != null && (
             <div style={{ overflowX: 'auto' }}>
-              <LifecycleTracker current={step} style={{ minWidth: 480 }} />
+              <JobLifecycleTracker current={step} style={{ minWidth: 480 }} />
             </div>
           )}
         </>
@@ -521,7 +527,7 @@ export function TaskDetailPage() {
 
       {task && (
         <div className="flex flex-col gap-5">
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 340px', gap: 'var(--sp-6)', alignItems: 'start' }}>
+          <div className="tc-cols-rail" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
             <div className="flex flex-col gap-5" style={{ minWidth: 0 }}>
               {task.status === 'OPEN' && (
                 <>

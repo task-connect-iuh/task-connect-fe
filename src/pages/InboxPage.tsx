@@ -13,6 +13,7 @@ import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
+import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
@@ -286,6 +287,7 @@ function PriceProposalDialog({ busy, onClose, onSubmit }: PriceProposalDialogPro
               disabled={busy}
               error={!!error}
             />
+            <QuickAmountChips value={amountThousand} onChange={setAmountThousand} disabled={busy} />
           </Field>
           <Field label="Lời nhắn" hint="Giải thích lý do mức giá này, đối phương sẽ thấy ngay trong hội thoại.">
             <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} />
@@ -335,7 +337,7 @@ function ThreadListItem({ item, active, onSelect }: ThreadListItemProps) {
             )}
           </div>
           <span className="tc-num" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{formatChatTime(item.lastMessageAt)}</span>
-          {!active && item.unreadCount > 0 && (
+          {!active && item.status !== 'CLOSED' && item.unreadCount > 0 && (
             <span
               className="tc-num"
               style={{
@@ -656,11 +658,14 @@ export function InboxPage() {
     )
   }, [items, tab, search])
 
-  const tabCounts = useMemo(() => {
+  // So TIN NHAN CHUA DOC cua tung tab (hien o goc tren phai chip, an khi = 0). Hoi thoai CLOSED chi de xem lai
+  // nen khong tinh chua doc - dong bo voi BE ChatService.countUnread va badge trong danh sach.
+  const tabUnreadCounts = useMemo(() => {
     const counts: Record<InboxTab, number> = { ALL: 0, NEEDS_RESPONSE: 0, IN_PROGRESS: 0, CLOSED: 0 }
     for (const item of items ?? []) {
+      if (item.status === 'CLOSED') continue
       for (const config of TAB_CONFIG) {
-        if (matchesTab(config.value, item)) counts[config.value] += 1
+        if (matchesTab(config.value, item)) counts[config.value] += item.unreadCount
       }
     }
     return counts
@@ -1021,10 +1026,10 @@ export function InboxPage() {
     runExtraCostAction(batchId, rejectExtraCostBatch(selectedApplicationId, batchId), 'Đã từ chối khoản chi phí phát sinh.', 'Thao tác thất bại, thử lại sau.')
   }
 
-  /** Poster bam "Nạp" - dung chung id dac biet 'top-up' lam busy key (khong gan voi 1 batch cu the). */
+  /** Poster bam "Thanh toán" - dung chung id dac biet 'top-up' lam busy key (khong gan voi 1 batch cu the). */
   const handleTopUpExtraCost = () => {
     if (!selectedApplicationId) return
-    runExtraCostAction('top-up', topUpExtraCostEscrow(selectedApplicationId), 'Đã nạp thêm.', 'Nạp thêm thất bại, thử lại sau.')
+    runExtraCostAction('top-up', topUpExtraCostEscrow(selectedApplicationId), 'Đã thanh toán.', 'Thanh toán thất bại, thử lại sau.')
   }
 
   // "Chon nguoi nay" tu khung chat - dung KHOP dieu kien canConfirm cua CandidateCard
@@ -1072,19 +1077,33 @@ export function InboxPage() {
 
       <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
         <span className="tc-label" style={{ marginRight: 'var(--sp-2)' }}>Hộp thư</span>
-        {TAB_CONFIG.map((config) => (
-          <Chip
-            key={config.value}
-            selected={tab === config.value}
-            onClick={() => setTab(config.value)}
-          >
-            {config.label} <span className="tc-num">{tabCounts[config.value]}</span>
-          </Chip>
-        ))}
+        {TAB_CONFIG.map((config) => {
+          const unread = tabUnreadCounts[config.value]
+          return (
+            <span key={config.value} style={{ position: 'relative', display: 'inline-flex' }}>
+              <Chip selected={tab === config.value} onClick={() => setTab(config.value)}>
+                {config.label}
+              </Chip>
+              {unread > 0 && (
+                <span
+                  className="tc-num" aria-label={`${unread} tin nhắn chưa đọc`}
+                  style={{
+                    position: 'absolute', top: -6, right: -6, minWidth: 18, height: 18, padding: '0 5px',
+                    borderRadius: 'var(--r-pill)', background: 'var(--brand)', color: 'var(--text-on-brand)',
+                    fontSize: 'var(--fs-xs)', fontWeight: 'var(--fw-semibold)', display: 'inline-flex',
+                    alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+                  }}
+                >
+                  {unread > 9 ? '9+' : unread}
+                </span>
+              )}
+            </span>
+          )
+        })}
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '320px minmax(0,1fr) 320px', gap: 'var(--sp-5)', alignItems: 'start' }}>
-        <Card padding="0" style={{ overflow: 'hidden' }}>
+      <div className="tc-cols-inbox" data-has-selection={selectedApplicationId ? 'true' : 'false'} style={{ gap: 'var(--sp-5)', alignItems: 'start' }}>
+        <Card className="tc-inbox-list" padding="0" style={{ overflow: 'hidden' }}>
           <div style={{ padding: 'var(--sp-4)', borderBottom: 'var(--bw) solid var(--border)', background: 'var(--bg-sunken)' }}>
             <Input icon="search" placeholder="Tìm theo tên hoặc công việc" value={search} onChange={(e) => setSearch(e.target.value)} />
           </div>
@@ -1110,7 +1129,7 @@ export function InboxPage() {
           </div>
         </Card>
 
-        <Card padding="0" style={{ display: 'flex', flexDirection: 'column', height: 720, overflow: 'hidden', minWidth: 0 }}>
+        <Card className="tc-inbox-chat" padding="0" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
           {!selectedApplicationId && (
             <div className="flex-1 flex items-center justify-center" style={{ padding: 'var(--sp-8)' }}>
               <EmptyState icon="message-square" title="Chọn một hội thoại để bắt đầu">
@@ -1121,13 +1140,19 @@ export function InboxPage() {
 
           {selectedApplicationId && (
             <div className="flex flex-col flex-1" style={{ minHeight: 0 }}>
-              <div className="flex items-center gap-3" style={{ padding: 'var(--sp-4) var(--sp-5)', borderBottom: 'var(--bw) solid var(--border)', background: 'var(--bg-sunken)' }}>
+              <div className="flex flex-wrap items-center gap-3" style={{ padding: 'var(--sp-4) var(--sp-5)', borderBottom: 'var(--bw) solid var(--border)', background: 'var(--bg-sunken)' }}>
+                {/* Man hep chi hien 1 cot (danh sach HOAC chat) - nut nay quay ve danh sach, an o man rong. */}
+                <IconButton
+                  icon="arrow-left" label="Quay lại danh sách hội thoại" size="sm" variant="ghost"
+                  className="tc-inbox-back"
+                  onClick={() => navigate('/tin-nhan')}
+                />
                 <Avatar
                   name={selectedItem?.counterpartName ?? noChannelStatus?.counterpartName ?? contactHint?.counterpartName ?? 'Người dùng'}
                   src={(selectedItem?.counterpartAvatarUrl ?? noChannelStatus?.counterpartAvatarUrl ?? contactHint?.counterpartAvatarUrl) ?? undefined}
                   size={36}
                 />
-                <div className="flex-1 flex items-center gap-2" style={{ minWidth: 0 }}>
+                <div className="tc-inbox-name flex flex-wrap items-center gap-x-2" style={{ minWidth: 0 }}>
                   <strong style={{ fontSize: 'var(--fs-body)' }}>
                     {selectedItem?.counterpartName ?? noChannelStatus?.counterpartName ?? contactHint?.counterpartName ?? 'Cuộc trò chuyện mới'}
                   </strong>
@@ -1157,7 +1182,7 @@ export function InboxPage() {
               </div>
 
               {messages && (
-                <PinnedMessagesBar messages={messages} busyMessageId={messageActionBusyId} onUnpin={handleUnpinMessage} />
+                <PinnedMessagesBar messages={messages} busyMessageId={messageActionBusyId} onUnpin={handleUnpinMessage} readOnly={chatBlocked} />
               )}
               <div className="flex flex-col gap-3" style={{ flex: 1, overflowY: 'auto', padding: 'var(--sp-5)', background: 'var(--surface-card-alt)' }}>
                 {messagesError && <Alert tone="danger" title="Không tải được dữ liệu">{messagesError}</Alert>}
@@ -1186,7 +1211,7 @@ export function InboxPage() {
                         createdAt={message.createdAt}
                         newScheduledAtLabel={taskContext?.scheduledAt ? formatWeekdayTime(taskContext.scheduledAt) : null}
                         pendingResponse={message.id === lastTimeChangeReconfirmMessageId && selectedItem?.applicationStatus === 'TIME_CHANGED_NEEDS_RECONFIRM'}
-                        canReconfirm={selectedItem?.viewerRole === 'TASKER'}
+                        canReconfirm={selectedItem?.viewerRole === 'TASKER' && !chatBlocked}
                         busy={composerActionBusy}
                         onReconfirm={handleReconfirm}
                         actionLabel={message.refTaskEditId ? 'Xem chi tiết thay đổi' : undefined}
@@ -1221,6 +1246,7 @@ export function InboxPage() {
                         onReact={(emoji) => handleReactToMessage(message.id, emoji)}
                         onPin={() => handlePinMessage(message.id)}
                         onUnpin={() => handleUnpinMessage(message.id)}
+                        readOnly={chatBlocked}
                       />
                     )
                   }
@@ -1239,6 +1265,7 @@ export function InboxPage() {
                         onReact={(emoji) => handleReactToMessage(message.id, emoji)}
                         onPin={() => handlePinMessage(message.id)}
                         onUnpin={() => handleUnpinMessage(message.id)}
+                        readOnly={chatBlocked}
                       />
                     )
                   }
@@ -1258,6 +1285,7 @@ export function InboxPage() {
                         onReact={(emoji) => handleReactToMessage(message.id, emoji)}
                         onPin={() => handlePinMessage(message.id)}
                         onUnpin={() => handleUnpinMessage(message.id)}
+                        readOnly={chatBlocked}
                       />
                     )
                   }
@@ -1273,6 +1301,7 @@ export function InboxPage() {
                       onReact={handleReactToMessage}
                       onPin={handlePinMessage}
                       onUnpin={handleUnpinMessage}
+                      readOnly={chatBlocked}
                     />
                   )
                 })}
@@ -1456,7 +1485,7 @@ export function InboxPage() {
           )}
         </Card>
 
-        <div className="flex flex-col gap-5" style={{ position: 'sticky', top: 'var(--sp-5)', maxHeight: 720, overflowY: 'auto' }}>
+        <div className="tc-inbox-rail flex flex-col gap-5">
           {selectedApplicationId && taskContext && (
             <>
               <Card tone="money" padding="var(--sp-5)" >
@@ -1519,6 +1548,7 @@ export function InboxPage() {
                     onViewPendingInChat={pendingExtraCostMessage
                       ? () => document.getElementById(`chat-message-${pendingExtraCostMessage.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
                       : undefined}
+                    readOnly={chatBlocked}
                     onTopUp={handleTopUpExtraCost}
                     onApprove={handleApproveExtraCost}
                     onReject={handleRejectExtraCost}

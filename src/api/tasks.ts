@@ -111,6 +111,16 @@ export interface TaskResponse {
   // task con OPEN o BE). Dung o the cong viec trong "Viec cua toi" (TaskRow.tsx) de gop vao dong
   // thong bao "can xu ly" cung pendingApplicantCount - xem Javadoc TaskResponse.java ben BE.
   pendingPriceProposalCount: number
+  // 3 ly do CU THE tao nen needsPosterAction (2026-10-27, yeu cau nguoi dung: the viec ghi ro dang
+  // cho Poster lam gi) - Tasker da bao xong cho nghiem thu / tong tien cac batch chi phi phat sinh
+  // dang cho duyet (null neu khong co) / gio lam viec moi do TASKER de xuat chua tra loi (null neu
+  // khong co). Luon false/null neu task chua ASSIGNED - xem Javadoc TaskResponse.java ben BE.
+  awaitingCompletionConfirm: boolean
+  pendingExtraCostTotal: number | null
+  pendingRescheduleProposedTime: string | null
+  // Ngay tien that (2026-10-28, khoi Thong ke o Tong quan): luc tam giu / luc giai ngan - null khi chua co booking / chua giai ngan. Khop BookingSummary.heldAt/releasedAt (BE).
+  escrowHeldAt: string | null
+  escrowReleasedAt: string | null
 }
 
 // Khop vn.taskconnect.task.dto.response.TimeChangeSummaryResponse.java.
@@ -491,6 +501,13 @@ export interface MyApplicationResponse {
   // chua khai bao toa do trong ho so - an han muc khoang cach o ApplicationRow trong truong hop
   // nay thay vi hien gia tri sai/placeholder.
   distanceKm: number | null
+  // pendingRescheduleProposedTime them (2026-10-27, yeu cau nguoi dung) - gio lam viec moi do POSTER
+  // de xuat va Tasker chua tra loi; null neu khong co (hoac de xuat do chinh Tasker tao). Xem Javadoc
+  // MyApplicationResponse.java ben BE.
+  pendingRescheduleProposedTime: string | null
+  // Ngay tien that (2026-10-28, khoi Thong ke o Tong quan): luc tam giu / luc giai ngan, null khi chua co booking / chua giai ngan - khop web/BE.
+  escrowHeldAt: string | null
+  escrowReleasedAt: string | null
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */

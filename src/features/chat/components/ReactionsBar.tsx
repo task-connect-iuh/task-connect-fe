@@ -5,6 +5,8 @@ interface ReactionsBarProps {
   reactions: ChatReactionResponse[]
   viewerAccountId: string
   onToggle: (emoji: string) => void
+  /** Hoi thoai da dong - chi xem, khong bam de tha/bo cam xuc duoc nua. */
+  readOnly?: boolean
 }
 
 /** 1 emoji + so nguoi da tha, gom nhom tu danh sach reaction tho cua backend. */
@@ -36,7 +38,7 @@ function groupReactions(reactions: ChatReactionResponse[], viewerAccountId: stri
  * Hang tong hop reaction duoi 1 tin nhan (them 2026-09-26) - 1 chip/emoji, bam vao chip da tha
  * se bo tha (toggle), bam emoji khac se doi. Rong neu chua ai tha gi.
  */
-export function ReactionsBar({ reactions, viewerAccountId, onToggle }: ReactionsBarProps) {
+export function ReactionsBar({ reactions, viewerAccountId, onToggle, readOnly = false }: ReactionsBarProps) {
   const groups = groupReactions(reactions, viewerAccountId)
   if (groups.length === 0) return null
   return (
@@ -45,9 +47,9 @@ export function ReactionsBar({ reactions, viewerAccountId, onToggle }: Reactions
         <Chip
           key={group.emoji}
           selected={group.mine}
-          onClick={() => onToggle(group.emoji)}
+          onClick={readOnly ? undefined : () => onToggle(group.emoji)}
           title={group.names.join(', ')}
-          style={{ minHeight: 'var(--sp-6)', padding: '0 var(--sp-2)', fontSize: 'var(--fs-xs)', gap: 'var(--sp-1)' }}
+          style={{ minHeight: 'var(--sp-6)', padding: '0 var(--sp-2)', fontSize: 'var(--fs-xs)', gap: 'var(--sp-1)', cursor: readOnly ? 'default' : undefined }}
         >
           <span>{group.emoji}</span>
           <span className="tc-num">{group.count}</span>

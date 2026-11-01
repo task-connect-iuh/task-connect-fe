@@ -1,4 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
+import type { NotificationType } from '../../api/notifications.ts'
+import { useNotificationRefresh } from '../notifications/useNotificationRefresh.ts'
 import { getMyProfile, getMySkills, listServiceCategories } from '../../api/users.ts'
 import type { KycStatus, ServiceCategoryResponse, TaskerSkillResponse } from '../../api/users.ts'
 import { ApiError } from '../../api/client.ts'
@@ -23,13 +25,19 @@ export function toKycStatusState(status: KycStatus | null): 'unverified' | 'pend
  * da goi API that cua module Task cho danh sach/chi tiet viec va don ung tuyen (UC10/UC11, xem
  * api/tasks.ts va docs/TASK-MODULE-SPLIT.md).
  */
+// Loai push lam doi dieu kien nhan viec (KYC/chung chi duoc duyet hoac bi tu choi) - tai lai de banner
+// khoa/mo khoa tren man Tim viec/Chi tiet viec cap nhat ngay (2026-10-28).
+const ELIGIBILITY_REFRESH_TYPES = new Set<NotificationType>([
+  'KYC_APPROVED', 'KYC_REJECTED', 'CERTIFICATION_APPROVED', 'CERTIFICATION_REJECTED',
+])
+
 export function useTaskerEligibility() {
   const [categories, setCategories] = useState<ServiceCategoryResponse[] | null>(null)
   const [skills, setSkills] = useState<TaskerSkillResponse[] | null>(null)
   const [kycStatus, setKycStatus] = useState<KycStatus | null>(null)
   const [loadError, setLoadError] = useState('')
 
-  useEffect(() => {
+  const load = useCallback(() => {
     Promise.all([listServiceCategories(), getMySkills(), getMyProfile()])
       .then(([categoryList, skillList, profile]) => {
         setCategories(categoryList)
@@ -38,6 +46,9 @@ export function useTaskerEligibility() {
       })
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được dữ liệu hồ sơ.'))
   }, [])
+
+  useEffect(load, [load])
+  useNotificationRefresh(ELIGIBILITY_REFRESH_TYPES, load)
 
   const categoryByCode = new Map(categories?.map((c) => [c.code, c]) ?? [])
   const kycVerified = kycStatus === 'VERIFIED'

@@ -10,8 +10,7 @@ import { NotificationRow } from '../features/notifications/NotificationRow.tsx'
 import { useNotificationFeed } from '../features/notifications/useNotificationFeed.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
 
-// Giu nguyen kich thuoc trang truoc gio (chua lam phan trang/"tai them" cho trang day du nay,
-// ngoai pham vi yeu cau hien tai - chi bo sung so luong + tab "Tien" giong flyout).
+// So dong moi lan tai - nut "Xem them thong bao" tai tiep trang ke (useNotificationFeed.loadMore).
 const PAGE_SIZE = 20
 
 /** Trang "Thong bao" (UC17) - trung tam thong bao ben vung, khac realtime push cua Chat (xem docs/adr/ADR-005). */
@@ -19,8 +18,10 @@ export function NotificationsPage() {
   const navigate = useNavigate()
   const activeRole = useAuthStore((state) => state.activeRole)
   const setActiveRole = useAuthStore((state) => state.setActiveRole)
-  const { tab, setTab, visibleItems, totalCount, unreadCount, moneyCount, loading, loadError, markRead, markAllRead } =
-    useNotificationFeed(PAGE_SIZE)
+  const {
+    tab, setTab, visibleItems, unreadCount, loading, loadError, markRead, markAllRead,
+    hasMore, loadingMore, loadMore,
+  } = useNotificationFeed(PAGE_SIZE)
 
   const handleOpen = async (item: NotificationItemResponse) => {
     if (!item.read) await markRead(item.id)
@@ -35,9 +36,9 @@ export function NotificationsPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-2" style={{ marginBottom: 'var(--sp-4)' }}>
         <div className="flex gap-2 flex-wrap">
-          <Chip selected={tab === 'all'} onClick={() => setTab('all')}>Tất cả {totalCount}</Chip>
+          <Chip selected={tab === 'all'} onClick={() => setTab('all')}>Tất cả</Chip>
           <Chip selected={tab === 'unread'} onClick={() => setTab('unread')}>Chưa đọc {unreadCount}</Chip>
-          <Chip selected={tab === 'money'} onClick={() => setTab('money')}>Tiền {moneyCount}</Chip>
+          <Chip selected={tab === 'money'} onClick={() => setTab('money')}>Tiền</Chip>
         </div>
         {unreadCount > 0 && (
           <Button
@@ -67,6 +68,15 @@ export function NotificationsPage() {
           {visibleItems.map((item) => (
             <NotificationRow key={item.id} item={item} onClick={() => handleOpen(item)} />
           ))}
+        </div>
+      )}
+
+      {/* Tai them trang ke tiep - truoc day trang nay chi hien 20 dong dau du chip "Tat ca" dem tong that. */}
+      {hasMore && !loading && (
+        <div className="flex justify-center" style={{ marginTop: 'var(--sp-4)' }}>
+          <Button variant="secondary" size="sm" icon="chevron-down" onClick={loadMore} disabled={loadingMore}>
+            {loadingMore ? 'Đang tải...' : tab === 'money' ? 'Tìm thêm thông báo cũ hơn' : 'Xem thêm thông báo'}
+          </Button>
         </div>
       )}
     </AppShell>

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { NotificationType } from '../api/notifications.ts'
+import { useNotificationRefresh } from '../features/notifications/useNotificationRefresh.ts'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Badge } from '@ds/components/core/Badge'
@@ -9,7 +11,7 @@ import { Dialog } from '@ds/components/feedback/Dialog'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
-import { LifecycleTracker } from '@ds/components/marketplace/LifecycleTracker'
+import { JobLifecycleTracker } from '../features/tasks/components/JobLifecycleTracker.tsx'
 import { DataRow } from '@ds/components/marketplace/DataRow'
 import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
 import { Tabs } from '@ds/components/navigation/Tabs'
@@ -78,27 +80,28 @@ export const CATEGORY_ICON_BY_NAME: Record<string, string> = {
 }
 
 /**
- * Vi tri cua 1 cong viec trong vong doi 6 buoc chuan (LifecycleTracker, dung nguyen 6 nhan
- * trong Design System: Dang viec - Ghep viec - Tam giu - Dang thuc hien - Giai ngan - Danh gia).
- * Khong con buoc "Dat viec" rieng (bo 2026-10-06, yeu cau nguoi dung) - Poster "Chon nguoi nay"
- * chon phuong thuc thanh toan roi xac nhan la MOT hanh dong duy nhat, BookingFacadeImpl giu
- * tien escrow TRUOC KHI luu Booking trong cung 1 transaction (xem docs/PROGRESS-PAYMENT-MODULE.md).
- * Vi vay ASSIGNED nhay THANG qua "Tam giu" (tick xanh, khong dung lai o active/hoang) sang
- * "Dang thuc hien" lam buoc active - tai thoi diem Task chuyen ASSIGNED, tien da giu xong that
- * roi, khong co khoang cho nao de hien "Tam giu" la buoc dang dien ra. COMPLETED (2026-10-14,
- * sua lai) tick luon ca "Giai ngan" va nhay sang "Danh gia" lam buoc active - giai ngan that da
- * xong NGAY khi Task chuyen COMPLETED, cung 1 transaction voi BookingFacadeImpl.confirmCompletion()
- * (xem docs/PROGRESS-BOOKING-MODULE.md 2026-10-07), nen khong con ly do dung lai o "Giai ngan"
- * nhu truoc. CLOSED (that, tu 2026-10-14 - xem TaskFacade.closeTask()/ReviewFacadeImpl.submit())
- * tra ve 6 (vuot chi so buoc cuoi 5) de LifecycleTracker tu tinh moi buoc, ke ca "Danh gia", deu
- * la "done" (tick xanh) - dung luc ca hai ben da danh gia xong. null nghia la da roi khoi vong
- * doi chuan (CANCELLED/REJECTED), khong hien tracker cho 2 truong hop nay.
+ * Vi tri cua 1 cong viec trong vong doi 6 buoc chuan (JobLifecycleTracker, xem
+ * features/tasks/components/JobLifecycleTracker.tsx: Dang viec - Ghep viec - Dang thuc hien -
+ * Cho xac nhan - Thanh toan - Danh gia). Tu 2026-11-01 (yeu cau nguoi dung) bo buoc "Tam giu"
+ * khoi tracker, thay bang "Cho xac nhan" - tien escrow van duoc giu that o backend ngay luc "Chon
+ * nguoi nay" (BookingFacadeImpl giu tien TRUOC KHI luu Booking trong cung 1 transaction, xem
+ * docs/PROGRESS-PAYMENT-MODULE.md) nhung khong co khoang cho nao de hien no la buoc dang dien ra.
+ * ASSIGNED -> 2 "Dang thuc hien", hoac 3 "Cho xac nhan" khi awaitingConfirmation = true (Booking
+ * dang AWAITING_CONFIRMATION: Tasker da bao xong, Poster chua nghiem thu - xem
+ * TaskResponse.awaitingCompletionConfirm / MyApplicationResponse.bookingStatus). COMPLETED
+ * (2026-10-14) -> 5: tick luon "Thanh toan" va nhay sang "Danh gia" lam buoc active - giai ngan
+ * that da xong NGAY khi Task chuyen COMPLETED, cung 1 transaction voi
+ * BookingFacadeImpl.confirmCompletion() (xem docs/PROGRESS-BOOKING-MODULE.md 2026-10-07).
+ * CLOSED (that, tu 2026-10-14 - xem TaskFacade.closeTask()/ReviewFacadeImpl.submit()) tra ve 6
+ * (vuot chi so buoc cuoi 5) de tracker tu tinh moi buoc, ke ca "Danh gia", deu la "done" (tick
+ * xanh) - dung luc ca hai ben da danh gia xong. null nghia la da roi khoi vong doi chuan
+ * (CANCELLED/REJECTED), khong hien tracker cho 2 truong hop nay.
  */
-export function lifecycleStepFor(status: TaskStatus): number | null {
+export function lifecycleStepFor(status: TaskStatus, awaitingConfirmation = false): number | null {
   switch (status) {
     case 'PENDING_REVIEW': return 0
     case 'OPEN': return 1
-    case 'ASSIGNED': return 3
+    case 'ASSIGNED': return awaitingConfirmation ? 3 : 2
     case 'COMPLETED': return 5
     case 'CLOSED': return 6
     default: return null
@@ -121,7 +124,10 @@ function isTaskDimmed(task: TaskResponse): boolean {
 export interface TaskActionSummary {
   tone: 'warning' | 'money'
   icon: string
+  // Noi dung gop thanh 1 cau (dung cho dong tom tat o OverviewPage.tsx).
   message: string
+  // Tung viec rieng, moi viec 1 dong (the viec trong "Viec cua toi" hien tung dong rieng).
+  lines: string[]
 }
 
 /**
@@ -135,10 +141,24 @@ export interface TaskActionSummary {
  */
 export function needsActionSummary(task: TaskResponse): TaskActionSummary {
   if (task.status === 'ASSIGNED') {
+    // Moi ly do 1 dong cu the (2026-10-27, yeu cau nguoi dung: noi ro dang cho lam gi, khong noi
+    // chung; tin nhan chat thuong khong tinh) - 3 ly do khop TaskResponse.PosterActionState ben BE.
+    const tasker = task.taskerName ?? 'Người nhận việc'
+    const lines: string[] = []
+    if (task.pendingRescheduleProposedTime) {
+      lines.push(`${tasker} đề xuất đổi giờ làm sang ${formatWeekdayTime(task.pendingRescheduleProposedTime)}, đang chờ bạn đồng ý.`)
+    }
+    if (task.awaitingCompletionConfirm) {
+      lines.push(`${tasker} báo đã hoàn thành công việc, đang chờ bạn nghiệm thu.`)
+    }
+    if (task.pendingExtraCostTotal != null) {
+      lines.push(`${tasker} gửi chi phí phát sinh ${formatBudget(task.pendingExtraCostTotal)}, đang chờ bạn duyệt.`)
+    }
     return {
-      tone: 'warning',
-      icon: 'clipboard-check',
-      message: 'Có việc cần bạn xác nhận hoàn tất hoặc duyệt chi phí phát sinh.',
+      tone: task.pendingRescheduleProposedTime || task.awaitingCompletionConfirm ? 'warning' : 'money',
+      icon: task.pendingRescheduleProposedTime ? 'calendar-clock' : task.awaitingCompletionConfirm ? 'clipboard-check' : 'hand-coins',
+      message: lines.join(' '),
+      lines,
     }
   }
   const parts: string[] = []
@@ -150,10 +170,12 @@ export function needsActionSummary(task: TaskResponse): TaskActionSummary {
   if (task.pendingPriceProposalCount > 0) {
     parts.push(`${task.pendingPriceProposalCount} ứng viên vừa đề xuất giá mới`)
   }
+  const message = `Có ${parts.join(', ')}.`
   return {
     tone: task.pendingApplicantCount === 0 && task.pendingPriceProposalCount > 0 ? 'money' : 'warning',
     icon: task.pendingApplicantCount > 0 ? 'user-plus' : 'hand-coins',
-    message: `Có ${parts.join(', ')}.`,
+    message,
+    lines: [message],
   }
 }
 
@@ -191,7 +213,7 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
   useLockBodyScroll(true)
   const navigate = useNavigate()
   const lightbox = useImageLightbox()
-  const step = lifecycleStepFor(task.status)
+  const step = lifecycleStepFor(task.status, task.awaitingCompletionConfirm)
 
   // Chi phi phat sinh (quyet dinh nguoi dung 2026-10-02) - tai qua winningApplicationId (chi co
   // gia tri khi task.status === ASSIGNED, xem Javadoc BE TaskResponse.winningApplicationId). Man
@@ -231,7 +253,7 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
 
             {step != null && (
               <div style={{ overflowX: 'auto', padding: 'var(--sp-2) 0' }}>
-                <LifecycleTracker current={step} style={{ minWidth: 480 }} />
+                <JobLifecycleTracker current={step} style={{ minWidth: 480 }} />
               </div>
             )}
 
@@ -267,7 +289,7 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
                 topUpBusy={extraCostActionBusyId === 'top-up'}
                 actionBusyBatchId={extraCostActionBusyId}
                 onViewPendingInChat={() => { onClose(); navigate(`/tin-nhan/${task.winningApplicationId}`) }}
-                onTopUp={() => runExtraCostAction('top-up', topUpExtraCostEscrow(task.winningApplicationId!), 'Nạp thêm thất bại, thử lại sau.')}
+                onTopUp={() => runExtraCostAction('top-up', topUpExtraCostEscrow(task.winningApplicationId!), 'Thanh toán thất bại, thử lại sau.')}
                 onApprove={(batchId) => runExtraCostAction(batchId, approveExtraCostBatch(task.winningApplicationId!, batchId), 'Thao tác thất bại, thử lại sau.')}
                 onReject={(batchId) => runExtraCostAction(batchId, rejectExtraCostBatch(task.winningApplicationId!, batchId), 'Thao tác thất bại, thử lại sau.')}
                 onWithdraw={(batchId) => runExtraCostAction(batchId, withdrawExtraCostBatch(task.winningApplicationId!, batchId), 'Thu hồi thất bại, thử lại sau.')}
@@ -313,7 +335,7 @@ interface TaskRowProps {
  */
 function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
   const navigate = useNavigate()
-  const step = lifecycleStepFor(task.status)
+  const step = lifecycleStepFor(task.status, task.awaitingCompletionConfirm)
   const showFooter = isPosterEditable(task.status) || task.status === 'OPEN' || task.status === 'ASSIGNED'
   const actionSummary = needsAction(task) ? needsActionSummary(task) : null
 
@@ -394,7 +416,7 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
 
       {step != null && (
         <div style={{ overflowX: 'auto' }}>
-          <LifecycleTracker current={step} style={{ minWidth: 420 }} />
+          <JobLifecycleTracker current={step} style={{ minWidth: 420 }} />
         </div>
       )}
 
@@ -404,7 +426,9 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
           nao (ca the van la 1 nut bam dieu huong sang trang chi tiet). */}
       {actionSummary && (
         <Alert tone={actionSummary.tone} icon={actionSummary.icon}>
-          {actionSummary.message}
+          <div className="flex flex-col gap-1">
+            {actionSummary.lines.map((line) => <div key={line}>{line}</div>)}
+          </div>
         </Alert>
       )}
 
@@ -461,6 +485,13 @@ type EndedReason = 'all' | 'cancel' | 'admin'
  * EditTaskDialog/CancelTaskDialog) - chua co UC08 (lich su chuyen trang thai chi tiet), xem
  * docs/PROGRESS-TASK-POSTER-MODULE.md. Chi role TASK_POSTER vao duoc (RoleGuard o App.tsx).
  */
+// Loai push lam doi danh sach viec cua Poster (xem useNotificationRefresh o trong MyTasksPage).
+const MY_TASKS_REFRESH_TYPES = new Set<NotificationType>([
+  'TASK_APPLICATION_CREATED', 'TASK_APPLICATION_WITHDRAWN', 'TASK_TIME_RECONFIRMED', 'TASK_REJECTED_BY_ADMIN',
+  'TASKER_INVITE_ACCEPTED', 'TASKER_INVITE_DECLINED', 'BOOKING_TASKER_MOVING', 'BOOKING_TASKER_ARRIVED',
+  'BOOKING_REPORTED_COMPLETED', 'EXTRA_COST_SUBMITTED', 'PRICE_PROPOSAL_CREATED', 'REVIEW_RECEIVED', 'TASK_CLOSED',
+])
+
 export function MyTasksPage() {
   const navigate = useNavigate()
   const [tasks, setTasks] = useState<TaskResponse[] | null>(null)
@@ -478,6 +509,11 @@ export function MyTasksPage() {
   }
 
   useEffect(refresh, [])
+
+  // Co thay doi lam doi danh sach "Viec cua toi" luc Poster dang mo san trang (WebSocket, xem
+  // useAppShellSocket.ts): co ung vien moi/rut, Tasker nhan loi moi, Tasker di chuyen/den noi/bao xong,
+  // chi phi phat sinh moi... - tu tai lai danh sach, khong bat F5 (2026-10-28).
+  useNotificationRefresh(MY_TASKS_REFRESH_TYPES, refresh)
 
   // "Dang ghep viec" - Task con OPEN, dang tim Tasker, chua chot/chua assign (khop buoc "Ghep
   // viec" cua LifecycleTracker). Doi ten tu "Dang mo" 2026-10-06, filter giu nguyen.
@@ -544,9 +580,9 @@ export function MyTasksPage() {
     >
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2.3fr 1fr', gap: 'var(--sp-6)', alignItems: 'start' }}>
+      <div className="tc-cols-main-side" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
         <div className="flex flex-col gap-5">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 'var(--sp-4)' }}>
+          <div className="tc-cols-3" style={{ gap: 'var(--sp-4)' }}>
             <Card interactive padding="var(--sp-5)" onClick={() => setTab('matching')} style={{ textAlign: 'left' }}>
               <div className="tc-label">Việc đang ghép việc</div>
               <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 'var(--fw-bold)', lineHeight: 1.1, marginTop: 4 }}>{matchingCount}</div>
@@ -560,11 +596,13 @@ export function MyTasksPage() {
             <Card interactive tone="money" padding="var(--sp-5)" onClick={() => setTab('needsAction')} style={{ textAlign: 'left' }}>
               <div className="tc-label">Cần bạn xử lý</div>
               <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 'var(--fw-bold)', lineHeight: 1.1, marginTop: 4 }}>{needsActionCount}</div>
-              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>duyệt ứng viên · chốt giá</div>
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>duyệt ứng viên · chốt giá · nghiệm thu · đổi giờ</div>
             </Card>
           </div>
 
-          <Tabs tabs={TABS} value={tab} onChange={(v) => setTab(v as TaskTab)} />
+          <div className="tc-tabs-scroll">
+            <Tabs tabs={TABS} value={tab} onChange={(v) => setTab(v as TaskTab)} />
+          </div>
 
           <Input
             icon="search"

@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { NotificationType } from '../api/notifications.ts'
+import { useNotificationRefresh } from '../features/notifications/useNotificationRefresh.ts'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Badge } from '@ds/components/core/Badge'
@@ -10,7 +12,7 @@ import { Dialog } from '@ds/components/feedback/Dialog'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
-import { LifecycleTracker } from '@ds/components/marketplace/LifecycleTracker'
+import { JobLifecycleTracker } from '../features/tasks/components/JobLifecycleTracker.tsx'
 import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
 import { Tabs } from '@ds/components/navigation/Tabs'
 import { AppShell } from '../components/AppShell.tsx'
@@ -21,7 +23,7 @@ import { applyFromInquiry, getMyApplications, withdrawApplication } from '../api
 import type { MyApplicationResponse, TaskApplicationStatus } from '../api/tasks.ts'
 import { acceptInvite, declineInvite, getMyInvites } from '../api/matching.ts'
 import type { MyInviteResponse, TaskerInviteStatus } from '../api/matching.ts'
-import { getInbox } from '../api/chat.ts'
+import { taskerAcceptedNeedsAction } from '../features/tasks/needsAction.ts'
 import { ApiError } from '../api/client.ts'
 import { getSystemParameters } from '../api/systemParameters.ts'
 import { LOCATION_TYPE_LABELS } from '../utils/locationType.ts'
@@ -115,10 +117,10 @@ export function applicationStatusBadge(application: MyApplicationResponse): { la
 }
 
 /**
- * Vi tri tren LifecycleTracker 6 buoc (dung nguyen component DS, khong them buoc/nhan moi -
- * yeu cau nguoi dung 2026-10-06) cho 1 don ung tuyen - tai su dung lifecycleStepFor(taskStatus)
- * cua MyTasksPage.tsx (Poster) khi da co booking de 2 ben hien dung 1 buoc cho cung 1 viec tai
- * cung 1 thoi diem. Chua co booking (PENDING/INQUIRING/INVITED/NEEDS_RECONFIRM/
+ * Vi tri tren JobLifecycleTracker 6 buoc (xem features/tasks/components/JobLifecycleTracker.tsx -
+ * thay "Tam giu" bang "Cho xac nhan", yeu cau nguoi dung 2026-11-01) cho 1 don ung tuyen - tai su
+ * dung lifecycleStepFor(taskStatus, bookingStatus === AWAITING_CONFIRMATION) cua MyTasksPage.tsx
+ * (Poster) khi da co booking de 2 ben hien dung 1 buoc cho cung 1 viec tai cung 1 thoi diem. Chua co booking (PENDING/INQUIRING/INVITED/NEEDS_RECONFIRM/
  * TIME_CHANGED_NEEDS_RECONFIRM, viec con OPEN) khop step 1 "Ghep viec" - giong Poster luc
  * task.status=OPEN. null nghia la don da ket thuc (rut/tu choi/het han) hoac viec OPEN da bi
  * admin tu choi - khong hien tracker cho cac truong hop nay.
@@ -136,7 +138,7 @@ export function applicationMatchingHint(application: MyApplicationResponse): str
 }
 
 export function applicationLifecycleStep(application: MyApplicationResponse): number | null {
-  if (application.hasBooking) return lifecycleStepFor(application.taskStatus)
+  if (application.hasBooking) return lifecycleStepFor(application.taskStatus, application.bookingStatus === 'AWAITING_CONFIRMATION')
   if (application.taskStatus === 'OPEN' && (
     application.status === 'PENDING' || application.status === 'INQUIRING' || application.status === 'INVITED'
     || application.status === 'NEEDS_RECONFIRM' || application.status === 'TIME_CHANGED_NEEDS_RECONFIRM'
@@ -338,6 +340,13 @@ function ApplicationRow({
     })
   }
   notices.sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
+  // Viec DA nhan ma Poster vua de xuat doi gio lam viec, Tasker chua tra loi (2026-10-27, yeu cau
+  // nguoi dung: thong bao cu the, tin nhan chat thuong khong tinh) - cung dieu kien dua viec vao
+  // tab "Cần bạn xử lý" (xem taskerAcceptedNeedsAction). Chua co moc thoi gian that cua de xuat nen
+  // xep SAU cac thong bao co occurredAt thay vi chen vao danh sach da sap.
+  const rescheduleNotice = taskerAcceptedNeedsAction(application) && application.pendingRescheduleProposedTime
+    ? `${application.posterName ?? 'Người đăng việc'} đề xuất đổi giờ làm sang ${formatWeekdayTime(application.pendingRescheduleProposedTime)}, đang chờ bạn đồng ý.`
+    : null
 
   return (
     <Card
@@ -402,7 +411,7 @@ function ApplicationRow({
 
       {step != null && (
         <div style={{ overflowX: 'auto' }}>
-          <LifecycleTracker current={step} style={{ minWidth: 420 }} />
+          <JobLifecycleTracker current={step} style={{ minWidth: 420 }} />
         </div>
       )}
 
@@ -419,10 +428,11 @@ function ApplicationRow({
           con o man nay - yeu cau nguoi dung 2026-10-13, xem Javadoc TaskApplicationResponse.
           pendingProposalAmount ben BE). icon/tone cua ca the lay theo thong bao XAY RA SOM NHAT
           (notices[0]), tung dong xep theo dung thu tu thoi gian xay ra. */}
-      {notices.length > 0 && (
-        <Alert tone={notices[0].tone} icon={notices[0].icon}>
+      {(notices.length > 0 || rescheduleNotice) && (
+        <Alert tone={notices[0]?.tone ?? 'warning'} icon={notices[0]?.icon ?? 'calendar-clock'}>
           <div className="flex flex-col gap-1">
             {notices.map((notice) => <div key={notice.key}>{notice.text}</div>)}
+            {rescheduleNotice && <div>{rescheduleNotice}</div>}
           </div>
         </Alert>
       )}
@@ -568,7 +578,7 @@ function InviteRow({ invite, onAccept, onDecline, processing }: InviteRowProps) 
 
       {pending && (
         <div style={{ overflowX: 'auto' }}>
-          <LifecycleTracker current={1} style={{ minWidth: 420 }} />
+          <JobLifecycleTracker current={1} style={{ minWidth: 420 }} />
         </div>
       )}
 
@@ -608,10 +618,10 @@ type EndedReason = 'all' | 'declined' | 'withdrawn' | 'cancelled' | 'admin' | 'i
  *     badge rieng (xem applicationStatusBadge) - mirror cach Poster doi badge OPEN thanh
  *     "Đang ghép việc".
  *   - "Cần bạn xử lý": giu nguyen NEEDS_RECONFIRM/TIME_CHANGED_NEEDS_RECONFIRM (chua booking) +
- *     MO RONG (yeu cau nguoi dung) sang viec DA booking nhung kenh chat dang needsResponse=true
- *     (vd Poster vua de xuat doi lich qua RESCHEDULE_PROPOSAL, xem InboxTab.NEEDS_RESPONSE ben
- *     api/chat.ts) - tai su dung tin hieu needsResponse co san cua module Chat thay vi bia API
- *     moi. 1 viec vi vay co the vua thuoc "Đang ghép việc"/"Đã nhận" vua thuoc tab nay.
+ *     MO RONG (yeu cau nguoi dung) sang viec DA nhan ma Poster vua de xuat doi lich lam viec qua
+ *     RESCHEDULE_PROPOSAL, Tasker chua tra loi (pendingRescheduleProposedTime, xem
+ *     taskerAcceptedNeedsAction) - tin nhan chat thuong khong tinh. 1 viec vi vay co the vua thuoc
+ *     "Đã nhận" vua thuoc tab nay.
  *   - "Đã nhận": rieng cac booking DANG chay (taskStatus ASSIGNED) - tach khoi "Đã xong" (xem
  *     duoi), 2 tab nay loai tru nhau vi cung dua tren taskStatus.
  *   - "Đã xong" (tab moi): booking co taskStatus COMPLETED/CLOSED - truoc day nam chung trong
@@ -623,14 +633,17 @@ type EndedReason = 'all' | 'declined' | 'withdrawn' | 'cancelled' | 'admin' | 'i
  * dung. Moi the cong viec (ApplicationRow/InviteRow) co LifecycleTracker 6 buoc dung nguyen component
  * DS, xem applicationLifecycleStep.
  */
+// Loai push lam doi danh sach don/loi moi cua Tasker (xem useNotificationRefresh o trong TaskerJobsPage).
+const JOBS_REFRESH_TYPES = new Set<NotificationType>([
+  'TASKER_INVITE_RECEIVED', 'TASK_ASSIGNED', 'TASK_CANCELLED', 'TASK_TIME_CHANGED_NEEDS_RECONFIRM',
+  'TASK_APPLICATION_REJECTED', 'TASK_APPLICATION_REJECTED_AUTO', 'TASK_APPLICATION_REJECTED_BY_ADMIN',
+  'BOOKING_COMPLETED', 'PAYMENT_RELEASED', 'TASK_CLOSED',
+])
+
 export function TaskerJobsPage() {
   const navigate = useNavigate()
   const [applications, setApplications] = useState<MyApplicationResponse[] | null>(null)
   const [invites, setInvites] = useState<MyInviteResponse[] | null>(null)
-  // applicationId cua cac kenh chat dang needsResponse=true (InboxTab.NEEDS_RESPONSE, module
-  // Chat) - dung de biet 1 viec DA booking co dang "can ban xu ly" hay khong (vd Poster vua de
-  // xuat doi lich), xem doc comment TaskerJobsPage.
-  const [needsResponseIds, setNeedsResponseIds] = useState<Set<string>>(new Set())
   const [loadError, setLoadError] = useState('')
   const [tab, setTab] = useState<JobTab>('matching')
   const [endedReason, setEndedReason] = useState<EndedReason>('all')
@@ -666,11 +679,10 @@ export function TaskerJobsPage() {
   }
   useEffect(refreshInvites, [])
 
-  useEffect(() => {
-    getInbox('NEEDS_RESPONSE')
-      .then((items) => setNeedsResponseIds(new Set(items.map((i) => i.applicationId))))
-      .catch(() => { /* giu rong, khong chan trang neu Inbox loi - chi mat phan overlap "Can ban xu ly" */ })
-  }, [])
+  // Co thay doi lam doi danh sach "Viec cua toi" luc Tasker dang mo san trang (WebSocket, xem
+  // useAppShellSocket.ts): nhan loi moi moi, duoc chon, bi tu choi/huy, doi gio, chi phi phat sinh... -
+  // tu tai lai ca don lan loi moi, khong bat F5 (2026-10-28).
+  useNotificationRefresh(JOBS_REFRESH_TYPES, () => { refreshApplications(); refreshInvites() })
 
   // Don UNG VIEN THANG cua UC11 "Chon nguoi nay" GIU NGUYEN status=PENDING (xem Javadoc
   // TaskApplicationService.confirm() ben BE) - hasBooking moi la tin hieu dung "da duoc chon",
@@ -706,16 +718,14 @@ export function TaskerJobsPage() {
   // Don dang can Tasker tu lam gi do de khong mat viec: xac nhan lai gio moi (UC07 Tier 3) hoac
   // ung tuyen lai (gia tri NEEDS_RECONFIRM cu, hau nhu khong con code path nao set nua nhung van
   // giu trong enum - xem comment TaskApplicationStatus.java). MO RONG 2026-10-06 (yeu cau nguoi
-  // dung): viec DA booking nhung kenh chat dang needsResponse=true (vd de xuat doi lich cho
-  // Tasker xac nhan) cung thuoc tab nay - xem needsResponseIds.
+  // dung), DOI 2026-10-27: viec DA nhan ma Poster de xuat doi gio lam viec, Tasker chua tra loi,
+  // cung thuoc tab nay - xem taskerAcceptedNeedsAction (khong con dua vao chat needsResponse, tin
+  // nhan thuong khong tinh).
   const needsAction = useMemo(
     () => (applications ?? []).filter((a) => (a.status === 'TIME_CHANGED_NEEDS_RECONFIRM' || a.status === 'NEEDS_RECONFIRM') && a.taskStatus === 'OPEN'),
     [applications],
   )
-  const acceptedNeedsAction = useMemo(
-    () => accepted.filter((a) => needsResponseIds.has(a.applicationId)),
-    [accepted, needsResponseIds],
-  )
+  const acceptedNeedsAction = useMemo(() => accepted.filter(taskerAcceptedNeedsAction), [accepted])
   // Danh sach day du de hien the (needsAction/acceptedNeedsAction) - so luong phai khop
   // taskerNeedsActionCount() (features/tasks/needsAction.ts, dung chung logic voi badge nav
   // cua AppShell.tsx).
@@ -849,9 +859,9 @@ export function TaskerJobsPage() {
     >
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2.3fr 1fr', gap: 'var(--sp-6)', alignItems: 'start' }}>
+      <div className="tc-cols-main-side" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
         <div className="flex flex-col gap-5">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 'var(--sp-4)' }}>
+          <div className="tc-cols-3" style={{ gap: 'var(--sp-4)' }}>
             <Card interactive padding="var(--sp-5)" onClick={() => setTab('matching')} style={{ textAlign: 'left' }}>
               <div className="tc-label">Đang ghép việc</div>
               <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 'var(--fw-bold)', lineHeight: 1.1, marginTop: 4 }}>{matchingApplications.length + matchingInvites.length}</div>
@@ -865,7 +875,7 @@ export function TaskerJobsPage() {
             <Card interactive tone="money" padding="var(--sp-5)" onClick={() => setTab('needsAction')} style={{ textAlign: 'left' }}>
               <div className="tc-label">Cần bạn xử lý</div>
               <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 'var(--fw-bold)', lineHeight: 1.1, marginTop: 4 }}>{needsActionAll.length}</div>
-              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>xác nhận lại giờ · phản hồi tin nhắn</div>
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>xác nhận lại giờ · đồng ý đổi giờ</div>
             </Card>
           </div>
 
@@ -880,17 +890,19 @@ export function TaskerJobsPage() {
             </Alert>
           ))}
 
-          <Tabs
-            value={tab}
-            onChange={(v) => setTab(v as JobTab)}
-            tabs={[
-              { value: 'matching', label: 'Đang ghép việc', count: matchingApplications.length + matchingInvites.length },
-              { value: 'needsAction', label: 'Cần bạn xử lý', count: needsActionAll.length },
-              { value: 'accepted', label: 'Đã nhận', count: acceptedOngoing.length },
-              { value: 'done', label: 'Đã xong', count: done.length },
-              { value: 'ended', label: 'Huỷ & từ chối', count: ended.length + endedInvites.length },
-            ]}
-          />
+          <div className="tc-tabs-scroll">
+            <Tabs
+              value={tab}
+              onChange={(v) => setTab(v as JobTab)}
+              tabs={[
+                { value: 'matching', label: 'Đang ghép việc', count: matchingApplications.length + matchingInvites.length },
+                { value: 'needsAction', label: 'Cần bạn xử lý', count: needsActionAll.length },
+                { value: 'accepted', label: 'Đã nhận', count: acceptedOngoing.length },
+                { value: 'done', label: 'Đã xong', count: done.length },
+                { value: 'ended', label: 'Huỷ & từ chối', count: ended.length + endedInvites.length },
+              ]}
+            />
+          </div>
 
           <Input
             icon="search"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Avatar } from '@ds/components/core/Avatar'
@@ -77,16 +77,30 @@ interface PostAssignmentFlowProps {
   // cha refetch va dong bo lai danh sach/don cua minh - tuy chon vi khong phai trang cha nao cung
   // can (component van tu cap nhat "stage" cuc bo ngay khi goi API thanh cong, khong doi refetch).
   onRefresh?: () => void
-  // Bao cho trang cha biet buoc mo phong hien tai de dong bo voi LifecycleTracker o header (6
-  // buoc: 0 Dang viec, 1 Ghep viec, 2 Tam giu, 3 Dang thuc hien, 4 Giai ngan, 5 Danh gia - bo
-  // "Dat viec" rieng 2026-10-06 vi tao booking va giu tien xay ra dong thoi trong 1 lan xac nhan;
-  // "Hoan tat" doi ten/y nghia thanh "Dang thuc hien" cung dot, xem lifecycleStepFor() o
-  // MyTasksPage.tsx) - khong co callback nay, tracker o header se dung im o "Tam giu"
-  // (lifecycleStepFor(ASSIGNED)) suot ca luc stage mo phong o day da sang
-  // "working"/"payout"/"rated". Tu 2026-10-14, step 5 ("Danh gia") la active ngay khi vao
-  // "payout" (giai ngan that da xong cung luc Task chuyen COMPLETED), step 6 (vuot chi so cuoi,
-  // LifecycleTracker tu tick het) chi dat duoc o "rated" - CA HAI ben da danh gia xong.
+  // Bao cho trang cha biet buoc mo phong hien tai de dong bo voi JobLifecycleTracker o header (6
+  // buoc: 0 Dang viec, 1 Ghep viec, 2 Dang thuc hien, 3 Cho xac nhan, 4 Thanh toan, 5 Danh gia -
+  // tu 2026-11-01 bo buoc "Tam giu", xem lifecycleStepFor() o MyTasksPage.tsx) - khong co
+  // callback nay, tracker o header se dung im o "Dang thuc hien" (lifecycleStepFor(ASSIGNED))
+  // suot ca luc stage mo phong o day da sang "review"/"payout"/"rated". Tu 2026-10-14, step 5
+  // ("Danh gia") la active ngay khi vao "payout" (giai ngan that da xong cung luc Task chuyen
+  // COMPLETED), step 6 (vuot chi so cuoi, tracker tu tick het) chi dat duoc o "rated" - CA HAI
+  // ben da danh gia xong.
   onStageChange?: (step: number) => void
+  // Bao cho trang cha cac so tien da tinh o day (2026-10-29, yeu cau nguoi dung) - de
+  // TaskerJobDetailPage.tsx hien the "Ban se nhan" o rail phai bang DUNG so lieu voi the "Giai
+  // ngan" ben duoi (cung extraCostSummary/platformFeeRate/releaseResult), khong tu fetch/tinh lai.
+  onMoneyChange?: (money: PostAssignmentMoney) => void
+}
+
+/** Cac so tien cua luong sau giao viec - xem prop onMoneyChange. fee/net/feeRate null khi chua tai duoc ty le phi. */
+export interface PostAssignmentMoney {
+  feeBase: number
+  approvedExtraTotal: number
+  requiredTotal: number
+  heldAmount: number
+  feeRate: number | null
+  fee: number | null
+  net: number | null
 }
 
 /** Suy ra stage khoi tao tu bookingStatus THAT - xem Javadoc prop bookingStatus o tren. */
@@ -103,15 +117,23 @@ function initialTravelStatusFor(bookingStatus: BookingStatus): TravelStatus {
   return 'CONFIRMED'
 }
 
-// 'booked'/'working'/'review' cung tro ve step "Dang thuc hien" (3) - tien da duoc giu that
-// ngay tu luc CONFIRMED (confirm() giu tien truoc khi luu Booking) nen "Tam giu" (2) duoc tick
-// xanh ngay, khong dung lai o active cho ca 3 sub-stage nay (di chuyen/bat dau lam/cho nghiem
-// thu deu la "dang thuc hien" tu goc nhin cua ca 2 ben, khong co buoc lifecycle rieng o backend).
+// Khop ErrorCode.INVALID_TRAVEL_STAGE cua BE - goi buoc di chuyen khi booking khong con o buoc lien truoc.
+const INVALID_TRAVEL_STAGE_CODE = 'BKG-409-INVALID_TRAVEL_STAGE'
+
+// Thu tu vong doi booking (khop 01-domain-glossary.md, chi di toi) - dung de nhan ra trang thai cu ve tre, xem applyStatus().
+const STATUS_RANK: Record<BookingStatus, number> = {
+  PENDING_ESCROW: 0, CONFIRMED: 1, MOVING: 2, ARRIVED: 3, WORKING: 4, AWAITING_CONFIRMATION: 5, COMPLETED: 6,
+}
+
+// Tu 2026-11-01 (yeu cau nguoi dung) tracker o header bo buoc "Tam giu", thay bang "Cho xac nhan"
+// (xem JobLifecycleTracker.tsx): 'booked'/'working' -> 2 "Dang thuc hien" (di chuyen/bat dau lam
+// deu la "dang thuc hien" tu goc nhin cua ca 2 ben); 'review' -> 3 "Cho xac nhan" (Tasker da bao
+// xong, cho Poster nghiem thu - Booking AWAITING_CONFIRMATION).
 // 'payout' -> 5 (2026-10-14, sua lai): giai ngan that da xong NGAY khi vao stage nay (cung
 // transaction voi Task chuyen COMPLETED), nen buoc dang mo la "Danh gia" (active, chua tick).
-// 'rated' -> 6 (vuot chi so buoc cuoi 5): CA HAI ben da cong khai danh gia, LifecycleTracker tu
+// 'rated' -> 6 (vuot chi so buoc cuoi 5): CA HAI ben da cong khai danh gia, tracker tu
 // tick het moi buoc ke ca "Danh gia" - khop lifecycleStepFor(CLOSED) o MyTasksPage.tsx.
-const STAGE_STEP: Record<Stage, number> = { booked: 3, working: 3, review: 3, payout: 5, rated: 6 }
+const STAGE_STEP: Record<Stage, number> = { booked: 2, working: 2, review: 3, payout: 5, rated: 6 }
 
 const RATE_TAGS: Record<'POSTER' | 'TASKER', string[]> = {
   POSTER: ['Đúng giờ', 'Báo giá rõ trước khi làm', 'Làm việc cẩn thận', 'Dọn dẹp sạch sẽ'],
@@ -167,7 +189,7 @@ function formatDayLabel(iso: string | null) {
  */
 export function PostAssignmentFlow({
   role, otherName, scheduledAt, addressText, lat, lng, chatHref, winningApplicationId, feeBaseAmount,
-  bookingStatus, onRefresh, onStageChange,
+  bookingStatus, onRefresh, onStageChange, onMoneyChange,
 }: PostAssignmentFlowProps) {
   const navigate = useNavigate()
   const isPoster = role === 'POSTER'
@@ -184,6 +206,19 @@ export function PostAssignmentFlow({
   // Tasker gui vi tri live qua GPS trinh duyet chi trong luc dang MOVING (dang tren duong di) -
   // het y nghia sau khi da ARRIVED, xem Javadoc useGeolocationReporter.
   useGeolocationReporter(!isPoster ? winningApplicationId : null, !isPoster && travelStatus === 'MOVING')
+  // Muc trang thai cao nhat da thay (2026-10-31). Ping ARRIVED co the toi SAU khi start-working da xong, keo giao dien lui
+  // ve ARRIVED va lam luoi an toan ben duoi goi start-working lan 2 -> backend bao BKG-409-INVALID_TRAVEL_STAGE. Booking
+  // khong co buoc di lui nen moi trang thai thap hon deu la tin cu, bo qua.
+  const highestStatusRank = useRef(STATUS_RANK[bookingStatus])
+
+  /** Ap dung trang thai booking moi neu khong cu hon trang thai da thay. Khong ha 'rated' ve 'payout' vi COMPLETED la trang thai booking cua ca 2 stage nay. */
+  const applyStatus = (status: BookingStatus) => {
+    if (STATUS_RANK[status] < highestStatusRank.current) return
+    highestStatusRank.current = STATUS_RANK[status]
+    setTravelStatus(initialTravelStatusFor(status))
+    setStage((prev) => (prev === 'rated' && status === 'COMPLETED' ? prev : initialStageFor(status)))
+  }
+
   // Nghe thay doi trang thai qua WebSocket (2026-10-07) - de BEN KHONG HANH DONG (vd Poster khi
   // Tasker bam "Bat dau di chuyen") thay ngay the trang thai/ban do live doi theo, KHONG can tai
   // lai trang nhu truoc (truoc do chi co SYSTEM message trong Chat la realtime, xem Javadoc
@@ -192,8 +227,7 @@ export function PostAssignmentFlow({
   useBookingStatusSocket({
     applicationId: winningApplicationId,
     onStatusChange: (ping) => {
-      setTravelStatus(initialTravelStatusFor(ping.status))
-      setStage(initialStageFor(ping.status))
+      applyStatus(ping.status)
       onRefresh?.()
     },
   })
@@ -282,7 +316,7 @@ export function PostAssignmentFlow({
     setTravelBusy(true)
     startBookingMoving(winningApplicationId)
       .then(() => {
-        setTravelStatus('MOVING')
+        applyStatus('MOVING')
         useToastStore.getState().pushToast('success', 'Bạn đã bắt đầu di chuyển, vị trí của bạn sẽ được chia sẻ trực tiếp với người đăng.')
       })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Bắt đầu di chuyển thất bại, thử lại sau.'))
@@ -293,8 +327,13 @@ export function PostAssignmentFlow({
     if (!winningApplicationId) return
     setTravelBusy(true)
     startBookingWorking(winningApplicationId)
-      .then(() => { setTravelStatus('WORKING'); setStage('working'); onRefresh?.() })
-      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Bắt đầu làm thất bại, thử lại sau.'))
+      .then(() => { applyStatus('WORKING'); onRefresh?.() })
+      .catch((error) => {
+        // Ham nay chi do luoi an toan tu goi, nguoi dung khong bam gi: booking da qua ARRIVED (vd thiet bi khac) thi khong
+        // phai loi can bao, chi can tai lai trang thai that.
+        if (error instanceof ApiError && error.code === INVALID_TRAVEL_STAGE_CODE) { onRefresh?.(); return }
+        useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Bắt đầu làm thất bại, thử lại sau.')
+      })
       .finally(() => setTravelBusy(false))
   }
 
@@ -309,7 +348,7 @@ export function PostAssignmentFlow({
     setTravelBusy(true)
     markBookingArrived(winningApplicationId)
       .then(() => startBookingWorking(winningApplicationId))
-      .then(() => { setTravelStatus('WORKING'); setStage('working'); onRefresh?.() })
+      .then(() => { applyStatus('WORKING'); onRefresh?.() })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Báo đã đến nơi thất bại, thử lại sau.'))
       .finally(() => setTravelBusy(false))
   }
@@ -393,7 +432,7 @@ export function PostAssignmentFlow({
     if (!winningApplicationId) return
     setCompleting(true)
     reportApplicationDone(winningApplicationId)
-      .then(() => { setStage('review'); onRefresh?.() })
+      .then(() => { applyStatus('AWAITING_CONFIRMATION'); onRefresh?.() })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Báo đã xong thất bại, thử lại sau.'))
       .finally(() => setCompleting(false))
   }
@@ -406,7 +445,7 @@ export function PostAssignmentFlow({
         if (summary.platformFee != null && summary.taskerNetAmount != null) {
           setReleaseResult({ platformFee: summary.platformFee, taskerNetAmount: summary.taskerNetAmount })
         }
-        setStage('payout')
+        applyStatus('COMPLETED')
         onRefresh?.()
       })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận hoàn tất thất bại, thử lại sau.'))
@@ -423,6 +462,12 @@ export function PostAssignmentFlow({
   const estimatedFee = platformFeeRate != null ? Math.floor(requiredTotal * platformFeeRate) : null
   const fee = releaseResult?.platformFee ?? estimatedFee
   const net = releaseResult?.taskerNetAmount ?? (fee != null ? requiredTotal - fee : null)
+  const approvedExtraTotal = extraCostSummary?.approvedExtraTotal ?? 0
+  const heldAmount = extraCostSummary?.heldAmount ?? feeBase
+
+  useEffect(() => {
+    onMoneyChange?.({ feeBase, approvedExtraTotal, requiredTotal, heldAmount, feeRate: platformFeeRate, fee, net })
+  }, [feeBase, approvedExtraTotal, requiredTotal, heldAmount, platformFeeRate, fee, net, onMoneyChange])
 
   // Danh gia hai chieu THAT (2026-10-07, module Review toi gian) - tai lai cap danh gia moi khi
   // vao stage 'payout' (hoac da 'rated' tu dau, xem initialStageFor), KHONG con la state cuc bo
@@ -778,10 +823,13 @@ export function PostAssignmentFlow({
           hanh dong (con no phai nap - "co de xuat dang cho duyet" khong con la ly do rieng tu
           2026-10-14, vi banner "Bước tiếp theo" da bao roi, xem hidePendingBatch ben duoi), tranh
           lap lai "Can nap them: 0 d" vo nghia tren moi lan tai trang. Phia Tasker
-          (TaskerJobDetailPage.tsx) khong co the sidebar tuong duong nen giu nguyen hanh vi cu:
-          luon hien khi co summary. */}
+          (TaskerJobDetailPage.tsx) tu 2026-10-29 cung co the "Ban se nhan" o sidebar (xem
+          onMoneyChange) nen chi con hien the nay khi THAT SU co chi phi phat sinh (da duyet hoac
+          dang cho duyet) - de xem tung khoan/thu hoi, khong lap lai rieng gia da chot. */}
       {winningApplicationId && extraCostSummary
-        && (!isPoster || extraCostSummary.deltaNeeded > 0) && (
+        && (isPoster
+          ? extraCostSummary.deltaNeeded > 0
+          : extraCostSummary.approvedBatches.length > 0 || extraCostSummary.pendingBatch != null) && (
         <Card padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column' }}>
           <h2 style={{ fontSize: 'var(--fs-h3)' }}>Chi phí phát sinh</h2>
           <ExtraCostBreakdownCard
@@ -795,7 +843,7 @@ export function PostAssignmentFlow({
             topUpBusy={extraCostActionBusyId === 'top-up'}
             actionBusyBatchId={extraCostActionBusyId}
             onViewPendingInChat={() => navigate(chatHref)}
-            onTopUp={() => runExtraCostAction('top-up', topUpExtraCostEscrow(winningApplicationId), 'Nạp thêm thất bại, thử lại sau.')}
+            onTopUp={() => runExtraCostAction('top-up', topUpExtraCostEscrow(winningApplicationId), 'Thanh toán thất bại, thử lại sau.')}
             onApprove={(batchId) => runExtraCostAction(batchId, approveExtraCostBatch(winningApplicationId, batchId), 'Thao tác thất bại, thử lại sau.')}
             onReject={(batchId) => runExtraCostAction(batchId, rejectExtraCostBatch(winningApplicationId, batchId), 'Thao tác thất bại, thử lại sau.')}
             onWithdraw={(batchId) => runExtraCostAction(batchId, withdrawExtraCostBatch(winningApplicationId, batchId), 'Thu hồi thất bại, thử lại sau.')}

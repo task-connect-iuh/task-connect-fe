@@ -9,6 +9,7 @@ import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
+import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
@@ -99,6 +100,7 @@ function ProposeDialog({ posterName, busy, onClose, onSubmit }: ProposeDialogPro
               disabled={busy}
               error={!!error}
             />
+            <QuickAmountChips value={amountThousand} onChange={setAmountThousand} disabled={busy} />
           </Field>
           <Field label="Lời nhắn" hint="Giải thích lý do mức giá này, người đăng sẽ thấy ngay.">
             <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} />
@@ -352,7 +354,7 @@ export function PriceNegotiationPanel({
         <Badge tone={headerBadge.tone}>{headerBadge.label}</Badge>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--sp-3)' }}>
+      <div className="tc-cols-3" style={{ gap: 'var(--sp-3)' }}>
         <StatTile
           label="Giá ứng tuyển ban đầu"
           value={appliedPriceAmount != null ? formatVnd(appliedPriceAmount) : 'Thoả thuận'}

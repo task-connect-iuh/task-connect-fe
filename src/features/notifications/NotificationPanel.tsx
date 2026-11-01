@@ -56,7 +56,7 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
   const activeRole = useAuthStore((state) => state.activeRole)
   const setActiveRole = useAuthStore((state) => state.setActiveRole)
   const {
-    tab, setTab, visibleItems, totalCount, unreadCount, moneyCount, loading, loadError, markRead, markAllRead,
+    tab, setTab, visibleItems, unreadCount, loading, loadError, markRead, markAllRead,
   } = useNotificationFeed(RECENT_PAGE_SIZE)
 
   const handleOpen = async (item: NotificationItemResponse) => {
@@ -105,9 +105,9 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
         </div>
 
         <div className="flex gap-2 flex-wrap" style={{ marginTop: 'var(--sp-3)' }}>
-          <Chip selected={tab === 'all'} onClick={() => setTab('all')}>Tất cả {totalCount}</Chip>
+          <Chip selected={tab === 'all'} onClick={() => setTab('all')}>Tất cả</Chip>
           <Chip selected={tab === 'unread'} onClick={() => setTab('unread')}>Chưa đọc {unreadCount}</Chip>
-          <Chip selected={tab === 'money'} onClick={() => setTab('money')}>Tiền {moneyCount}</Chip>
+          <Chip selected={tab === 'money'} onClick={() => setTab('money')}>Tiền</Chip>
         </div>
       </div>
 

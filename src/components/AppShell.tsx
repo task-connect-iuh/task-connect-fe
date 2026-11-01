@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import logoInverse from '@ds/assets/logo-lockup-inverse.svg'
+import logoMarkInverse from '@ds/assets/logo-mark-inverse.svg'
 import { Avatar } from '@ds/components/core/Avatar'
 import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
@@ -142,11 +143,20 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
   // avatar.
   useAppShellSocket()
   useEffect(() => {
-    getUnreadNotificationCount().then((count) => useNotificationStore.getState().setUnreadCount(count)).catch(() => {})
-    getInbox('ALL')
-      .then((items) => items.reduce((sum, item) => sum + item.unreadCount, 0))
-      .then((total) => useChatInboxStore.getState().setUnreadCount(total))
-      .catch(() => {})
+    const refreshUnreadCounts = () => {
+      getUnreadNotificationCount().then((count) => useNotificationStore.getState().setUnreadCount(count)).catch(() => {})
+      getInbox('ALL')
+        .then((items) => items.reduce((sum, item) => sum + item.unreadCount, 0))
+        .then((total) => useChatInboxStore.getState().setUnreadCount(total))
+        .catch(() => {})
+    }
+    refreshUnreadCounts()
+    // Tab trinh duyet hien lai (vd vua doc thong bao/tin nhan tren app mobile) - markRead cua ca
+    // Notification lan Chat deu khong publish qua WebSocket nen phai doc lai ca 2 so tu server,
+    // giong useNotificationSocket.ts (mobile) doc lai khi app quay lai tu nen.
+    const handleVisibilityChange = () => { if (document.visibilityState === 'visible') refreshUnreadCounts() }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
   }, [])
 
   // Badge "Cần bạn xử lý" cho muc nav "Viec cua toi" (xem useJobsBadgeStore.ts) - khong co kenh
@@ -156,18 +166,23 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
   // de badge cap nhat gan nhu realtime ma khong can them ha tang WebSocket moi - dung lai dung
   // mot nguon logic voi trang chi tiet (features/tasks/needsAction.ts).
   useEffect(() => {
-    if (activeRole === 'tasker') {
-      Promise.all([getMyApplications(), getInbox('NEEDS_RESPONSE')])
-        .then(([applications, needsResponse]) => {
-          const needsResponseIds = new Set(needsResponse.map((item) => item.applicationId))
-          useJobsBadgeStore.getState().setNeedsActionCount(taskerNeedsActionCount(applications, needsResponseIds))
-        })
-        .catch(() => {})
-    } else {
-      getMyTasks()
-        .then((tasks) => useJobsBadgeStore.getState().setNeedsActionCount(tasks.filter(posterNeedsAction).length))
-        .catch(() => {})
+    const refreshJobsBadge = () => {
+      if (activeRole === 'tasker') {
+        getMyApplications()
+          .then((applications) => useJobsBadgeStore.getState().setNeedsActionCount(taskerNeedsActionCount(applications)))
+          .catch(() => {})
+      } else {
+        getMyTasks()
+          .then((tasks) => useJobsBadgeStore.getState().setNeedsActionCount(tasks.filter(posterNeedsAction).length))
+          .catch(() => {})
+      }
     }
+    refreshJobsBadge()
+    // Tab trinh duyet hien lai (vd vua xu ly viec tren app mobile) - doc lai de badge khong giu
+    // so cu, giong useJobsBadgeSync.ts (mobile) doc lai khi app quay lai tu nen.
+    const handleVisibilityChange = () => { if (document.visibilityState === 'visible') refreshJobsBadge() }
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
   }, [activeRole, lastNotificationPush])
 
   // Flyout thong bao mo canh chuong (xem NotificationPanel.tsx) thay vi dieu huong thang sang
@@ -236,9 +251,10 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
       {showHeader && (
       <>
       <div style={{ background: 'var(--teal-900)' }}>
-        <div className="max-w-container mx-auto flex items-center gap-4 px-4 md:px-8" style={{ minHeight: 96 }}>
+        <div className="tc-topbar-row max-w-container mx-auto flex flex-wrap items-center gap-4 px-4 md:px-8">
           <Link to="/tong-quan" className="tc-logo-link">
-            <img src={logoInverse} alt="TaskConnect" style={{ height: 80 }} />
+            <img src={logoInverse} alt="TaskConnect" className="tc-hide-sm" style={{ height: 80 }} />
+            <img src={logoMarkInverse} alt="TaskConnect" className="tc-show-sm" style={{ height: 48 }} />
           </Link>
           <div className="flex-1" />
           <div className="flex items-center gap-2">
@@ -268,7 +284,9 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
               )}
               {notifOpen && <NotificationPanel onClose={() => setNotifOpen(false)} />}
             </span>
-            <Avatar name={profile?.fullName || 'Tài khoản'} src={profile?.avatarUrl ?? undefined} size={36} />
+            <span className="tc-hide-xs inline-flex">
+              <Avatar name={profile?.fullName || 'Tài khoản'} src={profile?.avatarUrl ?? undefined} size={36} />
+            </span>
             <Tooltip label="Đăng xuất">
               <IconButton icon="log-out" label="Đăng xuất" size="sm" style={{ color: 'var(--on-deep)' }} onClick={handleLogout} />
             </Tooltip>

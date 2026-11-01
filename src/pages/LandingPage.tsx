@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import logoInverse from '@ds/assets/logo-lockup-inverse.svg'
+import logoMarkInverse from '@ds/assets/logo-mark-inverse.svg'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { Chip } from '@ds/components/core/Chip'
@@ -41,7 +42,8 @@ export function LandingPage() {
     <div style={{ background: 'var(--bg-app)' }}>
       <div style={{ background: 'var(--teal-900)' }}>
         <div className="max-w-container mx-auto flex items-center gap-4 px-4 md:px-8 py-4">
-          <img src={logoInverse} alt="TaskConnect" style={{ height: 72 }} />
+          <img src={logoInverse} alt="TaskConnect" className="tc-hide-sm" style={{ height: 72 }} />
+          <img src={logoMarkInverse} alt="TaskConnect" className="tc-show-sm" style={{ height: 48 }} />
           <div className="flex-1" />
           {hasSession ? (
             <Link to="/tong-quan"><Button variant="primary" size="sm">Vào Tổng quan</Button></Link>
