@@ -1,0 +1,870 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { useNavigate, useParams } from 'react-router-dom'
+import { Alert } from '@ds/components/feedback/Alert'
+import { Badge } from '@ds/components/core/Badge'
+import { Button } from '@ds/components/core/Button'
+import { Card } from '@ds/components/core/Card'
+import { Dialog } from '@ds/components/feedback/Dialog'
+import { Field } from '@ds/components/forms/Field'
+import { Icon } from '@ds/components/core/Icon'
+import { IconButton } from '@ds/components/core/IconButton'
+import { Input } from '@ds/components/forms/Input'
+import { Textarea } from '@ds/components/forms/Textarea'
+import { AppShell } from '../components/AppShell.tsx'
+import { DialogViewport } from '../components/DialogViewport.tsx'
+import { ApiError } from '../api/client.ts'
+import {
+  acceptComplaintProposal,
+  createComplaintAttachmentUploadUrl,
+  findRefundObligation,
+  listComplaintMessages,
+  listComplaintsAsPoster,
+  listComplaintsAsTasker,
+  rejectComplaintProposal,
+  requestArbitration,
+  requestRefundCheckoutLink,
+  sendComplaintMessage,
+  sendComplaintProposal,
+  updateComplaintRefundBankAccount,
+  uploadComplaintAttachment,
+  withdrawComplaint,
+} from '../api/complaint.ts'
+import type { ComplaintMessageSummary, ComplaintSummary, RefundObligationSummary } from '../api/complaint.ts'
+import { getBankAccountsForRefund } from '../api/payment.ts'
+import type { BankAccountSummary } from '../api/payment.ts'
+import { getPublicProfile } from '../api/users.ts'
+import type { PublicProfileResponse } from '../api/users.ts'
+import { getMyApplications, getTaskApplicants, resolveBookingRedirect } from '../api/tasks.ts'
+import { formatChatTime, formatVnd } from '../features/chat/chatFormat.ts'
+import { bankNameByBin } from '../api/payment.ts'
+import { SystemMessageRow } from '../features/chat/components/SystemMessageRow.tsx'
+import {
+  COMPLAINT_REASON_LABEL,
+  COMPLAINT_STATUS_LABEL,
+  COMPLAINT_STATUS_TONE,
+  TASKER_REFUND_SHARE,
+} from '../features/complaint/complaintFormat.ts'
+import { ComplaintStepIndicator } from '../features/complaint/components/ComplaintStepIndicator.tsx'
+import { ProposalReviewPanel } from '../features/complaint/components/ProposalReviewPanel.tsx'
+import { EvidenceUploader } from '../features/complaint/components/EvidenceUploader.tsx'
+import type { EvidenceFile } from '../features/complaint/components/EvidenceUploader.tsx'
+import { useComplaintSocket } from '../features/complaint/useComplaintSocket.ts'
+import { useAuthStore } from '../stores/useAuthStore.ts'
+import { useToastStore } from '../stores/useToastStore.ts'
+
+function phaseIndexFor(status: ComplaintSummary['status']): number {
+  if (status === 'NEGOTIATING') return 1
+  if (status === 'ARBITRATION') return 2
+  return 3
+}
+
+function formatShortDateTime(timestamp: string): string {
+  const d = new Date(timestamp)
+  return `${d.getDate()}/${d.getMonth() + 1} · ${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`
+}
+
+function formatDurationUntil(timestamp: string): string {
+  const now = Date.now()
+  const target = new Date(timestamp).getTime()
+  const diffMs = target - now
+  if (diffMs <= 0) return 'Đã hết hạn'
+  const hours = Math.floor(diffMs / (1000 * 60 * 60))
+  const days = Math.floor(hours / 24)
+  const remainingHours = hours % 24
+  if (days > 0) return `${days} ngày ${remainingHours} giờ`
+  return `${hours} giờ`
+}
+
+// Them 1 message vao thread, bo qua neu id da co san - can thiet vi ca .then() cua REST (gui
+// xong tra ve message luon) VA useComplaintSocket.onMessage (broadcast lai chinh message do cho
+// ca nguoi gui) deu append cung 1 message, khong dedupe se hien thi lap 2 lan.
+function appendUnique(prev: ComplaintMessageSummary[] | null, message: ComplaintMessageSummary): ComplaintMessageSummary[] {
+  if (!prev) return [message]
+  if (prev.some((m) => m.id === message.id)) return prev
+  return [...prev, message]
+}
+
+/** The 1 tin PROPOSAL trong thread khieu nai - rut gon tu PriceProposalCard.tsx (khong reactions/pin/reply vi ComplaintMessageSummary khong co cac field nay). */
+function RefundProposalCard({ message, mine, busy, agreedAmount, taskerName, onAccept, onReject }: {
+  message: ComplaintMessageSummary
+  mine: boolean
+  busy: boolean
+  agreedAmount: number | null
+  taskerName: string
+  onAccept: () => void
+  onReject: () => void
+}) {
+  const active = message.proposalStatus === 'PENDING' || message.proposalStatus === 'ACCEPTED'
+  const amount = message.proposalAmount ?? 0
+  const pct = agreedAmount && agreedAmount > 0 ? Math.round((amount / agreedAmount) * 100) : null
+  const taskerShare = Math.round(amount * TASKER_REFUND_SHARE)
+  const platformShare = amount - taskerShare
+  return (
+    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+      <div
+        style={{
+          maxWidth: '84%',
+          border: `var(--bw) solid ${active ? 'var(--amber-400)' : 'var(--border)'}`,
+          background: active ? 'var(--money-tint)' : 'var(--surface-card)',
+          borderRadius: 'var(--r-lg)',
+          padding: 'var(--sp-4)',
+          opacity: active ? 1 : 0.85,
+        }}
+      >
+        <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 'var(--sp-2)' }}>
+          <span className="tc-label" style={{ color: active ? 'var(--amber-700)' : undefined }}>
+            {mine ? 'Bạn đề xuất hoàn tiền' : 'Đề xuất hoàn tiền'}
+          </span>
+          <Badge tone={message.proposalStatus === 'ACCEPTED' ? 'success' : message.proposalStatus === 'REJECTED' ? 'danger' : message.proposalStatus === 'SUPERSEDED' ? 'neutral' : 'warning'}>
+            {message.proposalStatus === 'ACCEPTED' ? 'Đã chấp nhận' : message.proposalStatus === 'REJECTED' ? 'Đã từ chối' : message.proposalStatus === 'SUPERSEDED' ? 'Đã thay thế' : 'Đang chờ'}
+          </Badge>
+        </div>
+        <span className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', color: active ? 'var(--amber-700)' : 'var(--text-muted)' }}>
+          {formatVnd(amount)}
+        </span>
+        {pct != null && (
+          <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+            {pct}% cho người đăng việc
+          </p>
+        )}
+        {amount > 0 && (
+          <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+            {taskerName} trả {formatVnd(taskerShare)} · TaskConnect hoàn {formatVnd(platformShare)} phí
+          </p>
+        )}
+        {message.body && <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', marginTop: 4, lineHeight: 1.55 }}>{message.body}</p>}
+        {message.proposalStatus === 'PENDING' && !mine && (
+          <div className="flex gap-2 flex-wrap" style={{ marginTop: 'var(--sp-3)' }}>
+            <Button size="sm" icon="check" disabled={busy} onClick={onAccept}>Đồng ý {formatVnd(amount)}</Button>
+            <Button variant="secondary" size="sm" icon="x" disabled={busy} onClick={onReject}>Từ chối</Button>
+          </div>
+        )}
+        <p className="tc-num" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 'var(--sp-2)' }}>
+          Gửi {formatChatTime(message.createdAt)}
+        </p>
+      </div>
+    </div>
+  )
+}
+
+function ChatBubble({ message, mine }: { message: ComplaintMessageSummary; mine: boolean }) {
+  return (
+    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+      <div
+        style={{
+          maxWidth: '72%',
+          background: mine ? 'var(--brand-tint)' : 'var(--surface-card)',
+          border: 'var(--bw-hair) solid var(--border-subtle)',
+          borderRadius: 'var(--r-lg)',
+          padding: 'var(--sp-3) var(--sp-4)',
+        }}
+      >
+        {message.body && <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55 }}>{message.body}</p>}
+        {message.attachments.length > 0 && (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--sp-2)', marginTop: 'var(--sp-2)' }}>
+            {message.attachments.map((a) => (
+              a.fileType === 'VIDEO'
+                ? <video key={a.id} src={a.fileUrl} controls style={{ width: '100%', borderRadius: 'var(--r-sm)' }} />
+                : <a key={a.id} href={a.fileUrl} target="_blank" rel="noreferrer"><img src={a.fileUrl} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 'var(--r-sm)' }} /></a>
+            ))}
+          </div>
+        )}
+        <p className="tc-num" style={{ margin: 0, marginTop: 4, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{formatChatTime(message.createdAt)}</p>
+      </div>
+    </div>
+  )
+}
+
+function EvidenceRequestRow({ message, isTarget, onAnswer }: { message: ComplaintMessageSummary; isTarget: boolean; onAnswer: () => void }) {
+  return (
+    <Card tone="sunken" padding="var(--sp-4)">
+      <div className="flex items-start gap-3">
+        <Icon name="search" size={18} style={{ color: 'var(--text-muted)', marginTop: 2 }} />
+        <div className="flex flex-col gap-1" style={{ flex: 1 }}>
+          <strong style={{ fontSize: 'var(--fs-sm)' }}>Admin yêu cầu bổ sung bằng chứng</strong>
+          {message.body && <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)' }}>{message.body}</p>}
+          {message.evidenceRequestDueAt && (
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Hạn trả lời: {formatChatTime(message.evidenceRequestDueAt)}</span>
+          )}
+          {isTarget && !message.evidenceRequestAnswered && (
+            <Button size="sm" variant="secondary" icon="upload" onClick={onAnswer} style={{ marginTop: 'var(--sp-2)', alignSelf: 'flex-start' }}>
+              Bổ sung bằng chứng
+            </Button>
+          )}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
+/**
+ * Man chi tiet 1 khieu nai (/khieu-nai/:id, screen 03/04/05) - thread thuong luong/phan xu, dung
+ * chung cho Poster va Tasker. Khong co GET /complaints/{id} rieng (xem ComplaintController.java),
+ * nen fetch qua listComplaintsAsPoster()/listComplaintsAsTasker() (dung endpoint theo
+ * activeRole, giong KhieuNaiListPage.tsx) roi tim theo id - giu tuoi qua useComplaintSocket
+ * (onStatusChange) va qua ComplaintSummary tra ve tu cac action (accept/reject/withdraw/arbitration).
+ */
+export function KhieuNaiDetailPage() {
+  const { complaintId } = useParams<{ complaintId: string }>()
+  const navigate = useNavigate()
+  const pushToast = useToastStore((state) => state.pushToast)
+  const activeRole = useAuthStore((state) => state.activeRole)
+  const viewerAccountId = useAuthStore((state) => state.session?.account.id) ?? ''
+
+  const isPoster = activeRole === 'poster'
+
+  const [complaint, setComplaint] = useState<ComplaintSummary | null>(null)
+  const [counterpart, setCounterpart] = useState<PublicProfileResponse | null>(null)
+  const [viewerProfile, setViewerProfile] = useState<PublicProfileResponse | null>(null)
+  const [messages, setMessages] = useState<ComplaintMessageSummary[] | null>(null)
+  const [obligation, setObligation] = useState<RefundObligationSummary | null>(null)
+  const [agreedAmount, setAgreedAmount] = useState<number | null>(null)
+  const [bookingCompletedAt, setBookingCompletedAt] = useState<string | null>(null)
+  const [bankAccounts, setBankAccounts] = useState<BankAccountSummary[] | null>(null)
+  const [changingBank, setChangingBank] = useState(false)
+  const [loadError, setLoadError] = useState('')
+
+  const [body, setBody] = useState('')
+  const [sending, setSending] = useState(false)
+  const [actionBusy, setActionBusy] = useState(false)
+  const [proposeOpen, setProposeOpen] = useState(false)
+  const [proposeAmount, setProposeAmount] = useState('')
+  const [proposeNote, setProposeNote] = useState('')
+  const [reviewingProposal, setReviewingProposal] = useState<ComplaintMessageSummary | null>(null)
+  const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false)
+  const [evidenceTarget, setEvidenceTarget] = useState<ComplaintMessageSummary | null>(null)
+  const [evidenceFiles, setEvidenceFiles] = useState<EvidenceFile[]>([])
+  const [attachDialogOpen, setAttachDialogOpen] = useState(false)
+  const [attachFiles, setAttachFiles] = useState<EvidenceFile[]>([])
+  const listRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    if (!complaintId) return
+    const load = activeRole === 'tasker' ? listComplaintsAsTasker : listComplaintsAsPoster
+    load()
+      .then((list) => {
+        const found = list.find((c) => c.id === complaintId) ?? null
+        setComplaint(found)
+        if (!found) setLoadError('Không tìm thấy khiếu nại này.')
+      })
+      .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được khiếu nại.'))
+    listComplaintMessages(complaintId).then(setMessages).catch(() => setMessages([]))
+    findRefundObligation(complaintId).then(setObligation).catch(() => setObligation(null))
+  }, [complaintId, activeRole])
+
+  useEffect(() => {
+    if (!complaint) return
+    const counterpartId = activeRole === 'tasker' ? complaint.posterId : complaint.taskerId
+    getPublicProfile(counterpartId).then(setCounterpart).catch(() => setCounterpart(null))
+    if (!isPoster) {
+      getPublicProfile(viewerAccountId).then(setViewerProfile).catch(() => setViewerProfile(null))
+    }
+    resolveBookingRedirect(complaint.bookingId)
+      .then(({ taskId, applicationId }): Promise<{ agreedPriceAmount: number | null; bookingCompletedAt: string | null } | undefined> =>
+        isPoster
+          ? getTaskApplicants(taskId).then((applicants) => applicants.find((a) => a.id === applicationId))
+          : getMyApplications().then((applications) => applications.find((a) => a.applicationId === applicationId)),
+      )
+      .then((app) => {
+        if (app) {
+          setAgreedAmount(app.agreedPriceAmount)
+          setBookingCompletedAt(app.bookingCompletedAt ?? null)
+        }
+      })
+      .catch((error) => {
+        console.error('Không tải được thông tin giải ngân của khiếu nại.', error)
+        setAgreedAmount(null)
+        setBookingCompletedAt(null)
+      })
+    if (isPoster) {
+      getBankAccountsForRefund().then(setBankAccounts).catch(() => setBankAccounts([]))
+    }
+  }, [complaint, activeRole, isPoster, viewerAccountId])
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
+  }, [messages])
+
+  useComplaintSocket({
+    complaintId: complaintId ?? null,
+    onMessage: (message) => setMessages((prev) => appendUnique(prev, message)),
+    onStatusChange: (next) => setComplaint(next),
+  })
+
+  const mine = (message: ComplaintMessageSummary) => message.senderAccountId === viewerAccountId
+  const isNegotiating = complaint?.status === 'NEGOTIATING'
+  const isArbitration = complaint?.status === 'ARBITRATION'
+  const isOpen = isNegotiating || isArbitration
+  const taskerName = isPoster ? (counterpart?.fullName ?? 'Tasker') : (viewerProfile?.fullName ?? 'Tasker')
+  const posterName = isPoster ? (viewerProfile?.fullName ?? 'Bạn') : (counterpart?.fullName ?? 'Người đăng việc')
+  const refundBankLabel = useMemo(() => {
+    const account = bankAccounts?.find((a) => a.id === complaint?.refundBankAccountId)
+    return account ? `${bankNameByBin(account.bankBin)} ${account.maskedAccountNumber}` : null
+  }, [bankAccounts, complaint?.refundBankAccountId])
+
+  const pendingMyProposal = useMemo(
+    () => (messages ?? []).some((m) => m.messageType === 'PROPOSAL' && m.proposalStatus === 'PENDING' && mine(m)),
+    [messages, viewerAccountId],
+  )
+
+  const handleSend = () => {
+    if (!complaintId || (!body.trim() && attachFiles.length === 0)) return
+    setSending(true)
+    ;(async () => {
+      const urls: string[] = []
+      for (const item of attachFiles) {
+        const { uploadUrl, objectKey } = await createComplaintAttachmentUploadUrl(complaintId, item.file.type, item.kind)
+        await uploadComplaintAttachment(uploadUrl, item.file)
+        urls.push(objectKey)
+      }
+      const message = await sendComplaintMessage(complaintId, body.trim() || '', urls)
+      setMessages((prev) => appendUnique(prev, message))
+      setBody('')
+      setAttachFiles([])
+    })()
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Gửi tin nhắn thất bại.'))
+      .finally(() => setSending(false))
+  }
+
+  const handleSendAttachments = () => {
+    if (!complaintId || attachFiles.length === 0) return
+    setActionBusy(true)
+    ;(async () => {
+      const urls: string[] = []
+      for (const item of attachFiles) {
+        const { uploadUrl, objectKey } = await createComplaintAttachmentUploadUrl(complaintId, item.file.type, item.kind)
+        await uploadComplaintAttachment(uploadUrl, item.file)
+        urls.push(objectKey)
+      }
+      const message = await sendComplaintMessage(complaintId, body.trim() || '', urls)
+      setMessages((prev) => appendUnique(prev, message))
+      setAttachDialogOpen(false)
+      setAttachFiles([])
+      if (body.trim()) setBody('')
+    })()
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Gửi tệp đính kèm thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handlePropose = (amountVnd: number, note: string) => {
+    if (!complaintId) return
+    setActionBusy(true)
+    sendComplaintProposal(complaintId, amountVnd, note || undefined)
+      .then((message) => { setMessages((prev) => appendUnique(prev, message)); setProposeOpen(false); setProposeAmount(''); setProposeNote('') })
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Gửi đề xuất thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleAcceptProposal = (messageId: string) => {
+    if (!complaintId) return
+    setActionBusy(true)
+    acceptComplaintProposal(complaintId, messageId)
+      .then((next) => {
+        setComplaint(next)
+        setMessages((prev) => prev?.map((m) => (m.id === messageId ? { ...m, proposalStatus: 'ACCEPTED' } : m)) ?? prev)
+      })
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Thao tác thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleConfirmAcceptProposal = () => {
+    if (!reviewingProposal) return
+    handleAcceptProposal(reviewingProposal.id)
+    setReviewingProposal(null)
+  }
+
+  const handleRejectProposal = (messageId: string) => {
+    if (!complaintId) return
+    setActionBusy(true)
+    rejectComplaintProposal(complaintId, messageId)
+      .then(() => setMessages((prev) => prev?.map((m) => (m.id === messageId ? { ...m, proposalStatus: 'REJECTED' } : m)) ?? prev))
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Thao tác thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleRequestArbitration = () => {
+    if (!complaintId) return
+    setActionBusy(true)
+    requestArbitration(complaintId)
+      .then(setComplaint)
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Thao tác thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleWithdraw = () => {
+    if (!complaintId) return
+    setActionBusy(true)
+    withdrawComplaint(complaintId)
+      .then(() => { setWithdrawConfirmOpen(false); navigate('/khieu-nai') })
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Rút khiếu nại thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleRequestCheckoutLink = () => {
+    if (!complaintId) return
+    setActionBusy(true)
+    requestRefundCheckoutLink(complaintId)
+      .then((ob) => { setObligation(ob); if (ob.checkoutUrl) window.location.href = ob.checkoutUrl })
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Không tạo được link thanh toán.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleSendEvidence = () => {
+    if (!complaintId || !evidenceTarget) return
+    setActionBusy(true)
+    ;(async () => {
+      const urls: string[] = []
+      for (const item of evidenceFiles) {
+        const { uploadUrl, objectKey } = await createComplaintAttachmentUploadUrl(complaintId, item.file.type, item.kind)
+        await uploadComplaintAttachment(uploadUrl, item.file)
+        urls.push(objectKey)
+      }
+      const message = await sendComplaintMessage(complaintId, 'Bằng chứng bổ sung theo yêu cầu Admin', urls)
+      setMessages((prev) => appendUnique(prev?.map((m) => (m.id === evidenceTarget.id ? { ...m, evidenceRequestAnswered: true } : m)) ?? null, message))
+      setEvidenceTarget(null)
+      setEvidenceFiles([])
+    })()
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Gửi bằng chứng thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleChangeBankAccount = (bankAccountId: string) => {
+    if (!complaintId) return
+    setActionBusy(true)
+    updateComplaintRefundBankAccount(complaintId, bankAccountId)
+      .then((updated) => {
+        setComplaint(updated)
+        setChangingBank(false)
+        pushToast('success', 'Đã đổi tài khoản nhận hoàn tiền.')
+      })
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Đổi tài khoản thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  if (loadError) {
+    return (
+      <AppShell navValue="complaints" title="Khiếu nại">
+        <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>
+      </AppShell>
+    )
+  }
+
+  if (!complaint || messages == null) {
+    return (
+      <AppShell navValue="complaints" title="Khiếu nại">
+        <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Đang tải…</p>
+      </AppShell>
+    )
+  }
+
+  return (
+    <AppShell navValue="complaints" title="Khiếu nại" subtitle={counterpart?.fullName ?? undefined}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-6)', alignItems: 'flex-start' }}>
+        <div className="flex flex-col gap-4" style={{ flex: '1 1 600px', minWidth: 0 }}>
+          <Card padding="var(--sp-5)">
+            <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 'var(--sp-4)' }}>
+              <strong>{COMPLAINT_REASON_LABEL[complaint.reason]}</strong>
+              <Badge tone={COMPLAINT_STATUS_TONE[complaint.status]}>{COMPLAINT_STATUS_LABEL[complaint.status]}</Badge>
+            </div>
+            <ComplaintStepIndicator
+              current={phaseIndexFor(complaint.status)}
+              meta={[
+                formatShortDateTime(complaint.createdAt),
+                isNegotiating && complaint.negotiationExpiresAt
+                  ? `Còn ${formatDurationUntil(complaint.negotiationExpiresAt)}`
+                  : null,
+                'Nếu chưa thống nhất',
+                null,
+              ]}
+            />
+            {complaint.status === 'RESOLVED' && complaint.verdictReason && (
+              <Alert tone="info" title="Kết luận của Admin" style={{ marginTop: 'var(--sp-4)' }}>
+                {complaint.verdictReason}
+                {complaint.verdictRefundAmount != null && <> — Hoàn {formatVnd(complaint.verdictRefundAmount)}.</>}
+              </Alert>
+            )}
+            {complaint.status === 'REJECTED' && complaint.verdictReason && (
+              <Alert tone="warning" title="Khiếu nại bị từ chối" style={{ marginTop: 'var(--sp-4)' }}>{complaint.verdictReason}</Alert>
+            )}
+          </Card>
+
+          {reviewingProposal ? (
+            <ProposalReviewPanel
+              proposal={reviewingProposal}
+              posterName={posterName}
+              taskerName={taskerName}
+              proposerIsPoster={reviewingProposal.senderAccountId === complaint.posterId}
+              bankAccountLabel={refundBankLabel}
+              busy={actionBusy}
+              onBack={() => setReviewingProposal(null)}
+              onCounterPropose={() => { setReviewingProposal(null); setProposeOpen(true) }}
+              onAccept={handleConfirmAcceptProposal}
+            />
+          ) : (
+          <Card padding="0" style={{ display: 'flex', flexDirection: 'column', height: 520 }}>
+            <div ref={listRef} className="flex flex-col gap-3" style={{ flex: 1, overflowY: 'auto', padding: 'var(--sp-5)' }}>
+              {messages.length === 0 && (
+                <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', textAlign: 'center' }}>Chưa có tin nhắn nào.</p>
+              )}
+              {messages.map((message) => {
+                if (message.messageType === 'SYSTEM') {
+                  return <SystemMessageRow key={message.id} body={message.body ?? ''} createdAt={message.createdAt} />
+                }
+                if (message.messageType === 'PROPOSAL') {
+                  return (
+                    <RefundProposalCard
+                      key={message.id}
+                      message={message}
+                      mine={mine(message)}
+                      busy={actionBusy}
+                      agreedAmount={agreedAmount}
+                      taskerName={taskerName}
+                      onAccept={() => setReviewingProposal(message)}
+                      onReject={() => handleRejectProposal(message.id)}
+                    />
+                  )
+                }
+                if (message.messageType === 'EVIDENCE_REQUEST') {
+                  return (
+                    <EvidenceRequestRow
+                      key={message.id}
+                      message={message}
+                      isTarget={message.evidenceRequestTargetUserId === viewerAccountId}
+                      onAnswer={() => setEvidenceTarget(message)}
+                    />
+                  )
+                }
+                return <ChatBubble key={message.id} message={message} mine={mine(message)} />
+              })}
+            </div>
+            {isOpen && (
+              <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', padding: 'var(--sp-4) var(--sp-5)' }}>
+                <div className="flex gap-2 items-center">
+                  <IconButton
+                    icon="paperclip"
+                    label="Đính kèm"
+                    title="Đính kèm ảnh/video"
+                    size="sm"
+                    variant="ghost"
+                    disabled={sending || actionBusy}
+                    onClick={() => setAttachDialogOpen(true)}
+                  />
+                  {isNegotiating && (
+                    <IconButton
+                      icon="hand-coins"
+                      label="Kèm đề xuất hoàn tiền"
+                      title="Kèm đề xuất hoàn tiền"
+                      size="sm"
+                      variant="ghost"
+                      disabled={pendingMyProposal || actionBusy || sending}
+                      onClick={() => setProposeOpen(true)}
+                    />
+                  )}
+                  <div className="flex-1" style={{ minWidth: 0 }}>
+                    <Input
+                      placeholder="Nhập tin nhắn…"
+                      value={body}
+                      onChange={(e) => setBody(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && !sending && (body.trim() || attachFiles.length > 0)) handleSend() }}
+                      disabled={sending}
+                    />
+                  </div>
+                  <Button icon="send" disabled={sending || (!body.trim() && attachFiles.length === 0)} onClick={handleSend}>Gửi</Button>
+                </div>
+                {attachFiles.length > 0 && (
+                  <div className="flex gap-2 items-center flex-wrap" style={{ marginTop: 'var(--sp-2)', padding: 'var(--sp-2)', background: 'var(--paper-1)', borderRadius: 'var(--r-md)' }}>
+                    <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{attachFiles.length} tệp đính kèm</span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachFiles([])}
+                      style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+                    >
+                      Xoá
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+          </Card>
+          )}
+        </div>
+
+        <div className="flex flex-col gap-4" style={{ flex: '0 1 340px', minWidth: 280, position: 'sticky', top: 'var(--sp-5)' }}>
+          {agreedAmount != null && bookingCompletedAt && (
+            <Card padding="var(--sp-5)">
+              <div className="tc-label flex items-center gap-2" style={{ marginBottom: 'var(--sp-2)' }}>
+                <Icon name="hand-coins" size={15} />
+                Đã giải ngân {formatShortDateTime(bookingCompletedAt)}
+              </div>
+              <p className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', margin: 'var(--sp-2) 0' }}>
+                {formatVnd(agreedAmount)}
+              </p>
+              <p style={{ margin: '0 0 var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                {taskerName} đã nhận {formatVnd(Math.round(agreedAmount * TASKER_REFUND_SHARE))} sau phí. Nếu có hoàn tiền, {taskerName} trả phần của mình, TaskConnect hoàn phần phí tương ứng.
+              </p>
+              {bankAccounts && bankAccounts.length > 0 && (() => {
+                const account = bankAccounts.find((a) => a.id === complaint.refundBankAccountId)
+                return account ? (
+                  <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', paddingTop: 'var(--sp-3)' }}>
+                    {!changingBank && (
+                      <div className="flex items-center gap-3">
+                        <span
+                          style={{
+                            width: 36,
+                            height: 36,
+                            flex: 'none',
+                            borderRadius: 'var(--r-md)',
+                            background: 'var(--brand-tint)',
+                            color: 'var(--teal-700)',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                          }}
+                        >
+                          <Icon name="landmark" size={18} />
+                        </span>
+                        <span className="flex flex-col" style={{ flex: 1, minWidth: 0 }}>
+                          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Nhận hoàn tiền vào</span>
+                          <span style={{ fontWeight: 'var(--fw-bold)', color: 'var(--text-heading)', fontSize: 'var(--fs-sm)' }}>
+                            {bankNameByBin(account.bankBin)} {account.maskedAccountNumber}
+                          </span>
+                        </span>
+                        {isPoster && (
+                          <button
+                            type="button"
+                            onClick={() => setChangingBank(true)}
+                            disabled={actionBusy}
+                            style={{ fontSize: 'var(--fs-xs)', fontWeight: 'var(--fw-semibold)', color: 'var(--text-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0, textDecoration: 'underline', textUnderlineOffset: 3 }}
+                          >
+                            Đổi
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {changingBank && (
+                      <div className="flex flex-col gap-2">
+                        {bankAccounts.map((b) => (
+                          <div
+                            key={b.id}
+                            onClick={() => handleChangeBankAccount(b.id)}
+                            style={{
+                              cursor: 'pointer',
+                              border: `var(--bw) solid ${b.id === complaint.refundBankAccountId ? 'var(--brand)' : 'var(--border)'}`,
+                              background: b.id === complaint.refundBankAccountId ? 'var(--brand-tint)' : 'var(--surface-card)',
+                              borderRadius: 'var(--r-md)',
+                              padding: 'var(--sp-2) var(--sp-3)',
+                              fontSize: 'var(--fs-sm)',
+                            }}
+                          >
+                            {bankNameByBin(b.bankBin)} {b.maskedAccountNumber}
+                          </div>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setChangingBank(false)}
+                          style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0, alignSelf: 'flex-start' }}
+                        >
+                          Huỷ
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : null
+              })()}
+            </Card>
+          )}
+
+          {complaint.negotiationExpiresAt && isNegotiating && (
+            <Card padding="var(--sp-5)">
+              <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>HẠN THƯƠNG LƯỢNG</div>
+              <p className="tc-num" style={{ fontSize: 'var(--fs-lg)', fontWeight: 'var(--fw-black)', margin: '0 0 var(--sp-2)' }}>
+                {formatDurationUntil(complaint.negotiationExpiresAt)}
+              </p>
+              <p style={{ margin: '0 0 var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                Đến {formatChatTime(complaint.negotiationExpiresAt)}. Nếu hai bên chưa thống nhất, hồ sơ tự chuyển sang phòng phân xử có Admin tham gia. Admin ra phán quyết trong 24 giờ.
+              </p>
+              <Button
+                variant="secondary"
+                icon="gavel"
+                disabled={actionBusy}
+                onClick={handleRequestArbitration}
+                block
+              >
+                Mời Admin phân xử ngay
+              </Button>
+            </Card>
+          )}
+
+          <Card padding="var(--sp-5)">
+            <div className="tc-label" style={{ marginBottom: 'var(--sp-3)' }}>HỒ SƠ</div>
+            <div className="flex flex-col gap-2" style={{ fontSize: 'var(--fs-sm)' }}>
+              <div className="flex justify-between gap-2">
+                <span style={{ color: 'var(--text-muted)' }}>Người khiếu nại</span>
+                <span style={{ fontWeight: 'var(--fw-medium)' }}>{isPoster ? 'Bạn' : (counterpart?.fullName ?? '—')}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span style={{ color: 'var(--text-muted)' }}>Bị khiếu nại</span>
+                <span style={{ fontWeight: 'var(--fw-medium)' }}>{isPoster ? (counterpart?.fullName ?? '—') : 'Bạn'}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span style={{ color: 'var(--text-muted)' }}>Gửi lúc</span>
+                <span style={{ fontWeight: 'var(--fw-medium)' }}>{formatChatTime(complaint.createdAt)}</span>
+              </div>
+              <div className="flex justify-between gap-2">
+                <span style={{ color: 'var(--text-muted)' }}>Bằng chứng</span>
+                <span style={{ fontWeight: 'var(--fw-medium)' }}>
+                  {(() => {
+                    const count = messages?.reduce((sum, m) => sum + m.attachments.length, 0) ?? 0
+                    return count > 0 ? `${count} tệp` : '—'
+                  })()}
+                </span>
+              </div>
+              {bankAccounts && bankAccounts.length > 0 && (() => {
+                const account = bankAccounts.find((a) => a.id === complaint.refundBankAccountId)
+                return account ? (
+                  <div className="flex justify-between gap-2">
+                    <span style={{ color: 'var(--text-muted)' }}>Nhận hoàn vào</span>
+                    <span style={{ fontWeight: 'var(--fw-medium)' }}>{bankNameByBin(account.bankBin)} {account.maskedAccountNumber}</span>
+                  </div>
+                ) : null
+              })()}
+            </div>
+            {isPoster && isNegotiating && (
+              <button
+                type="button"
+                onClick={() => setWithdrawConfirmOpen(true)}
+                disabled={actionBusy}
+                style={{
+                  marginTop: 'var(--sp-3)',
+                  fontSize: 'var(--fs-sm)',
+                  color: 'var(--text-link)',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  padding: 0,
+                }}
+              >
+                Rút khiếu nại
+              </button>
+            )}
+          </Card>
+
+          {obligation && (
+            <Card tone="money" padding="var(--sp-5)">
+              <div className="tc-label">Nghĩa vụ hoàn tiền</div>
+              <p className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', margin: 'var(--sp-2) 0' }}>
+                {formatVnd(obligation.totalRefundAmount)}
+              </p>
+              <div className="flex flex-col gap-1" style={{ fontSize: 'var(--fs-sm)' }}>
+                <span>Tasker trả: {formatVnd(obligation.taskerPaymentAmount)}</span>
+                <span>TaskConnect bù: {formatVnd(obligation.platformContributionAmount)}</span>
+                <span>Hạn thanh toán: {formatChatTime(obligation.dueAt)}</span>
+              </div>
+              {!isPoster && obligation.status === 'PENDING_PAYMENT' && (
+                <Button icon="credit-card" style={{ marginTop: 'var(--sp-3)' }} disabled={actionBusy} onClick={handleRequestCheckoutLink} block>
+                  Thanh toán phần của bạn
+                </Button>
+              )}
+              {obligation.status === 'OVERDUE' && (
+                <Alert tone="danger" title="Đã quá hạn thanh toán" style={{ marginTop: 'var(--sp-3)' }}>
+                  Khoản này sẽ bị trừ vào lần giải ngân kế tiếp của Tasker.
+                </Alert>
+              )}
+            </Card>
+          )}
+        </div>
+      </div>
+
+      {proposeOpen && (
+        <DialogViewport>
+          <Dialog title="Đề xuất số tiền hoàn" subtitle="Đề xuất này gửi ngay cho đối phương trong thread này" onClose={() => setProposeOpen(false)}>
+            <div className="flex flex-col gap-4">
+              <Field label="Số tiền muốn đề xuất" required>
+                <Input numeric inputMode="numeric" placeholder="0" value={proposeAmount} onChange={(e) => setProposeAmount(e.target.value.replace(/\D/g, ''))} disabled={actionBusy} />
+              </Field>
+              {Number(proposeAmount) > 0 && (
+                <Card tone="money" padding="var(--sp-4)">
+                  <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Nếu đối phương chấp thuận</div>
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div>
+                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{taskerName} trả</span>
+                      <p className="tc-num" style={{ margin: '2px 0 0', fontSize: 'var(--fs-lg)', fontWeight: 'var(--fw-black)', color: 'var(--amber-700)' }}>
+                        {formatVnd(Math.round(Number(proposeAmount) * TASKER_REFUND_SHARE))}
+                      </p>
+                    </div>
+                    <Icon name="repeat" size={16} style={{ color: 'var(--amber-700)' }} />
+                    <div>
+                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>TaskConnect hoàn phí</span>
+                      <p className="tc-num" style={{ margin: '2px 0 0', fontSize: 'var(--fs-lg)', fontWeight: 'var(--fw-black)', color: 'var(--amber-700)' }}>
+                        {formatVnd(Number(proposeAmount) - Math.round(Number(proposeAmount) * TASKER_REFUND_SHARE))}
+                      </p>
+                    </div>
+                  </div>
+                </Card>
+              )}
+              <Field label="Lời nhắn">
+                <Textarea rows={3} value={proposeNote} onChange={(e) => setProposeNote(e.target.value)} disabled={actionBusy} />
+              </Field>
+              <div className="flex gap-3 justify-end">
+                <Button variant="secondary" onClick={() => setProposeOpen(false)} disabled={actionBusy}>Huỷ</Button>
+                <Button variant="money" icon="hand-coins" disabled={actionBusy || !proposeAmount} onClick={() => handlePropose(Number(proposeAmount), proposeNote.trim())}>
+                  {actionBusy ? 'Đang gửi…' : 'Gửi đề xuất'}
+                </Button>
+              </div>
+            </div>
+          </Dialog>
+        </DialogViewport>
+      )}
+
+      {withdrawConfirmOpen && (
+        <DialogViewport>
+          <Dialog
+            title="Rút khiếu nại này?"
+            subtitle="Khiếu nại sẽ đóng lại và bạn không thể mở lại cho cùng booking này."
+            onClose={() => setWithdrawConfirmOpen(false)}
+            footer={(
+              <>
+                <Button variant="secondary" style={{ flex: 1 }} onClick={() => setWithdrawConfirmOpen(false)} disabled={actionBusy}>Đóng</Button>
+                <Button variant="danger" style={{ flex: 1 }} disabled={actionBusy} onClick={handleWithdraw}>
+                  {actionBusy ? 'Đang rút…' : 'Rút khiếu nại'}
+                </Button>
+              </>
+            )}
+          />
+        </DialogViewport>
+      )}
+
+      {evidenceTarget && (
+        <DialogViewport>
+          <Dialog title="Bổ sung bằng chứng" subtitle="Ảnh hoặc video gửi cho Admin xem xét" onClose={() => { setEvidenceTarget(null); setEvidenceFiles([]) }}>
+            <div className="flex flex-col gap-4">
+              <EvidenceUploader files={evidenceFiles} onChange={setEvidenceFiles} disabled={actionBusy} />
+              <div className="flex gap-3 justify-end">
+                <Button variant="secondary" onClick={() => { setEvidenceTarget(null); setEvidenceFiles([]) }} disabled={actionBusy}>Huỷ</Button>
+                <Button icon="upload" disabled={actionBusy || evidenceFiles.length === 0} onClick={handleSendEvidence}>
+                  {actionBusy ? 'Đang gửi…' : 'Gửi bằng chứng'}
+                </Button>
+              </div>
+            </div>
+          </Dialog>
+        </DialogViewport>
+      )}
+
+      {attachDialogOpen && (
+        <DialogViewport>
+          <Dialog title="Đính kèm ảnh/video" subtitle="Chọn tệp để gửi kèm tin nhắn" onClose={() => { setAttachDialogOpen(false); setAttachFiles([]) }}>
+            <div className="flex flex-col gap-4">
+              <EvidenceUploader files={attachFiles} onChange={setAttachFiles} disabled={actionBusy} />
+              <div className="flex gap-3 justify-end">
+                <Button variant="secondary" onClick={() => { setAttachDialogOpen(false); setAttachFiles([]) }} disabled={actionBusy}>Huỷ</Button>
+                <Button icon="upload" disabled={actionBusy || attachFiles.length === 0} onClick={handleSendAttachments}>
+                  {actionBusy ? 'Đang gửi…' : 'Gửi'}
+                </Button>
+              </div>
+            </div>
+          </Dialog>
+        </DialogViewport>
+      )}
+    </AppShell>
+  )
+}

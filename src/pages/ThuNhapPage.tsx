@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Badge } from '@ds/components/core/Badge'
 import { Button } from '@ds/components/core/Button'
@@ -16,6 +17,8 @@ import { StatusPill } from '@ds/components/marketplace/StatusPill'
 import { Tabs } from '@ds/components/navigation/Tabs'
 import { AppShell } from '../components/AppShell.tsx'
 import { ApiError } from '../api/client.ts'
+import { findRefundObligation, listComplaintsAsTasker } from '../api/complaint.ts'
+import type { RefundObligationSummary } from '../api/complaint.ts'
 import { bankNameByBin, COMMON_BANKS, getBankAccounts, linkBankAccount, retryWithdrawal } from '../api/payment.ts'
 import type { BankAccountSummary } from '../api/payment.ts'
 import { getMyEarnings } from '../api/tasks.ts'
@@ -23,6 +26,55 @@ import type { EarningLedgerEntry } from '../api/tasks.ts'
 import { getMyLatestKyc, getMyLatestKycDetail } from '../api/users.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
+
+/**
+ * Banner nhac Tasker con nghia vu hoan tien chua tra (sau khieu nai AGREED/RESOLVED) - khong co
+ * endpoint "danh sach nghia vu hoan tien cua Tasker" rieng (xem ComplaintController.java), nen
+ * goi listComplaintsAsTasker() roi tim tung findRefundObligation(complaintId) - chap nhan N+1
+ * vi so khieu nai cua 1 Tasker luon nho, cung quyet dinh "khong them endpoint BE moi" da dung
+ * cho KhieuNaiDetailPage.tsx.
+ */
+function useMyRefundObligations() {
+  const [obligations, setObligations] = useState<RefundObligationSummary[] | null>(null)
+
+  useEffect(() => {
+    listComplaintsAsTasker()
+      .then((complaints) => Promise.all(complaints.map((c) => findRefundObligation(c.id).catch(() => null))))
+      .then((list) => setObligations(list.filter((o): o is RefundObligationSummary => o != null)))
+      .catch(() => setObligations([]))
+  }, [])
+
+  return obligations
+}
+
+function RefundObligationBanner() {
+  const navigate = useNavigate()
+  const obligations = useMyRefundObligations()
+  const owed = (obligations ?? []).filter((o) => o.status === 'PENDING_PAYMENT' || o.status === 'OVERDUE')
+  if (owed.length === 0) return null
+
+  const hasOverdue = owed.some((o) => o.status === 'OVERDUE')
+  const totalAmount = owed.reduce((sum, o) => sum + (o.taskerPaymentAmount - o.paidAmount), 0)
+  const nearest = owed[0]
+
+  return (
+    <Alert
+      tone={hasOverdue ? 'danger' : 'warning'}
+      title={hasOverdue
+        ? `Bạn đang quá hạn hoàn tiền khiếu nại (${formatVnd(totalAmount)})`
+        : `Bạn cần thanh toán ${formatVnd(totalAmount)} hoàn tiền cho ${owed.length > 1 ? `${owed.length} khiếu nại` : '1 khiếu nại'}`}
+      action={(
+        <Button size="sm" variant="secondary" onClick={() => navigate(`/khieu-nai/${nearest.complaintId}`)}>
+          Xem và thanh toán
+        </Button>
+      )}
+    >
+      {hasOverdue
+        ? 'Quá hạn thanh toán, khoản còn thiếu sẽ bị trừ vào lần giải ngân kế tiếp của bạn.'
+        : `Hạn thanh toán gần nhất: ${new Date(nearest.dueAt).toLocaleString('vi-VN')}.`}
+    </Alert>
+  )
+}
 
 const DOT = { ok: 'var(--teal-500)', money: 'var(--amber-400)', warn: 'var(--danger)', idle: 'var(--border)' }
 
@@ -156,6 +208,7 @@ export function ThuNhapPage() {
       subtitle="Tiền công tự chuyển về tài khoản ngân hàng của bạn ngay khi người đăng xác nhận hoàn tất. Bạn không cần bấm rút."
     >
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
+      <RefundObligationBanner />
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-6)', alignItems: 'flex-start' }}>
         <div className="flex flex-col gap-4" style={{ flex: '1 1 560px', minWidth: 0 }}>

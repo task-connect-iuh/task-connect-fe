@@ -397,6 +397,13 @@ export interface TaskApplicationResponse {
   // gian tang dan, dung de suy ra banner thong bao nao dang hien tren the ung vien, xem
   // deriveApplicantBanner() o TaskCandidatesPage.tsx.
   events: TaskApplicationEventResponse[]
+  // bookingId them (module Khieu nai) - null khi hasBooking=false, nguoc lai la id that cua
+  // booking, dung de goi fileComplaint() tu TaskDetailPage.tsx (Poster truoc gio chi co
+  // hasBooking/bookingStatus, khong co id that de goi API khieu nai).
+  bookingId: string | null
+  // Moc "Xac nhan hoan tat" that cua booking - dung de dem nguoc 72h cua so mo khieu nai, null
+  // khi bookingStatus != COMPLETED.
+  bookingCompletedAt: string | null
 }
 
 // Khop vn.taskconnect.task.api.TaskApplicationEventType.java.
@@ -505,6 +512,10 @@ export interface MyApplicationResponse {
   // chua khai bao toa do trong ho so - an han muc khoang cach o ApplicationRow trong truong hop
   // nay thay vi hien gia tri sai/placeholder.
   distanceKm: number | null
+  // bookingCompletedAt them (module Khieu nai) - cung nguon du lieu voi
+  // TaskApplicationResponse.bookingCompletedAt ben phia Poster, dung cho the "DA GIAI NGAN"
+  // o KhieuNaiDetailPage.tsx.
+  bookingCompletedAt: string | null
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */
@@ -691,43 +702,72 @@ export function getPriceHistory(applicationId: string) {
 // Khop dung vn.taskconnect.task.api.ExtraCostBatchStatus.
 // Them 'EXPIRED' 2026-10-14 - batch APPROVED ma phien "Nap" lien quan het han 15 phut chua thanh
 // toan thi tu dong chuyen ve day (revert lazy, xem TaskExtraCostService.buildSummary() phia BE).
-export type ExtraCostBatchStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
+// Them 'CONFIRMED' 2026-10-31 (doi mo hinh "khoang gia + xac nhan gia thuc te", quyet dinh nguoi
+// dung) - APPROVED gio la "da duyet khoang gia, chua tinh tien", chi CONFIRMED moi tinh vao tong.
+export type ExtraCostBatchStatus = 'PENDING' | 'APPROVED' | 'CONFIRMED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
 
+// Khop dung vn.taskconnect.task.api.ExtraCostWithdrawReason (them 2026-10-31) - bat buoc khi thu
+// hoi 1 batch dang APPROVED (da duyet khoang gia), tuy chon khi con PENDING.
+export type ExtraCostWithdrawReason = 'OUT_OF_STOCK' | 'WRONG_SPEC' | 'PRICE_MISMATCH' | 'OTHER'
+
+export const EXTRA_COST_WITHDRAW_REASON_LABEL: Record<ExtraCostWithdrawReason, string> = {
+  OUT_OF_STOCK: 'Hết hàng',
+  WRONG_SPEC: 'Không đúng mẫu',
+  PRICE_MISMATCH: 'Chênh giá',
+  OTHER: 'Khác',
+}
+
+// Khop dung ExtraCostItemResponse.java - minAmount/maxAmount la khoang Tasker de xuat (bat buoc),
+// actualAmount/receiptPhotoUrl chi co gia tri sau khi Tasker "Xac nhan gia thuc te" (batch CONFIRMED).
 export interface ExtraCostItem {
   id: string
   name: string
-  amount: number
+  minAmount: number
+  maxAmount: number
+  actualAmount: number | null
   photoUrl: string | null
+  receiptPhotoUrl: string | null
 }
 
+// Khop dung ExtraCostBatchResponse.java. totalAmount chi co gia tri (khac null) khi status =
+// CONFIRMED - truoc do dung totalMinAmount/totalMaxAmount de hien khoang. confirmDeadlineAt la
+// han 6h de Tasker xac nhan gia sau khi Poster duyet khoang gia (null ngoai trang thai APPROVED).
 export interface ExtraCostBatch {
   id: string
   batchNo: number
   status: ExtraCostBatchStatus
   note: string | null
   items: ExtraCostItem[]
-  totalAmount: number
+  totalAmount: number | null
+  totalMinAmount: number
+  totalMaxAmount: number
   submittedByAccountId: string
   submittedByName: string | null
   submittedAt: string
   reviewedByAccountId: string | null
   reviewedByName: string | null
   reviewedAt: string | null
+  confirmDeadlineAt: string | null
+  confirmedAt: string | null
+  withdrawReasonCode: ExtraCostWithdrawReason | null
+  withdrawReasonNote: string | null
 }
 
 /**
  * Toan bo buc tranh tien cua 1 application sau khi ASSIGNED - chi phi chot ban dau + cac batch
- * phat sinh da duyet + batch dang cho (neu co) + so sanh voi so dang tam giu that. Khop dung
+ * da CONFIRMED (tinh vao tong) + cac batch APPROVED dang cho Tasker mua & xac nhan gia (chua
+ * tinh vao tong) + batch PENDING dang cho duyet khoang gia (neu co). Khop dung
  * ExtraCostMoneySummaryResponse.java.
  */
 export interface ExtraCostMoneySummaryResponse {
   feeBaseAmount: number
   paymentMethod: PaymentMethod
   heldAmount: number
+  confirmedBatches: ExtraCostBatch[]
   approvedBatches: ExtraCostBatch[]
   pendingBatch: ExtraCostBatch | null
-  approvedExtraTotal: number
-  // = feeBaseAmount + tong cac batch da duyet - "Tong ban phai tra".
+  confirmedExtraTotal: number
+  // = feeBaseAmount + tong cac batch da CONFIRMED - "Tong ban phai tra".
   requiredTotal: number
   // Phan con thieu so voi heldAmount hien tai (0 neu da du hoac thua) - dung hien "Can nap them" + nut "Nap".
   deltaNeeded: number
@@ -771,13 +811,16 @@ export function getMyEarnings() {
   return apiFetch<EarningLedgerEntry[]>('/tasks/applications/my-earnings')
 }
 
+// minAmount/maxAmount dung don vi dong (VND) khop dung ExtraCostItemInput.java - khac voi input
+// "nghin dong" tren UI, quy doi o ExtraCostDialog.tsx truoc khi goi submitExtraCostBatch.
 export interface ExtraCostItemInput {
   name: string
-  amount: number
+  minAmount: number
+  maxAmount: number
   photoUrl?: string
 }
 
-/** Tasker dang 1 batch chi phi phat sinh moi (co the gom nhieu khoan). */
+/** Tasker dang 1 batch chi phi phat sinh moi (co the gom nhieu khoan), moi khoan la 1 khoang gia. */
 export function submitExtraCostBatch(applicationId: string, note: string | undefined, items: ExtraCostItemInput[]) {
   return apiFetch<ExtraCostMoneySummaryResponse>(`/tasks/applications/${applicationId}/extra-costs`, {
     method: 'POST',
@@ -785,15 +828,37 @@ export function submitExtraCostBatch(applicationId: string, note: string | undef
   })
 }
 
-/** Tasker tu thu hoi mot batch do chinh minh dang, dang cho duyet. */
-export function withdrawExtraCostBatch(applicationId: string, batchId: string) {
+// Khop dung ConfirmExtraCostPriceRequest.java - Tasker xac nhan gia thuc te cho tung khoan cua 1
+// batch dang APPROVED, bat buoc anh hoa don (receiptPhotoUrl) va gia phai nam trong [min, max].
+export interface ConfirmExtraCostItemPrice {
+  itemId: string
+  actualAmount: number
+  receiptPhotoUrl: string
+}
+
+/** Tasker xac nhan gia thuc te + hoa don cho batch da duoc duyet khoang gia - chuyen batch sang CONFIRMED. */
+export function confirmExtraCostPrice(applicationId: string, batchId: string, items: ConfirmExtraCostItemPrice[]) {
   return apiFetch<ExtraCostMoneySummaryResponse>(
-    `/tasks/applications/${applicationId}/extra-costs/${batchId}/withdraw`,
-    { method: 'POST' },
+    `/tasks/applications/${applicationId}/extra-costs/${batchId}/confirm-price`,
+    { method: 'POST', body: { items } },
   )
 }
 
-/** Poster dong y mot batch chi phi phat sinh dang cho duyet. */
+// Khop dung WithdrawExtraCostBatchRequest.java - reasonCode bat buoc khi batch dang APPROVED
+// (tuy chon khi con PENDING), reasonNote bat buoc rieng khi reasonCode = 'OTHER' (validate ca 2
+// phia FE lan BE, xem TaskExtraCostService.withdraw()).
+export function withdrawExtraCostBatch(
+  applicationId: string,
+  batchId: string,
+  reason?: { reasonCode: ExtraCostWithdrawReason; reasonNote?: string },
+) {
+  return apiFetch<ExtraCostMoneySummaryResponse>(
+    `/tasks/applications/${applicationId}/extra-costs/${batchId}/withdraw`,
+    { method: 'POST', body: reason },
+  )
+}
+
+/** Poster dong y khoang gia mot batch chi phi phat sinh dang cho duyet - CHUA thanh toan ngay. */
 export function approveExtraCostBatch(applicationId: string, batchId: string) {
   return apiFetch<ExtraCostMoneySummaryResponse>(
     `/tasks/applications/${applicationId}/extra-costs/${batchId}/approve`,

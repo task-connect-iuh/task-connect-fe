@@ -46,6 +46,7 @@ import {
   applyFromInquiry,
   approveExtraCostBatch,
   confirmApplication,
+  confirmExtraCostPrice,
   getExtraCostSummary,
   getMyApplications,
   getTask,
@@ -58,8 +59,10 @@ import {
   withdrawExtraCostBatch,
 } from '../api/tasks.ts'
 import type {
+  ConfirmExtraCostItemPrice,
   ExtraCostItemInput,
   ExtraCostMoneySummaryResponse,
+  ExtraCostWithdrawReason,
   MyApplicationResponse,
   PaymentMethod,
   TaskApplicationStatus,
@@ -68,6 +71,8 @@ import type {
 } from '../api/tasks.ts'
 import { ExtraCostBreakdownCard } from '../features/tasks/components/ExtraCostBreakdownCard.tsx'
 import { ExtraCostDialog } from '../features/tasks/components/ExtraCostDialog.tsx'
+import { ConfirmExtraCostPriceDialog } from '../features/tasks/components/ConfirmExtraCostPriceDialog.tsx'
+import { WithdrawExtraCostReasonDialog } from '../features/tasks/components/WithdrawExtraCostReasonDialog.tsx'
 import { formatChatTime, formatVnd } from '../features/chat/chatFormat.ts'
 import { uploadChatAttachments, validateAttachmentSelection } from '../features/chat/attachmentUpload.ts'
 import { getSystemParameters, type SystemParametersResponse } from '../api/systemParameters.ts'
@@ -432,6 +437,10 @@ export function InboxPage() {
   const [extraCostSubmitting, setExtraCostSubmitting] = useState(false)
   const [extraCostSummary, setExtraCostSummary] = useState<ExtraCostMoneySummaryResponse | null>(null)
   const [extraCostActionBusyId, setExtraCostActionBusyId] = useState<string | null>(null)
+  const [confirmPriceBatchId, setConfirmPriceBatchId] = useState<string | null>(null)
+  const [confirmPriceBusy, setConfirmPriceBusy] = useState(false)
+  const [withdrawReasonBatchId, setWithdrawReasonBatchId] = useState<string | null>(null)
+  const [withdrawReasonBusy, setWithdrawReasonBusy] = useState(false)
 
   // Them 2026-09-26: tra loi (quote), thu hoi/tha cam xuc/ghim, va gui anh/video/file dinh kem.
   const [replyTarget, setReplyTarget] = useState<ChatMessageResponse | null>(null)
@@ -1033,6 +1042,39 @@ export function InboxPage() {
     runExtraCostAction(batchId, rejectExtraCostBatch(selectedApplicationId, batchId), 'Đã từ chối khoản chi phí phát sinh.', 'Thao tác thất bại, thử lại sau.')
   }
 
+  // Chat DTO (ExtraCostBatchCard) khong mang item id - phai tra ExtraCostBatch day du (co id tung
+  // khoan) tu extraCostSummary.approvedBatches de mo dung 2 modal duoi day (confirm gia/huy co ly do).
+  const confirmPriceBatch = extraCostSummary?.approvedBatches.find((b) => b.id === confirmPriceBatchId) ?? null
+  const withdrawReasonBatch = extraCostSummary?.approvedBatches.find((b) => b.id === withdrawReasonBatchId) ?? null
+
+  const handleSubmitConfirmPrice = (items: ConfirmExtraCostItemPrice[]) => {
+    if (!selectedApplicationId || !confirmPriceBatchId) return
+    setConfirmPriceBusy(true)
+    confirmExtraCostPrice(selectedApplicationId, confirmPriceBatchId, items)
+      .then((summary) => {
+        setExtraCostSummary(summary)
+        setConfirmPriceBatchId(null)
+        useToastStore.getState().pushToast('success', 'Đã xác nhận giá thực tế.')
+        refreshMessages(selectedApplicationId)
+      })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận giá thất bại, thử lại sau.'))
+      .finally(() => setConfirmPriceBusy(false))
+  }
+
+  const handleSubmitWithdrawReason = (reason: { reasonCode: ExtraCostWithdrawReason; reasonNote?: string }) => {
+    if (!selectedApplicationId || !withdrawReasonBatchId) return
+    setWithdrawReasonBusy(true)
+    withdrawExtraCostBatch(selectedApplicationId, withdrawReasonBatchId, reason)
+      .then((summary) => {
+        setExtraCostSummary(summary)
+        setWithdrawReasonBatchId(null)
+        useToastStore.getState().pushToast('success', 'Đã huỷ khoản chi phí phát sinh.')
+        refreshMessages(selectedApplicationId)
+      })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Huỷ thất bại, thử lại sau.'))
+      .finally(() => setWithdrawReasonBusy(false))
+  }
+
   /**
    * Poster bam "Nạp" - KHONG dung runExtraCostAction() (chi toast "thanh cong" roi dung yen) vi
    * topUpExtraCostEscrow() chi tao phien PENDING + lay checkoutUrl, CHUA thu duoc tien that -
@@ -1275,6 +1317,8 @@ export function InboxPage() {
                         onApprove={() => batchId && handleApproveExtraCost(batchId)}
                         onReject={() => batchId && handleRejectExtraCost(batchId)}
                         onWithdraw={() => batchId && handleWithdrawExtraCost(batchId)}
+                        onOpenConfirmPrice={() => batchId && setConfirmPriceBatchId(batchId)}
+                        onOpenWithdrawReason={() => batchId && setWithdrawReasonBatchId(batchId)}
                         messageActionsBusy={messageActionBusyId === message.id}
                         onReply={() => setReplyTarget(message)}
                         onReact={(emoji) => handleReactToMessage(message.id, emoji)}
@@ -1515,11 +1559,6 @@ export function InboxPage() {
                       value={formatVnd(posterFeeBase * (1 - platformFeeRate))}
                       numeric strong
                     />
-                    {selectedItem?.paymentMethod === 'FEE_ONLY_ESCROW' && (
-                      <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.55, marginTop: 'var(--sp-1)' }}>
-                        Việc này trả tiền mặt trực tiếp — hệ thống không giữ đồng nào. Sau khi nghiệm thu xong, tasker tự nộp phí nền tảng cho TaskConnect (tính trên giá chốt + chi phí phát sinh đã đồng ý, nếu có).
-                      </p>
-                    )}
                   </>
                 )}
                 {/* Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - ExtraCostBreakdownCard
@@ -1541,9 +1580,6 @@ export function InboxPage() {
                     onWithdraw={handleWithdrawExtraCost}
                   />
                 )}
-                <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-body)', lineHeight: 1.55, marginTop: 'var(--sp-3)' }}>
-                  Số trong chat chỉ là lời nói. Giá chốt chỉ đổi khi một đề xuất được bấm Đồng ý.
-                </p>
               </Card>
               <Card padding="var(--sp-5)">
                 <div className="flex items-center justify-between gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
@@ -1593,6 +1629,25 @@ export function InboxPage() {
           busy={extraCostSubmitting}
           onClose={() => setExtraCostDialogOpen(false)}
           onSubmit={handleSubmitExtraCost}
+        />
+      )}
+
+      {confirmPriceBatch && selectedApplicationId && (
+        <ConfirmExtraCostPriceDialog
+          applicationId={selectedApplicationId}
+          batch={confirmPriceBatch}
+          busy={confirmPriceBusy}
+          onClose={() => setConfirmPriceBatchId(null)}
+          onSubmit={handleSubmitConfirmPrice}
+        />
+      )}
+
+      {withdrawReasonBatch && (
+        <WithdrawExtraCostReasonDialog
+          batch={withdrawReasonBatch}
+          busy={withdrawReasonBusy}
+          onClose={() => setWithdrawReasonBatchId(null)}
+          onSubmit={handleSubmitWithdrawReason}
         />
       )}
 

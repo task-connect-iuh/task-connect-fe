@@ -685,6 +685,29 @@ export function TaskDetailPage() {
                         Hãy trao đổi qua tin nhắn trong TaskConnect để mọi thoả thuận về giá được lưu lại làm bằng chứng khi có tranh chấp.
                       </p>
                     </Card>
+                    {/* The "Gui khieu nai" (screen 01) - chi hien khi booking cua winner da
+                        COMPLETED va con trong cua so 72h (bookingCompletedAt + 72h), xem
+                        hoursLeft() ben KhieuNaiMoiPage.tsx - dung lai logic tai day de an the khi
+                        qua han, khong de Poster bam vao roi moi bao loi. */}
+                    {winner.bookingId != null && winner.bookingStatus === 'COMPLETED' && winner.bookingCompletedAt != null
+                      && (new Date(winner.bookingCompletedAt).getTime() + 72 * 60 * 60 * 1000) > Date.now() && (
+                      <Card tone="sunken" padding="var(--sp-5)">
+                        <div className="flex items-start justify-between gap-4 flex-wrap">
+                          <div>
+                            <div className="flex items-center gap-2 tc-label">
+                              <Icon name="shield-alert" size={15} />
+                              Có vấn đề với công việc này?
+                            </div>
+                            <p style={{ margin: 'var(--sp-2) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55, maxWidth: 480 }}>
+                              Bạn có thể gửi khiếu nại trong vòng 72 giờ kể từ khi xác nhận hoàn tất nếu chất lượng không đạt, làm thiếu việc, hoặc tài sản bị hư hỏng.
+                            </p>
+                          </div>
+                          <Button variant="secondary" icon="flag" onClick={() => navigate(`/viec-cua-toi/${task.id}/khieu-nai/moi`)}>
+                            Gửi khiếu nại
+                          </Button>
+                        </div>
+                      </Card>
+                    )}
                   </>
                 ) : (
                   <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
@@ -810,7 +833,7 @@ export function TaskDetailPage() {
                     </p>
                     <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
                     <DataRow label="Giá đã chốt · đã tạm giữ" value={formatVnd(extraCostSummary.feeBaseAmount)} numeric />
-                    <DataRow label="Phát sinh đã đồng ý" value={`+${formatVnd(extraCostSummary.approvedExtraTotal)}`} numeric />
+                    <DataRow label="Phát sinh đã xác nhận" value={`+${formatVnd(extraCostSummary.confirmedExtraTotal)}`} numeric />
                     <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', margin: 'var(--sp-3) 0' }} />
                     <DataRow label="Còn phải trả thêm" value={formatVnd(extraCostSummary.deltaNeeded)} numeric strong />
                   </Card>

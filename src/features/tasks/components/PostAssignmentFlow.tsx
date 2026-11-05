@@ -14,6 +14,7 @@ import { DirectionsModal } from '../../../components/DirectionsModal.tsx'
 import {
   approveExtraCostBatch,
   confirmApplicationCompletion,
+  confirmExtraCostPrice,
   getExtraCostSummary,
   getPlatformFeeObligation,
   markBookingArrived,
@@ -28,8 +29,10 @@ import {
 } from '../../../api/tasks.ts'
 import type {
   BookingStatus,
+  ConfirmExtraCostItemPrice,
   ExtraCostItemInput,
   ExtraCostMoneySummaryResponse,
+  ExtraCostWithdrawReason,
   PlatformFeeObligationSummary,
 } from '../../../api/tasks.ts'
 import {
@@ -55,6 +58,8 @@ import type { ReviewPairResponse } from '../../../api/reviews.ts'
 import { RescheduleProposalDialog } from '../../chat/components/RescheduleProposalDialog.tsx'
 import { ExtraCostBreakdownCard } from './ExtraCostBreakdownCard.tsx'
 import { ExtraCostDialog } from './ExtraCostDialog.tsx'
+import { ConfirmExtraCostPriceDialog } from './ConfirmExtraCostPriceDialog.tsx'
+import { WithdrawExtraCostReasonDialog } from './WithdrawExtraCostReasonDialog.tsx'
 import { LiveTaskerMap } from './LiveTaskerMap.tsx'
 
 type Stage = 'booked' | 'working' | 'review' | 'payout' | 'rated'
@@ -119,11 +124,13 @@ function initialTravelStatusFor(bookingStatus: BookingStatus): TravelStatus {
 // ngay tu luc CONFIRMED (confirm() giu tien truoc khi luu Booking) nen "Tam giu" (2) duoc tick
 // xanh ngay, khong dung lai o active cho ca 3 sub-stage nay (di chuyen/bat dau lam/cho nghiem
 // thu deu la "dang thuc hien" tu goc nhin cua ca 2 ben, khong co buoc lifecycle rieng o backend).
-// 'payout' -> 5 (2026-10-14, sua lai): giai ngan that da xong NGAY khi vao stage nay (cung
-// transaction voi Task chuyen COMPLETED), nen buoc dang mo la "Danh gia" (active, chua tick).
+// 'payout' -> 4 (2026-11-01, sua lai theo yeu cau nguoi dung: tracker dang nhay thang qua
+// "Giai ngan" sang thang "Danh gia", khong cho nguoi xem thay duoc buoc nay dang dien ra -
+// giu buoc "Giai ngan" lam active ngay sau khi vao stage nay, du giai ngan that da xong NGAY
+// trong cung transaction voi Task chuyen COMPLETED).
 // 'rated' -> 6 (vuot chi so buoc cuoi 5): CA HAI ben da cong khai danh gia, LifecycleTracker tu
 // tick het moi buoc ke ca "Danh gia" - khop lifecycleStepFor(CLOSED) o MyTasksPage.tsx.
-const STAGE_STEP: Record<Stage, number> = { booked: 3, working: 3, review: 3, payout: 5, rated: 6 }
+const STAGE_STEP: Record<Stage, number> = { booked: 3, working: 3, review: 3, payout: 4, rated: 6 }
 
 const RATE_TAGS: Record<'POSTER' | 'TASKER', string[]> = {
   POSTER: ['Đúng giờ', 'Báo giá rõ trước khi làm', 'Làm việc cẩn thận', 'Dọn dẹp sạch sẽ'],
@@ -398,6 +405,44 @@ export function PostAssignmentFlow({
       .finally(() => setExtraCostActionBusyId(null))
   }
 
+  // Tasker (role nay khong co man hinh chat nhung o PostAssignmentFlow) mo 2 modal "Xac nhan gia
+  // thuc te"/"Huy khoan nay" (mo hinh khoang gia + xac nhan, them 2026-10-31) - tra dung
+  // ExtraCostBatch day du (co id tung khoan) tu extraCostSummary.approvedBatches theo batchId,
+  // giong cach InboxPage.tsx lam (chat DTO khong mang item id, nhung o day khong co chat DTO nen
+  // chi can tra truc tiep tu summary).
+  const [confirmPriceBatchId, setConfirmPriceBatchId] = useState<string | null>(null)
+  const [confirmPriceBusy, setConfirmPriceBusy] = useState(false)
+  const [withdrawReasonBatchId, setWithdrawReasonBatchId] = useState<string | null>(null)
+  const [withdrawReasonBusy, setWithdrawReasonBusy] = useState(false)
+  const confirmPriceBatch = extraCostSummary?.approvedBatches.find((b) => b.id === confirmPriceBatchId) ?? null
+  const withdrawReasonBatch = extraCostSummary?.approvedBatches.find((b) => b.id === withdrawReasonBatchId) ?? null
+
+  const handleSubmitConfirmPrice = (items: ConfirmExtraCostItemPrice[]) => {
+    if (!winningApplicationId || !confirmPriceBatchId) return
+    setConfirmPriceBusy(true)
+    confirmExtraCostPrice(winningApplicationId, confirmPriceBatchId, items)
+      .then((summary) => {
+        setExtraCostSummary(summary)
+        setConfirmPriceBatchId(null)
+        useToastStore.getState().pushToast('success', 'Đã xác nhận giá thực tế.')
+      })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận giá thất bại, thử lại sau.'))
+      .finally(() => setConfirmPriceBusy(false))
+  }
+
+  const handleSubmitWithdrawReason = (reason: { reasonCode: ExtraCostWithdrawReason; reasonNote?: string }) => {
+    if (!winningApplicationId || !withdrawReasonBatchId) return
+    setWithdrawReasonBusy(true)
+    withdrawExtraCostBatch(winningApplicationId, withdrawReasonBatchId, reason)
+      .then((summary) => {
+        setExtraCostSummary(summary)
+        setWithdrawReasonBatchId(null)
+        useToastStore.getState().pushToast('success', 'Đã huỷ khoản chi phí phát sinh.')
+      })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Huỷ thất bại, thử lại sau.'))
+      .finally(() => setWithdrawReasonBusy(false))
+  }
+
   // Dung de hien banner "de xuat cho duyet" rieng cho Poster o sub-stage 'working' (xem JSX ben
   // duoi) - nhan lai dung batch dang PENDING tu extraCostSummary, khong tao state rieng.
   const pendingExtraCost = extraCostSummary?.pendingBatch ?? null
@@ -453,13 +498,13 @@ export function PostAssignmentFlow({
       .finally(() => setCompleting(false))
   }
 
-  // feeBaseAmount/requiredTotal/approvedExtraTotal doc tu ExtraCostMoneySummaryResponse THAT khi
+  // feeBaseAmount/requiredTotal/confirmedExtraTotal doc tu ExtraCostMoneySummaryResponse THAT khi
   // co (winningApplicationId ton tai). fee/net uu tien so THAT tu releaseResult (chinh session
   // nay vua goi confirmApplicationCompletion()) - fallback ve uoc luong client-side (cung cong
   // thuc lam tron xuong voi backend) khi chua co, vd ben khong hanh dong hoac sau khi tai lai
   // trang (2026-10-07, thay cho mo phong setTimeout cu).
   const feeBase = extraCostSummary?.feeBaseAmount ?? feeBaseAmount ?? 0
-  const requiredTotal = extraCostSummary?.requiredTotal ?? (feeBase + (extraCostSummary?.approvedExtraTotal ?? 0))
+  const requiredTotal = extraCostSummary?.requiredTotal ?? (feeBase + (extraCostSummary?.confirmedExtraTotal ?? 0))
   const estimatedFee = platformFeeRate != null ? Math.floor(requiredTotal * platformFeeRate) : null
   const fee = releaseResult?.platformFee ?? estimatedFee
   const net = releaseResult?.taskerNetAmount ?? (fee != null ? requiredTotal - fee : null)
@@ -726,7 +771,7 @@ export function PostAssignmentFlow({
               }}
             >
               <strong style={{ fontSize: 'var(--fs-body)', color: 'var(--amber-700)' }}>
-                {otherName} đề xuất thêm {formatVnd(pendingExtraCost.totalAmount)} {pendingExtraCostLabel}
+                {otherName} đề xuất thêm {formatVnd(pendingExtraCost.totalMinAmount)} – {formatVnd(pendingExtraCost.totalMaxAmount)} {pendingExtraCostLabel}
               </strong>
               <Button size="sm" variant="secondary" icon="clipboard-list" onClick={() => navigate(chatHref)}>
                 Xem &amp; duyệt đề xuất
@@ -869,6 +914,8 @@ export function PostAssignmentFlow({
             hidePendingBatch={isPoster}
             topUpBusy={extraCostActionBusyId === 'top-up'}
             actionBusyBatchId={extraCostActionBusyId}
+            onOpenConfirmPrice={!isPoster ? (batchId) => setConfirmPriceBatchId(batchId) : undefined}
+            onOpenWithdrawReason={!isPoster ? (batchId) => setWithdrawReasonBatchId(batchId) : undefined}
             onViewPendingInChat={() => navigate(chatHref)}
             onTopUp={() => {
               setExtraCostActionBusyId('top-up')
@@ -989,6 +1036,25 @@ export function PostAssignmentFlow({
           busy={extraCostSubmitting}
           onClose={() => setExtraCostDialogOpen(false)}
           onSubmit={handleSubmitExtraCost}
+        />
+      )}
+
+      {confirmPriceBatch && winningApplicationId && (
+        <ConfirmExtraCostPriceDialog
+          applicationId={winningApplicationId}
+          batch={confirmPriceBatch}
+          busy={confirmPriceBusy}
+          onClose={() => setConfirmPriceBatchId(null)}
+          onSubmit={handleSubmitConfirmPrice}
+        />
+      )}
+
+      {withdrawReasonBatch && (
+        <WithdrawExtraCostReasonDialog
+          batch={withdrawReasonBatch}
+          busy={withdrawReasonBusy}
+          onClose={() => setWithdrawReasonBatchId(null)}
+          onSubmit={handleSubmitWithdrawReason}
         />
       )}
     </div>

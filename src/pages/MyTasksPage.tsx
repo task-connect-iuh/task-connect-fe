@@ -85,21 +85,22 @@ export const CATEGORY_ICON_BY_NAME: Record<string, string> = {
  * tien escrow TRUOC KHI luu Booking trong cung 1 transaction (xem docs/PROGRESS-PAYMENT-MODULE.md).
  * Vi vay ASSIGNED nhay THANG qua "Tam giu" (tick xanh, khong dung lai o active/hoang) sang
  * "Dang thuc hien" lam buoc active - tai thoi diem Task chuyen ASSIGNED, tien da giu xong that
- * roi, khong co khoang cho nao de hien "Tam giu" la buoc dang dien ra. COMPLETED (2026-10-14,
- * sua lai) tick luon ca "Giai ngan" va nhay sang "Danh gia" lam buoc active - giai ngan that da
- * xong NGAY khi Task chuyen COMPLETED, cung 1 transaction voi BookingFacadeImpl.confirmCompletion()
- * (xem docs/PROGRESS-BOOKING-MODULE.md 2026-10-07), nen khong con ly do dung lai o "Giai ngan"
- * nhu truoc. CLOSED (that, tu 2026-10-14 - xem TaskFacade.closeTask()/ReviewFacadeImpl.submit())
- * tra ve 6 (vuot chi so buoc cuoi 5) de LifecycleTracker tu tinh moi buoc, ke ca "Danh gia", deu
- * la "done" (tick xanh) - dung luc ca hai ben da danh gia xong. null nghia la da roi khoi vong
- * doi chuan (CANCELLED/REJECTED), khong hien tracker cho 2 truong hop nay.
+ * roi, khong co khoang cho nao de hien "Tam giu" la buoc dang dien ra. COMPLETED (2026-11-01, sua
+ * lai theo yeu cau nguoi dung - truoc do nhay thang sang "Danh gia" lam nguoi xem khong thay duoc
+ * buoc "Giai ngan" dang dien ra) giu "Giai ngan" lam buoc active, du giai ngan that da xong NGAY
+ * khi Task chuyen COMPLETED, cung 1 transaction voi BookingFacadeImpl.confirmCompletion() (xem
+ * docs/PROGRESS-BOOKING-MODULE.md 2026-10-07). CLOSED (that, tu 2026-10-14 - xem
+ * TaskFacade.closeTask()/ReviewFacadeImpl.submit()) tra ve 6 (vuot chi so buoc cuoi 5) de
+ * LifecycleTracker tu tinh moi buoc, ke ca "Danh gia", deu la "done" (tick xanh) - dung luc ca hai
+ * ben da danh gia xong. null nghia la da roi khoi vong doi chuan (CANCELLED/REJECTED), khong hien
+ * tracker cho 2 truong hop nay.
  */
 export function lifecycleStepFor(status: TaskStatus): number | null {
   switch (status) {
     case 'PENDING_REVIEW': return 0
     case 'OPEN': return 1
     case 'ASSIGNED': return 3
-    case 'COMPLETED': return 5
+    case 'COMPLETED': return 4
     case 'CLOSED': return 6
     default: return null
   }

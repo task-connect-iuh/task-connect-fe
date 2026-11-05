@@ -254,8 +254,8 @@ export function ThanhToanTamGiuPage() {
                 {isTopup ? 'Chênh lệch tạm giữ' : 'Chi tiết tạm giữ'}
               </div>
               <DataRow label="Giá chốt" value={formatVnd(summary.feeBaseAmount)} numeric />
-              {summary.approvedExtraTotal > 0 && (
-                <DataRow label="Chi phí phát sinh đã duyệt" value={formatVnd(summary.approvedExtraTotal)} numeric />
+              {summary.confirmedExtraTotal > 0 && (
+                <DataRow label="Chi phí phát sinh đã xác nhận" value={formatVnd(summary.confirmedExtraTotal)} numeric />
               )}
               <DataRow label="Tổng cần tạm giữ" value={formatVnd(summary.requiredTotal)} numeric />
               {/* Cung ly do voi "due" o tren - heldAmount la MUC TIEU, chi thuc su "da giu" khi

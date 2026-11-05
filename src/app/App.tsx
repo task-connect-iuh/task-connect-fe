@@ -3,6 +3,9 @@ import { AccountSecurityPage } from '../pages/AccountSecurityPage.tsx'
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage.tsx'
 import { InboxPage } from '../pages/InboxPage.tsx'
 import { JobsPage } from '../pages/JobsPage.tsx'
+import { KhieuNaiDetailPage } from '../pages/KhieuNaiDetailPage.tsx'
+import { KhieuNaiListPage } from '../pages/KhieuNaiListPage.tsx'
+import { KhieuNaiMoiPage } from '../pages/KhieuNaiMoiPage.tsx'
 import { KycPage } from '../pages/KycPage.tsx'
 import { LandingPage } from '../pages/LandingPage.tsx'
 import { LoginPage } from '../pages/LoginPage.tsx'
@@ -138,6 +141,30 @@ function App() {
           element={(
             <RoleGuard allow={['poster']}>
               <ThanhToanTamGiuPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/khieu-nai"
+          element={(
+            <RoleGuard allow={['poster', 'tasker']}>
+              <KhieuNaiListPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/khieu-nai/:complaintId"
+          element={(
+            <RoleGuard allow={['poster', 'tasker']}>
+              <KhieuNaiDetailPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/viec-cua-toi/:taskId/khieu-nai/moi"
+          element={(
+            <RoleGuard allow={['poster']}>
+              <KhieuNaiMoiPage />
             </RoleGuard>
           )}
         />

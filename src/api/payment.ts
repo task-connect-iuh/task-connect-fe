@@ -117,6 +117,24 @@ export function linkBankAccount(bankBin: string, bankAccountNumber: string, acco
 }
 
 /**
+ * Lien ket tai khoan ngan hang nhan hoan tien cho Poster (module Complaint) - CHI so ten
+ * khop ho so (UserFacade.findProfile().fullName()), KHONG yeu cau KYC day du nhu Tasker,
+ * xem Javadoc PaymentFacade.linkBankAccountForRefund() phia backend. Dung route rieng
+ * "/bank-accounts/refund" (khac Tasker) - them 2026-11-01 cung luc voi man "Gui khieu nai".
+ */
+export function linkBankAccountForRefund(bankBin: string, bankAccountNumber: string, accountHolderName: string) {
+  return apiFetch<BankAccountSummary>('/payment/bank-accounts/refund', {
+    method: 'POST',
+    body: { bankBin, bankAccountNumber, accountHolderName },
+  })
+}
+
+/** Danh sach tai khoan ngan hang da lien ket cua chinh Poster dang goi (nhan hoan tien khieu nai). */
+export function getBankAccountsForRefund() {
+  return apiFetch<BankAccountSummary[]>('/payment/bank-accounts/refund')
+}
+
+/**
  * Danh sach ngan hang hay dung de lien ket rut tien - PayOS khong co endpoint tra danh sach
  * ngan hang kem BIN (da kiem tra docs/api cua PayOS), nen tam liet ke thu cong cac ngan hang
  * TMCP lon nhat VN. Mo rong danh sach nay khi can them ngan hang khac - khong anh huong backend
