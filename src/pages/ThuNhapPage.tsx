@@ -17,8 +17,10 @@ import { StatusPill } from '@ds/components/marketplace/StatusPill'
 import { Tabs } from '@ds/components/navigation/Tabs'
 import { AppShell } from '../components/AppShell.tsx'
 import { ApiError } from '../api/client.ts'
-import { findRefundObligation, listComplaintsAsTasker } from '../api/complaint.ts'
-import type { RefundObligationSummary } from '../api/complaint.ts'
+import { findRefundObligation, listComplaintsAsTasker, requestRefundCheckoutLink } from '../api/complaint.ts'
+import type { ComplaintSummary, RefundObligationSummary } from '../api/complaint.ts'
+import { RefundObligationCard } from '../features/complaint/components/RefundObligationCard.tsx'
+import { getPublicProfile } from '../api/users.ts'
 import { bankNameByBin, COMMON_BANKS, getBankAccounts, linkBankAccount, retryWithdrawal } from '../api/payment.ts'
 import type { BankAccountSummary } from '../api/payment.ts'
 import { getMyEarnings } from '../api/tasks.ts'
@@ -27,52 +29,96 @@ import { getMyLatestKyc, getMyLatestKycDetail } from '../api/users.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 
+interface OwedObligation {
+  complaint: ComplaintSummary
+  obligation: RefundObligationSummary
+}
+
 /**
- * Banner nhac Tasker con nghia vu hoan tien chua tra (sau khieu nai AGREED/RESOLVED) - khong co
- * endpoint "danh sach nghia vu hoan tien cua Tasker" rieng (xem ComplaintController.java), nen
- * goi listComplaintsAsTasker() roi tim tung findRefundObligation(complaintId) - chap nhan N+1
- * vi so khieu nai cua 1 Tasker luon nho, cung quyet dinh "khong them endpoint BE moi" da dung
- * cho KhieuNaiDetailPage.tsx.
+ * Cac nghia vu hoan tien Tasker con phai tra (sau khieu nai AGREED/RESOLVED, trang thai
+ * PENDING_PAYMENT/OVERDUE) - khong co endpoint "danh sach nghia vu hoan tien cua Tasker" rieng
+ * (xem ComplaintController.java), nen goi listComplaintsAsTasker() roi tim tung
+ * findRefundObligation(complaintId) - chap nhan N+1 vi so khieu nai cua 1 Tasker luon nho, cung
+ * quyet dinh "khong them endpoint BE moi" da dung cho KhieuNaiDetailPage.tsx. Giu nguyen ca
+ * ComplaintSummary (khong chi RefundObligationSummary) vi RefundObligationCard can status/
+ * verdictReason/updatedAt cua complaint de dung dung khung "Admin phan xu" hay "Hai ben thong nhat".
  */
-function useMyRefundObligations() {
-  const [obligations, setObligations] = useState<RefundObligationSummary[] | null>(null)
+function useMyOwedRefundObligations() {
+  const [owed, setOwed] = useState<OwedObligation[] | null>(null)
 
   useEffect(() => {
     listComplaintsAsTasker()
-      .then((complaints) => Promise.all(complaints.map((c) => findRefundObligation(c.id).catch(() => null))))
-      .then((list) => setObligations(list.filter((o): o is RefundObligationSummary => o != null)))
-      .catch(() => setObligations([]))
+      .then((complaints) =>
+        Promise.all(
+          complaints.map((complaint) =>
+            findRefundObligation(complaint.id)
+              .then((obligation) => (obligation ? { complaint, obligation } : null))
+              .catch(() => null),
+          ),
+        ),
+      )
+      .then((list) =>
+        setOwed(
+          list.filter((o): o is OwedObligation => o != null && (o.obligation.status === 'PENDING_PAYMENT' || o.obligation.status === 'OVERDUE')),
+        ),
+      )
+      .catch(() => setOwed([]))
   }, [])
 
-  return obligations
+  return owed
+}
+
+/** Ten Poster (nguoi nhan hoan) cho tung khieu nai - cache theo posterId, N+1 chap nhan duoc vi it. */
+function usePosterNames(owed: OwedObligation[] | null) {
+  const [names, setNames] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    if (!owed) return
+    owed.forEach(({ complaint }) => {
+      if (names[complaint.posterId]) return
+      getPublicProfile(complaint.posterId)
+        .then((profile) => setNames((prev) => ({ ...prev, [complaint.posterId]: profile.fullName })))
+        .catch(() => {})
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [owed])
+
+  return names
 }
 
 function RefundObligationBanner() {
   const navigate = useNavigate()
-  const obligations = useMyRefundObligations()
-  const owed = (obligations ?? []).filter((o) => o.status === 'PENDING_PAYMENT' || o.status === 'OVERDUE')
-  if (owed.length === 0) return null
+  const owed = useMyOwedRefundObligations()
+  const posterNames = usePosterNames(owed)
+  const [busyId, setBusyId] = useState<string | null>(null)
 
-  const hasOverdue = owed.some((o) => o.status === 'OVERDUE')
-  const totalAmount = owed.reduce((sum, o) => sum + (o.taskerPaymentAmount - o.paidAmount), 0)
-  const nearest = owed[0]
+  if (!owed || owed.length === 0) return null
+
+  const handlePay = (complaintId: string) => {
+    setBusyId(complaintId)
+    requestRefundCheckoutLink(complaintId)
+      .then((ob) => { if (ob.checkoutUrl) window.location.href = ob.checkoutUrl })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Không tạo được link thanh toán.'))
+      .finally(() => setBusyId(null))
+  }
 
   return (
-    <Alert
-      tone={hasOverdue ? 'danger' : 'warning'}
-      title={hasOverdue
-        ? `Bạn đang quá hạn hoàn tiền khiếu nại (${formatVnd(totalAmount)})`
-        : `Bạn cần thanh toán ${formatVnd(totalAmount)} hoàn tiền cho ${owed.length > 1 ? `${owed.length} khiếu nại` : '1 khiếu nại'}`}
-      action={(
-        <Button size="sm" variant="secondary" onClick={() => navigate(`/khieu-nai/${nearest.complaintId}`)}>
-          Xem và thanh toán
-        </Button>
-      )}
-    >
-      {hasOverdue
-        ? 'Quá hạn thanh toán, khoản còn thiếu sẽ bị trừ vào lần giải ngân kế tiếp của bạn.'
-        : `Hạn thanh toán gần nhất: ${new Date(nearest.dueAt).toLocaleString('vi-VN')}.`}
-    </Alert>
+    <div className="flex flex-col gap-4">
+      {owed.map(({ complaint, obligation }) => (
+        <RefundObligationCard
+          key={complaint.id}
+          obligation={obligation}
+          complaint={complaint}
+          viewerIsPoster={false}
+          taskerName="Bạn"
+          posterName={posterNames[complaint.posterId] ?? 'người đăng việc'}
+          refundBankLabel={null}
+          busy={busyId === complaint.id}
+          onPay={() => handlePay(complaint.id)}
+          onViewDecision={() => navigate(`/khieu-nai/${complaint.id}`)}
+        />
+      ))}
+    </div>
   )
 }
 

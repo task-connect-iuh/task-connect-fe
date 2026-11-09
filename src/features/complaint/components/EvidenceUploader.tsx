@@ -47,6 +47,40 @@ export function EvidenceUploader({ files, onChange, disabled, maxFiles = 8 }: Ev
     onChange(files.filter((f) => f.id !== id))
   }
 
+  // Chua co tep nao: 1 o tha/chon to chiem gan het panel thay vi 1 o nho trong luoi 4 cot (de
+  // bam cho thuan tien hon, nhat la tren dialog "Dinh kem anh/video" vua gui kem tin nhan).
+  if (files.length === 0) {
+    return (
+      <div className="flex flex-col gap-2">
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => inputRef.current?.click()}
+          className="flex flex-col items-center justify-center gap-2"
+          style={{
+            width: '100%', minHeight: 160, borderRadius: 'var(--r-md)', border: 'var(--bw) dashed var(--teal-300)',
+            background: 'var(--bg-section)', color: 'var(--teal-700)', cursor: disabled ? 'default' : 'pointer',
+            opacity: disabled ? 0.6 : 1,
+          }}
+        >
+          <Icon name="plus" size={28} />
+          <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)' }}>Thêm tệp</span>
+          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+            Ảnh hoặc video làm bằng chứng, tối đa {maxFiles} tệp.
+          </span>
+        </button>
+        <input
+          ref={inputRef}
+          type="file"
+          accept="image/*,video/*"
+          multiple
+          hidden
+          onChange={(e) => { handleFilesSelected(e.target.files); e.target.value = '' }}
+        />
+      </div>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-2">
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--sp-3)' }}>

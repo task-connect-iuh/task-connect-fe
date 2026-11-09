@@ -26,6 +26,8 @@ import { getPublicProfile } from '../api/users.ts'
 import type { PublicProfileResponse } from '../api/users.ts'
 import type { NotificationType } from '../api/notifications.ts'
 import { ApiError } from '../api/client.ts'
+import { findComplaintByBooking } from '../api/complaint.ts'
+import type { ComplaintSummary } from '../api/complaint.ts'
 import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { LOCATION_TYPE_LABELS } from '../utils/locationType.ts'
@@ -203,6 +205,7 @@ export function TaskDetailPage() {
   // Ho so cong khai cua Tasker da duoc chon (so dien thoai - khong co san tren
   // TaskApplicationResponse, phai goi rieng GET /users/{accountId}) cho the "Tasker nhan viec".
   const [winnerProfile, setWinnerProfile] = useState<PublicProfileResponse | null>(null)
+  const [bookingComplaint, setBookingComplaint] = useState<ComplaintSummary | null>(null)
   useLockBodyScroll(infoOpen)
 
   const refresh = () => {
@@ -447,6 +450,15 @@ export function TaskDetailPage() {
     getPublicProfile(winner.taskerId).then(setWinnerProfile).catch(() => setWinnerProfile(null))
   }, [winner?.taskerId])
 
+  // An nut "Gui khieu nai" ngay tu dau neu booking nay da tung co khieu nai (bat ke trang
+  // thai - da rut/da xu ly xong deu khong mo lai duoc, xem ComplaintFacadeImpl.fileComplaint()
+  // existsByBookingId()) - truoc day de nguoi dung bam vao, dien het form moi bi bao
+  // CPL_ALREADY_EXISTS (yeu cau nguoi dung 2026-11-07).
+  useEffect(() => {
+    if (!winner?.bookingId) { setBookingComplaint(null); return }
+    findComplaintByBooking(winner.bookingId).then(setBookingComplaint).catch(() => setBookingComplaint(null))
+  }, [winner?.bookingId])
+
   const headerContent = (
     <div className="flex flex-col gap-4">
       <Link
@@ -690,6 +702,7 @@ export function TaskDetailPage() {
                         hoursLeft() ben KhieuNaiMoiPage.tsx - dung lai logic tai day de an the khi
                         qua han, khong de Poster bam vao roi moi bao loi. */}
                     {winner.bookingId != null && winner.bookingStatus === 'COMPLETED' && winner.bookingCompletedAt != null
+                      && bookingComplaint == null
                       && (new Date(winner.bookingCompletedAt).getTime() + 72 * 60 * 60 * 1000) > Date.now() && (
                       <Card tone="sunken" padding="var(--sp-5)">
                         <div className="flex items-start justify-between gap-4 flex-wrap">

@@ -1,4 +1,5 @@
-import type { ComplaintOutcome, ComplaintReason, ComplaintStatus } from '../../api/complaint.ts'
+import type { ComplaintOutcome, ComplaintReason, ComplaintStatus, RefundObligationStatus } from '../../api/complaint.ts'
+import type { PaymentMethod } from '../../api/tasks.ts'
 
 /** Nhan + tone hien thi cho ComplaintStatus - dung chung cho list/detail/badge. */
 export const COMPLAINT_STATUS_LABEL: Record<ComplaintStatus, string> = {
@@ -44,4 +45,37 @@ export const COMPLAINT_OUTCOME_LABEL: Record<ComplaintOutcome, string> = {
  * "TaskConnect hoan" = proposal * 0.08).
  */
 export const TASKER_REFUND_SHARE = 0.92
+
+/**
+ * Chia mot khoan hoan tien giua Tasker va TaskConnect, dung lai dung logic
+ * ComplaintFacadeImpl.createRefundObligation() (be) de xem truoc o FE truoc khi nghia vu hoan
+ * tien thuc su duoc tao: booking FEE_ONLY_ESCROW (Poster tra tien mat truc tiep cho Tasker, chi
+ * phi nen tang 8% di qua escrow/PayOS) khong co phan phi nao de TaskConnect hoan - Tasker phai tra
+ * lai TOAN BO so tien hoan (taskerShare = amount, platformShare = 0). Chi booking FULL_ESCROW (ca
+ * so tien booking di qua escrow) moi ap dung ty le TASKER_REFUND_SHARE 92/8. paymentMethod = null
+ * (chua tai duoc thong tin booking) mac dinh coi nhu FULL_ESCROW de khong danh gia thap so tien
+ * Tasker phai tra.
+ */
+export function splitRefundShare(amount: number, paymentMethod: PaymentMethod | null): { taskerShare: number; platformShare: number } {
+  if (paymentMethod === 'FEE_ONLY_ESCROW') {
+    return { taskerShare: amount, platformShare: 0 }
+  }
+  const taskerShare = Math.round(amount * TASKER_REFUND_SHARE)
+  return { taskerShare, platformShare: amount - taskerShare }
+}
+
+/** Nhan + tone hien thi cho RefundObligationStatus - dung chung cho RefundObligationCard. */
+export const REFUND_OBLIGATION_STATUS_LABEL: Record<RefundObligationStatus, string> = {
+  PENDING_PAYMENT: 'Chưa trả',
+  PAID: 'Đã trả phần của Tasker',
+  REFUNDED_TO_POSTER: 'Đã hoàn tiền',
+  OVERDUE: 'Quá hạn',
+}
+
+export const REFUND_OBLIGATION_STATUS_TONE: Record<RefundObligationStatus, 'neutral' | 'success' | 'warning' | 'danger' | 'info'> = {
+  PENDING_PAYMENT: 'warning',
+  PAID: 'info',
+  REFUNDED_TO_POSTER: 'success',
+  OVERDUE: 'danger',
+}
 

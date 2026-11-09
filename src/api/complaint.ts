@@ -63,6 +63,7 @@ export interface ComplaintMessageSummary {
   evidenceRequestTargetUserId: string | null
   evidenceRequestDueAt: string | null
   evidenceRequestAnswered: boolean
+  evidenceRequestPrivate: boolean
   attachments: ComplaintAttachmentSummary[]
   createdAt: string
 }
@@ -81,6 +82,9 @@ export interface RefundObligationSummary {
   status: RefundObligationStatus
   dueAt: string
   checkoutUrl: string | null
+  createdAt: string
+  paidAt: string | null
+  refundedAt: string | null
 }
 
 /** Khop vn.taskconnect.complaint.dto.response.ComplaintAttachmentUploadUrlResponse. */

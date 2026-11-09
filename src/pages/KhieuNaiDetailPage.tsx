@@ -29,28 +29,41 @@ import {
   uploadComplaintAttachment,
   withdrawComplaint,
 } from '../api/complaint.ts'
-import type { ComplaintMessageSummary, ComplaintSummary, RefundObligationSummary } from '../api/complaint.ts'
+import type { ComplaintMessageSummary, ComplaintOutcome, ComplaintSummary, RefundObligationSummary } from '../api/complaint.ts'
 import { getBankAccountsForRefund } from '../api/payment.ts'
 import type { BankAccountSummary } from '../api/payment.ts'
 import { getPublicProfile } from '../api/users.ts'
 import type { PublicProfileResponse } from '../api/users.ts'
-import { getMyApplications, getTaskApplicants, resolveBookingRedirect } from '../api/tasks.ts'
+import { getMyApplications, getTask, getTaskApplicants, resolveBookingRedirect } from '../api/tasks.ts'
+import type { PaymentMethod } from '../api/tasks.ts'
 import { formatChatTime, formatVnd } from '../features/chat/chatFormat.ts'
 import { bankNameByBin } from '../api/payment.ts'
 import { SystemMessageRow } from '../features/chat/components/SystemMessageRow.tsx'
 import {
+  COMPLAINT_OUTCOME_LABEL,
   COMPLAINT_REASON_LABEL,
   COMPLAINT_STATUS_LABEL,
   COMPLAINT_STATUS_TONE,
-  TASKER_REFUND_SHARE,
+  splitRefundShare,
 } from '../features/complaint/complaintFormat.ts'
+import { ComplaintClosedSummaryCard } from '../features/complaint/components/ComplaintClosedSummaryCard.tsx'
 import { ComplaintStepIndicator } from '../features/complaint/components/ComplaintStepIndicator.tsx'
 import { ProposalReviewPanel } from '../features/complaint/components/ProposalReviewPanel.tsx'
+import { RefundObligationCard } from '../features/complaint/components/RefundObligationCard.tsx'
 import { EvidenceUploader } from '../features/complaint/components/EvidenceUploader.tsx'
 import type { EvidenceFile } from '../features/complaint/components/EvidenceUploader.tsx'
 import { useComplaintSocket } from '../features/complaint/useComplaintSocket.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
+
+const PROPOSE_OUTCOMES: ComplaintOutcome[] = ['PARTIAL_REFUND', 'FULL_REFUND', 'REDO_NO_REFUND']
+const PERCENT_QUICK_PICKS = [25, 50, 75, 100]
+const PROPOSAL_STATUS_LABEL: Record<string, string> = {
+  PENDING: 'Đang chờ',
+  ACCEPTED: 'Đã chấp thuận',
+  REJECTED: 'Đã từ chối',
+  SUPERSEDED: 'Đã thay thế',
+}
 
 function phaseIndexFor(status: ComplaintSummary['status']): number {
   if (status === 'NEGOTIATING') return 1
@@ -80,25 +93,39 @@ function formatDurationUntil(timestamp: string): string {
 // ca nguoi gui) deu append cung 1 message, khong dedupe se hien thi lap 2 lan.
 function appendUnique(prev: ComplaintMessageSummary[] | null, message: ComplaintMessageSummary): ComplaintMessageSummary[] {
   if (!prev) return [message]
-  if (prev.some((m) => m.id === message.id)) return prev
-  return [...prev, message]
+  const index = prev.findIndex((m) => m.id === message.id)
+  if (index === -1) return [...prev, message]
+  const next = [...prev]
+  next[index] = message
+  return next
 }
 
 /** The 1 tin PROPOSAL trong thread khieu nai - rut gon tu PriceProposalCard.tsx (khong reactions/pin/reply vi ComplaintMessageSummary khong co cac field nay). */
-function RefundProposalCard({ message, mine, busy, agreedAmount, taskerName, onAccept, onReject }: {
+const REDO_NOTE_PREFIX = 'Yêu cầu làm lại: '
+
+function isRedoProposal(message: ComplaintMessageSummary): boolean {
+  return (message.proposalAmount ?? 0) === 0 && (message.body ?? '').startsWith(REDO_NOTE_PREFIX)
+}
+
+function redoProposalNote(message: ComplaintMessageSummary): string {
+  return (message.body ?? '').slice(REDO_NOTE_PREFIX.length)
+}
+
+function RefundProposalCard({ message, mine, busy, agreedAmount, paymentMethod, taskerName, onAccept, onReject }: {
   message: ComplaintMessageSummary
   mine: boolean
   busy: boolean
   agreedAmount: number | null
+  paymentMethod: PaymentMethod | null
   taskerName: string
   onAccept: () => void
   onReject: () => void
 }) {
   const active = message.proposalStatus === 'PENDING' || message.proposalStatus === 'ACCEPTED'
+  const redo = isRedoProposal(message)
   const amount = message.proposalAmount ?? 0
   const pct = agreedAmount && agreedAmount > 0 ? Math.round((amount / agreedAmount) * 100) : null
-  const taskerShare = Math.round(amount * TASKER_REFUND_SHARE)
-  const platformShare = amount - taskerShare
+  const { taskerShare, platformShare } = splitRefundShare(amount, paymentMethod)
   return (
     <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
       <div
@@ -113,29 +140,37 @@ function RefundProposalCard({ message, mine, busy, agreedAmount, taskerName, onA
       >
         <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 'var(--sp-2)' }}>
           <span className="tc-label" style={{ color: active ? 'var(--amber-700)' : undefined }}>
-            {mine ? 'Bạn đề xuất hoàn tiền' : 'Đề xuất hoàn tiền'}
+            {redo ? (mine ? 'Bạn đề xuất làm lại' : 'Đề xuất làm lại') : (mine ? 'Bạn đề xuất hoàn tiền' : 'Đề xuất hoàn tiền')}
           </span>
           <Badge tone={message.proposalStatus === 'ACCEPTED' ? 'success' : message.proposalStatus === 'REJECTED' ? 'danger' : message.proposalStatus === 'SUPERSEDED' ? 'neutral' : 'warning'}>
             {message.proposalStatus === 'ACCEPTED' ? 'Đã chấp nhận' : message.proposalStatus === 'REJECTED' ? 'Đã từ chối' : message.proposalStatus === 'SUPERSEDED' ? 'Đã thay thế' : 'Đang chờ'}
           </Badge>
         </div>
-        <span className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', color: active ? 'var(--amber-700)' : 'var(--text-muted)' }}>
-          {formatVnd(amount)}
-        </span>
-        {pct != null && (
-          <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-            {pct}% cho người đăng việc
+        {redo ? (
+          <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55 }}>
+            {redoProposalNote(message) || 'Yêu cầu làm lại, không cần hoàn tiền.'}
           </p>
+        ) : (
+          <>
+            <span className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', color: active ? 'var(--amber-700)' : 'var(--text-muted)' }}>
+              {formatVnd(amount)}
+            </span>
+            {pct != null && (
+              <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+                {pct}% cho người đăng việc
+              </p>
+            )}
+            {amount > 0 && (
+              <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+                {taskerName} trả {formatVnd(taskerShare)} · TaskConnect hoàn {formatVnd(platformShare)} phí
+              </p>
+            )}
+            {message.body && <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', marginTop: 4, lineHeight: 1.55 }}>{message.body}</p>}
+          </>
         )}
-        {amount > 0 && (
-          <p style={{ margin: '4px 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-            {taskerName} trả {formatVnd(taskerShare)} · TaskConnect hoàn {formatVnd(platformShare)} phí
-          </p>
-        )}
-        {message.body && <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', marginTop: 4, lineHeight: 1.55 }}>{message.body}</p>}
         {message.proposalStatus === 'PENDING' && !mine && (
           <div className="flex gap-2 flex-wrap" style={{ marginTop: 'var(--sp-3)' }}>
-            <Button size="sm" icon="check" disabled={busy} onClick={onAccept}>Đồng ý {formatVnd(amount)}</Button>
+            <Button size="sm" icon="check" disabled={busy} onClick={onAccept}>{redo ? 'Đồng ý' : `Đồng ý ${formatVnd(amount)}`}</Button>
             <Button variant="secondary" size="sm" icon="x" disabled={busy} onClick={onReject}>Từ chối</Button>
           </div>
         )}
@@ -147,21 +182,36 @@ function RefundProposalCard({ message, mine, busy, agreedAmount, taskerName, onA
   )
 }
 
-function ChatBubble({ message, mine }: { message: ComplaintMessageSummary; mine: boolean }) {
+function ChatBubble({ message, mine, adminName }: { message: ComplaintMessageSummary; mine: boolean; adminName?: string | null }) {
+  const isAdmin = !!adminName
+  const adminTag = adminName && adminName.trim().toLowerCase() !== 'admin' ? `${adminName} · Admin` : 'Admin'
   return (
-    <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: mine ? 'flex-end' : 'flex-start', gap: 4 }}>
+      {isAdmin && (
+        <span className="flex items-center gap-1" style={{ fontSize: 'var(--fs-xs)', fontWeight: 'var(--fw-bold)', color: 'var(--slate-500)' }}>
+          <Icon name="shield" size={12} />
+          {adminTag}
+        </span>
+      )}
       <div
         style={{
           maxWidth: '72%',
-          background: mine ? 'var(--brand-tint)' : 'var(--surface-card)',
-          border: 'var(--bw-hair) solid var(--border-subtle)',
+          background: isAdmin ? 'var(--info-tint)' : mine ? 'var(--brand-tint)' : 'var(--surface-card)',
+          border: `var(--bw-hair) solid ${isAdmin ? 'var(--slate-100)' : 'var(--border-subtle)'}`,
           borderRadius: 'var(--r-lg)',
           padding: 'var(--sp-3) var(--sp-4)',
         }}
       >
         {message.body && <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55 }}>{message.body}</p>}
         {message.attachments.length > 0 && (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--sp-2)', marginTop: 'var(--sp-2)' }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: message.attachments.length === 1 ? 'minmax(0, 220px)' : 'repeat(auto-fill, minmax(96px, 1fr))',
+              gap: 'var(--sp-2)',
+              marginTop: 'var(--sp-2)',
+            }}
+          >
             {message.attachments.map((a) => (
               a.fileType === 'VIDEO'
                 ? <video key={a.id} src={a.fileUrl} controls style={{ width: '100%', borderRadius: 'var(--r-sm)' }} />
@@ -181,7 +231,10 @@ function EvidenceRequestRow({ message, isTarget, onAnswer }: { message: Complain
       <div className="flex items-start gap-3">
         <Icon name="search" size={18} style={{ color: 'var(--text-muted)', marginTop: 2 }} />
         <div className="flex flex-col gap-1" style={{ flex: 1 }}>
-          <strong style={{ fontSize: 'var(--fs-sm)' }}>Admin yêu cầu bổ sung bằng chứng</strong>
+          <span className="flex items-center gap-2 flex-wrap">
+            <strong style={{ fontSize: 'var(--fs-sm)' }}>Admin yêu cầu bổ sung bằng chứng</strong>
+            {message.evidenceRequestPrivate && <Badge tone="neutral">Riêng tư · chỉ mình bạn thấy</Badge>}
+          </span>
           {message.body && <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)' }}>{message.body}</p>}
           {message.evidenceRequestDueAt && (
             <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Hạn trả lời: {formatChatTime(message.evidenceRequestDueAt)}</span>
@@ -194,6 +247,34 @@ function EvidenceRequestRow({ message, isTarget, onAnswer }: { message: Complain
         </div>
       </div>
     </Card>
+  )
+}
+
+function RoomMemberRow({ name, role, isAdmin }: { name: string; role: string; isAdmin?: boolean }) {
+  return (
+    <div className="flex items-center gap-3">
+      <span
+        style={{
+          width: 32,
+          height: 32,
+          flex: 'none',
+          borderRadius: '50%',
+          background: isAdmin ? 'var(--info-tint)' : 'var(--brand-tint)',
+          color: isAdmin ? 'var(--slate-500)' : 'var(--teal-700)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          fontWeight: 'var(--fw-bold)',
+          fontSize: 'var(--fs-sm)',
+        }}
+      >
+        {isAdmin ? <Icon name="shield" size={15} /> : name.charAt(0).toUpperCase()}
+      </span>
+      <span className="flex flex-col" style={{ minWidth: 0 }}>
+        <span style={{ fontWeight: 'var(--fw-medium)', fontSize: 'var(--fs-sm)' }}>{name}</span>
+        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{role}</span>
+      </span>
+    </div>
   )
 }
 
@@ -216,10 +297,15 @@ export function KhieuNaiDetailPage() {
   const [complaint, setComplaint] = useState<ComplaintSummary | null>(null)
   const [counterpart, setCounterpart] = useState<PublicProfileResponse | null>(null)
   const [viewerProfile, setViewerProfile] = useState<PublicProfileResponse | null>(null)
+  const [adminProfiles, setAdminProfiles] = useState<Record<string, PublicProfileResponse>>({})
   const [messages, setMessages] = useState<ComplaintMessageSummary[] | null>(null)
   const [obligation, setObligation] = useState<RefundObligationSummary | null>(null)
   const [agreedAmount, setAgreedAmount] = useState<number | null>(null)
+  const [budgetAmount, setBudgetAmount] = useState<number | null>(null)
   const [bookingCompletedAt, setBookingCompletedAt] = useState<string | null>(null)
+  const [bookingTaskId, setBookingTaskId] = useState<string | null>(null)
+  const [bookingPaymentMethod, setBookingPaymentMethod] = useState<PaymentMethod | null>(null)
+  const [chatRevealed, setChatRevealed] = useState(false)
   const [bankAccounts, setBankAccounts] = useState<BankAccountSummary[] | null>(null)
   const [changingBank, setChangingBank] = useState(false)
   const [loadError, setLoadError] = useState('')
@@ -228,6 +314,7 @@ export function KhieuNaiDetailPage() {
   const [sending, setSending] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
   const [proposeOpen, setProposeOpen] = useState(false)
+  const [proposeOutcome, setProposeOutcome] = useState<ComplaintOutcome>('PARTIAL_REFUND')
   const [proposeAmount, setProposeAmount] = useState('')
   const [proposeNote, setProposeNote] = useState('')
   const [reviewingProposal, setReviewingProposal] = useState<ComplaintMessageSummary | null>(null)
@@ -260,26 +347,58 @@ export function KhieuNaiDetailPage() {
       getPublicProfile(viewerAccountId).then(setViewerProfile).catch(() => setViewerProfile(null))
     }
     resolveBookingRedirect(complaint.bookingId)
-      .then(({ taskId, applicationId }): Promise<{ agreedPriceAmount: number | null; bookingCompletedAt: string | null } | undefined> =>
-        isPoster
-          ? getTaskApplicants(taskId).then((applicants) => applicants.find((a) => a.id === applicationId))
-          : getMyApplications().then((applications) => applications.find((a) => a.applicationId === applicationId)),
+      .then(
+        (
+          { taskId, applicationId },
+        ): Promise<{ agreedPriceAmount: number | null; bookingCompletedAt: string | null; budgetAmount: number | null; taskId: string; paymentMethod: PaymentMethod | null } | undefined> =>
+          isPoster
+            ? Promise.all([getTask(taskId), getTaskApplicants(taskId)]).then(([task, applicants]) => {
+                const app = applicants.find((a) => a.id === applicationId)
+                return app
+                  ? { agreedPriceAmount: app.agreedPriceAmount, bookingCompletedAt: app.bookingCompletedAt, budgetAmount: task.budgetAmount, taskId, paymentMethod: app.paymentMethod ?? null }
+                  : undefined
+              })
+            : getMyApplications().then((applications) => {
+                const app = applications.find((a) => a.applicationId === applicationId)
+                return app
+                  ? { agreedPriceAmount: app.agreedPriceAmount, bookingCompletedAt: app.bookingCompletedAt, budgetAmount: app.taskBudgetAmount, taskId, paymentMethod: app.paymentMethod ?? null }
+                  : undefined
+              }),
       )
-      .then((app) => {
-        if (app) {
-          setAgreedAmount(app.agreedPriceAmount)
-          setBookingCompletedAt(app.bookingCompletedAt ?? null)
+      .then((info) => {
+        if (info) {
+          setAgreedAmount(info.agreedPriceAmount)
+          setBookingCompletedAt(info.bookingCompletedAt ?? null)
+          setBudgetAmount(info.budgetAmount)
+          setBookingTaskId(info.taskId)
+          setBookingPaymentMethod(info.paymentMethod)
         }
       })
       .catch((error) => {
         console.error('Không tải được thông tin giải ngân của khiếu nại.', error)
         setAgreedAmount(null)
         setBookingCompletedAt(null)
+        setBudgetAmount(null)
+        setBookingTaskId(null)
       })
     if (isPoster) {
       getBankAccountsForRefund().then(setBankAccounts).catch(() => setBankAccounts([]))
     }
   }, [complaint, activeRole, isPoster, viewerAccountId])
+
+  useEffect(() => {
+    if (!complaint || !messages) return
+    const adminIds = new Set(
+      messages
+        .map((m) => m.senderAccountId)
+        .filter((id): id is string => !!id && id !== complaint.posterId && id !== complaint.taskerId && !adminProfiles[id]),
+    )
+    adminIds.forEach((id) => {
+      getPublicProfile(id)
+        .then((profile) => setAdminProfiles((prev) => ({ ...prev, [id]: profile })))
+        .catch(() => {})
+    })
+  }, [complaint, messages, adminProfiles])
 
   useEffect(() => {
     listRef.current?.scrollTo({ top: listRef.current.scrollHeight })
@@ -297,6 +416,16 @@ export function KhieuNaiDetailPage() {
   const isOpen = isNegotiating || isArbitration
   const taskerName = isPoster ? (counterpart?.fullName ?? 'Tasker') : (viewerProfile?.fullName ?? 'Tasker')
   const posterName = isPoster ? (viewerProfile?.fullName ?? 'Bạn') : (counterpart?.fullName ?? 'Người đăng việc')
+
+  // Phan xu: nguoi gui khong phai Poster/Tasker cua khieu nai nay chinh la Admin (sendMessage() dung
+  // chung endpoint cho ca 3 vai - xem ComplaintFacadeImpl.requireParticipantOrAdmin()).
+  const isAdminSender = (senderAccountId: string | null | undefined) =>
+    !!complaint && !!senderAccountId && senderAccountId !== complaint.posterId && senderAccountId !== complaint.taskerId
+  const adminProfile = useMemo(() => {
+    const adminId = messages?.map((m) => m.senderAccountId).find((id) => isAdminSender(id))
+    return adminId ? adminProfiles[adminId] ?? null : null
+  }, [messages, adminProfiles, complaint])
+  const proposalMessages = useMemo(() => messages?.filter((m) => m.messageType === 'PROPOSAL') ?? [], [messages])
   const refundBankLabel = useMemo(() => {
     const account = bankAccounts?.find((a) => a.id === complaint?.refundBankAccountId)
     return account ? `${bankNameByBin(account.bankBin)} ${account.maskedAccountNumber}` : null
@@ -306,6 +435,35 @@ export function KhieuNaiDetailPage() {
     () => (messages ?? []).some((m) => m.messageType === 'PROPOSAL' && m.proposalStatus === 'PENDING' && mine(m)),
     [messages, viewerAccountId],
   )
+
+  // De xuat theo outcome chon trong Dialog "De xuat so tien hoan": PARTIAL_REFUND dung so proposeAmount
+  // nguoi dung go/chon theo %, FULL_REFUND khoa cung proposeAmountCap, REDO_NO_REFUND gui amount=0
+  // (khong doi tien) va gan nhan "Yeu cau lam lai" vao dau loi nhan vi SendProposalRequest khong co
+  // field outcome rieng (xem SendProposalRequest.java) - chi note la noi duy nhat the hien y dinh nay.
+  // proposeAmountCap: agreedAmount (gia chot that cua booking) la nguon chuan, nhung co booking
+  // (vd moi truc tiep Tasker, chua tung qua "chot gia") khong co agreedPriceAmount -> null. Fallback
+  // sang budgetAmount (gia goc cua task/booking) truoc, KHONG duoc fallback sang
+  // complaint.requestedAmount (so tien poster da de xuat o 1 vong truoc) - lam vay se khien % cua 1
+  // de xuat doi (vd Tasker tu choi 50% roi de xuat lai 25%) tinh tren SO TIEN DE XUAT TRUOC thay vi
+  // tren GIA GOC booking (bug nguoi dung bao cao 2026-11-09: 25% cua 100.000 phai la 25.000, khong
+  // phai 25% cua 50.000 da de xuat truoc do = 12.500). requestedAmount chi con la tran cuoi cung khi
+  // ca agreedAmount va budgetAmount deu null (truong hop rat hiem).
+  const proposeAmountCap = agreedAmount ?? budgetAmount ?? complaint?.requestedAmount ?? null
+  const proposeAmountValue = Number(proposeAmount.replace(/\D/g, '')) || 0
+  const canSubmitPropose = proposeOutcome === 'FULL_REFUND'
+    ? proposeAmountCap != null && proposeAmountCap > 0
+    : proposeOutcome === 'PARTIAL_REFUND'
+      ? proposeAmountValue > 0 && proposeAmountCap != null && proposeAmountValue <= proposeAmountCap
+      : proposeNote.trim().length > 0
+  const submitPropose = () => {
+    if (proposeOutcome === 'FULL_REFUND') {
+      handlePropose(proposeAmountCap ?? 0, proposeNote.trim())
+    } else if (proposeOutcome === 'PARTIAL_REFUND') {
+      handlePropose(proposeAmountValue, proposeNote.trim())
+    } else {
+      handlePropose(0, `Yêu cầu làm lại: ${proposeNote.trim()}`)
+    }
+  }
 
   const handleSend = () => {
     if (!complaintId || (!body.trim() && attachFiles.length === 0)) return
@@ -350,7 +508,13 @@ export function KhieuNaiDetailPage() {
     if (!complaintId) return
     setActionBusy(true)
     sendComplaintProposal(complaintId, amountVnd, note || undefined)
-      .then((message) => { setMessages((prev) => appendUnique(prev, message)); setProposeOpen(false); setProposeAmount(''); setProposeNote('') })
+      .then((message) => {
+        setMessages((prev) => appendUnique(prev, message))
+        setProposeOpen(false)
+        setProposeOutcome('PARTIAL_REFUND')
+        setProposeAmount('')
+        setProposeNote('')
+      })
       .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Gửi đề xuất thất bại.'))
       .finally(() => setActionBusy(false))
   }
@@ -457,8 +621,63 @@ export function KhieuNaiDetailPage() {
     )
   }
 
+  // Rut ra thanh ham dung lai o 2 cho: the chat luon hien (khieu nai dang mo) va the chat an/hien
+  // qua nut "Xem lai trao doi" (khieu nai da dong, xem renderClosedLayout).
+  const renderMessageList = () => (
+    <>
+      {messages.length === 0 && (
+        <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', textAlign: 'center' }}>Chưa có tin nhắn nào.</p>
+      )}
+      {messages.map((message) => {
+        if (message.messageType === 'SYSTEM') {
+          return <SystemMessageRow key={message.id} body={message.body ?? ''} createdAt={message.createdAt} />
+        }
+        if (message.messageType === 'PROPOSAL') {
+          return (
+            <RefundProposalCard
+              key={message.id}
+              message={message}
+              mine={mine(message)}
+              busy={actionBusy}
+              agreedAmount={agreedAmount}
+              paymentMethod={bookingPaymentMethod}
+              taskerName={taskerName}
+              onAccept={() => setReviewingProposal(message)}
+              onReject={() => handleRejectProposal(message.id)}
+            />
+          )
+        }
+        if (message.messageType === 'EVIDENCE_REQUEST') {
+          return (
+            <EvidenceRequestRow
+              key={message.id}
+              message={message}
+              isTarget={message.evidenceRequestTargetUserId === viewerAccountId}
+              onAnswer={() => setEvidenceTarget(message)}
+            />
+          )
+        }
+        const admin = isAdminSender(message.senderAccountId)
+        return (
+          <ChatBubble
+            key={message.id}
+            message={message}
+            mine={mine(message)}
+            adminName={admin ? (adminProfiles[message.senderAccountId ?? '']?.fullName ?? 'Admin') : null}
+          />
+        )
+      })}
+    </>
+  )
+
+  const allAttachments = messages.flatMap((m) => m.attachments)
+
   return (
-    <AppShell navValue="complaints" title="Khiếu nại" subtitle={counterpart?.fullName ?? undefined}>
+    <AppShell
+      navValue="complaints"
+      title={isArbitration ? 'Phòng phân xử' : 'Khiếu nại'}
+      subtitle={isArbitration ? `${posterName} · ${taskerName}${adminProfile ? ` · ${adminProfile.fullName}` : ''}` : (counterpart?.fullName ?? undefined)}
+    >
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-6)', alignItems: 'flex-start' }}>
         <div className="flex flex-col gap-4" style={{ flex: '1 1 600px', minWidth: 0 }}>
           <Card padding="var(--sp-5)">
@@ -477,65 +696,61 @@ export function KhieuNaiDetailPage() {
                 null,
               ]}
             />
-            {complaint.status === 'RESOLVED' && complaint.verdictReason && (
-              <Alert tone="info" title="Kết luận của Admin" style={{ marginTop: 'var(--sp-4)' }}>
-                {complaint.verdictReason}
-                {complaint.verdictRefundAmount != null && <> — Hoàn {formatVnd(complaint.verdictRefundAmount)}.</>}
-              </Alert>
-            )}
-            {complaint.status === 'REJECTED' && complaint.verdictReason && (
-              <Alert tone="warning" title="Khiếu nại bị từ chối" style={{ marginTop: 'var(--sp-4)' }}>{complaint.verdictReason}</Alert>
-            )}
           </Card>
 
-          {reviewingProposal ? (
+          {!isOpen && (
+            obligation ? (
+              <RefundObligationCard
+                obligation={obligation}
+                complaint={complaint}
+                viewerIsPoster={isPoster}
+                taskerName={taskerName}
+                posterName={posterName}
+                refundBankLabel={refundBankLabel}
+                busy={actionBusy}
+                onPay={handleRequestCheckoutLink}
+              />
+            ) : (
+              <ComplaintClosedSummaryCard complaint={complaint} viewerIsPoster={isPoster} taskerName={taskerName} posterName={posterName} />
+            )
+          )}
+
+          {!isOpen && (
+            <Card padding="0">
+              <button
+                type="button"
+                onClick={() => setChatRevealed((v) => !v)}
+                className="flex items-center gap-2"
+                style={{ width: '100%', padding: 'var(--sp-4) var(--sp-5)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-semibold)', color: 'var(--text-link)' }}
+              >
+                <Icon name="message-circle" size={16} />
+                {chatRevealed ? 'Ẩn trao đổi' : 'Xem lại trao đổi'}
+              </button>
+              {chatRevealed && (
+                <div ref={listRef} className="flex flex-col gap-3" style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', maxHeight: 420, overflowY: 'auto', padding: 'var(--sp-5)' }}>
+                  {renderMessageList()}
+                </div>
+              )}
+            </Card>
+          )}
+
+          {isOpen && (reviewingProposal ? (
             <ProposalReviewPanel
               proposal={reviewingProposal}
               posterName={posterName}
               taskerName={taskerName}
               proposerIsPoster={reviewingProposal.senderAccountId === complaint.posterId}
               bankAccountLabel={refundBankLabel}
+              paymentMethod={bookingPaymentMethod}
               busy={actionBusy}
               onBack={() => setReviewingProposal(null)}
-              onCounterPropose={() => { setReviewingProposal(null); setProposeOpen(true) }}
+              onReject={() => { handleRejectProposal(reviewingProposal.id); setReviewingProposal(null) }}
               onAccept={handleConfirmAcceptProposal}
             />
           ) : (
           <Card padding="0" style={{ display: 'flex', flexDirection: 'column', height: 520 }}>
             <div ref={listRef} className="flex flex-col gap-3" style={{ flex: 1, overflowY: 'auto', padding: 'var(--sp-5)' }}>
-              {messages.length === 0 && (
-                <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', textAlign: 'center' }}>Chưa có tin nhắn nào.</p>
-              )}
-              {messages.map((message) => {
-                if (message.messageType === 'SYSTEM') {
-                  return <SystemMessageRow key={message.id} body={message.body ?? ''} createdAt={message.createdAt} />
-                }
-                if (message.messageType === 'PROPOSAL') {
-                  return (
-                    <RefundProposalCard
-                      key={message.id}
-                      message={message}
-                      mine={mine(message)}
-                      busy={actionBusy}
-                      agreedAmount={agreedAmount}
-                      taskerName={taskerName}
-                      onAccept={() => setReviewingProposal(message)}
-                      onReject={() => handleRejectProposal(message.id)}
-                    />
-                  )
-                }
-                if (message.messageType === 'EVIDENCE_REQUEST') {
-                  return (
-                    <EvidenceRequestRow
-                      key={message.id}
-                      message={message}
-                      isTarget={message.evidenceRequestTargetUserId === viewerAccountId}
-                      onAnswer={() => setEvidenceTarget(message)}
-                    />
-                  )
-                }
-                return <ChatBubble key={message.id} message={message} mine={mine(message)} />
-              })}
+              {renderMessageList()}
             </div>
             {isOpen && (
               <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', padding: 'var(--sp-4) var(--sp-5)' }}>
@@ -586,11 +801,11 @@ export function KhieuNaiDetailPage() {
               </div>
             )}
           </Card>
-          )}
+          ))}
         </div>
 
         <div className="flex flex-col gap-4" style={{ flex: '0 1 340px', minWidth: 280, position: 'sticky', top: 'var(--sp-5)' }}>
-          {agreedAmount != null && bookingCompletedAt && (
+          {isOpen && agreedAmount != null && bookingCompletedAt && (
             <Card padding="var(--sp-5)">
               <div className="tc-label flex items-center gap-2" style={{ marginBottom: 'var(--sp-2)' }}>
                 <Icon name="hand-coins" size={15} />
@@ -600,7 +815,9 @@ export function KhieuNaiDetailPage() {
                 {formatVnd(agreedAmount)}
               </p>
               <p style={{ margin: '0 0 var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
-                {taskerName} đã nhận {formatVnd(Math.round(agreedAmount * TASKER_REFUND_SHARE))} sau phí. Nếu có hoàn tiền, {taskerName} trả phần của mình, TaskConnect hoàn phần phí tương ứng.
+                {bookingPaymentMethod === 'FEE_ONLY_ESCROW'
+                  ? `${taskerName} nhận trực tiếp bằng tiền mặt. Nếu có hoàn tiền, ${taskerName} trả lại toàn bộ, TaskConnect không hoàn phí.`
+                  : `${taskerName} đã nhận ${formatVnd(splitRefundShare(agreedAmount, bookingPaymentMethod).taskerShare)} sau phí. Nếu có hoàn tiền, ${taskerName} trả phần của mình, TaskConnect hoàn phần phí tương ứng.`}
               </p>
               {bankAccounts && bankAccounts.length > 0 && (() => {
                 const account = bankAccounts.find((a) => a.id === complaint.refundBankAccountId)
@@ -695,6 +912,56 @@ export function KhieuNaiDetailPage() {
             </Card>
           )}
 
+          {isArbitration && (
+            <Card padding="var(--sp-5)">
+              <div className="tc-label" style={{ marginBottom: 'var(--sp-3)' }}>TRONG PHÒNG</div>
+              <div className="flex flex-col gap-3">
+                <RoomMemberRow name={posterName} role="Người đăng việc" />
+                <RoomMemberRow name={taskerName} role="Tasker" />
+                {adminProfile && <RoomMemberRow name={adminProfile.fullName} role="Admin phân xử" isAdmin />}
+              </div>
+            </Card>
+          )}
+
+          {isArbitration && proposalMessages.length > 0 && (
+            <Card padding="var(--sp-5)">
+              <div className="tc-label" style={{ marginBottom: 'var(--sp-3)' }}>KẾT QUẢ THƯƠNG LƯỢNG</div>
+              <div className="flex flex-col gap-2" style={{ fontSize: 'var(--fs-sm)' }}>
+                {proposalMessages.map((p) => {
+                  const proposerName = p.senderAccountId === complaint.posterId ? posterName : taskerName
+                  const redo = isRedoProposal(p)
+                  return (
+                    <div key={p.id} className="flex justify-between gap-2">
+                      <span style={{ color: 'var(--text-muted)' }}>{proposerName}</span>
+                      <span style={{ fontWeight: 'var(--fw-medium)' }}>
+                        {redo ? 'Yêu cầu làm lại' : formatVnd(p.proposalAmount ?? 0)} · {PROPOSAL_STATUS_LABEL[p.proposalStatus ?? 'PENDING']}
+                      </span>
+                    </div>
+                  )
+                })}
+              </div>
+              <button
+                type="button"
+                onClick={() => listRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
+                style={{ marginTop: 'var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
+              >
+                Xem lại thương lượng
+              </button>
+            </Card>
+          )}
+
+          {!isOpen && isPoster && bookingTaskId && bookingCompletedAt && (
+            <Card padding="var(--sp-5)">
+              <div className="tc-label" style={{ marginBottom: 'var(--sp-3)' }}>TIẾP THEO</div>
+              <Button variant="secondary" icon="star" block onClick={() => navigate(`/viec-cua-toi/${bookingTaskId}`)}>
+                Đánh giá {taskerName}
+              </Button>
+              <p style={{ margin: 'var(--sp-3) 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Kết quả là quyết định cuối cùng trên TaskConnect.
+              </p>
+            </Card>
+          )}
+
           <Card padding="var(--sp-5)">
             <div className="tc-label" style={{ marginBottom: 'var(--sp-3)' }}>HỒ SƠ</div>
             <div className="flex flex-col gap-2" style={{ fontSize: 'var(--fs-sm)' }}>
@@ -710,14 +977,23 @@ export function KhieuNaiDetailPage() {
                 <span style={{ color: 'var(--text-muted)' }}>Gửi lúc</span>
                 <span style={{ fontWeight: 'var(--fw-medium)' }}>{formatChatTime(complaint.createdAt)}</span>
               </div>
-              <div className="flex justify-between gap-2">
+              <div className="flex flex-col gap-2">
                 <span style={{ color: 'var(--text-muted)' }}>Bằng chứng</span>
-                <span style={{ fontWeight: 'var(--fw-medium)' }}>
-                  {(() => {
-                    const count = messages?.reduce((sum, m) => sum + m.attachments.length, 0) ?? 0
-                    return count > 0 ? `${count} tệp` : '—'
-                  })()}
-                </span>
+                {allAttachments.length > 0 ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 'var(--sp-2)' }}>
+                    {allAttachments.map((a) => (
+                      a.fileType === 'VIDEO'
+                        ? <video key={a.id} src={a.fileUrl} style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 'var(--r-sm)' }} />
+                        : (
+                          <a key={a.id} href={a.fileUrl} target="_blank" rel="noreferrer">
+                            <img src={a.fileUrl} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 'var(--r-sm)' }} />
+                          </a>
+                        )
+                    ))}
+                  </div>
+                ) : (
+                  <span style={{ fontWeight: 'var(--fw-medium)' }}>—</span>
+                )}
               </div>
               {bankAccounts && bankAccounts.length > 0 && (() => {
                 const account = bankAccounts.find((a) => a.id === complaint.refundBankAccountId)
@@ -729,85 +1005,118 @@ export function KhieuNaiDetailPage() {
                 ) : null
               })()}
             </div>
-            {isPoster && isNegotiating && (
-              <button
-                type="button"
+            {isPoster && isOpen && (
+              <Button
+                variant="danger"
+                size="sm"
+                icon="undo-2"
+                block
                 onClick={() => setWithdrawConfirmOpen(true)}
                 disabled={actionBusy}
-                style={{
-                  marginTop: 'var(--sp-3)',
-                  fontSize: 'var(--fs-sm)',
-                  color: 'var(--text-link)',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  padding: 0,
-                }}
+                style={{ marginTop: 'var(--sp-3)' }}
               >
                 Rút khiếu nại
-              </button>
+              </Button>
             )}
           </Card>
-
-          {obligation && (
-            <Card tone="money" padding="var(--sp-5)">
-              <div className="tc-label">Nghĩa vụ hoàn tiền</div>
-              <p className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', margin: 'var(--sp-2) 0' }}>
-                {formatVnd(obligation.totalRefundAmount)}
-              </p>
-              <div className="flex flex-col gap-1" style={{ fontSize: 'var(--fs-sm)' }}>
-                <span>Tasker trả: {formatVnd(obligation.taskerPaymentAmount)}</span>
-                <span>TaskConnect bù: {formatVnd(obligation.platformContributionAmount)}</span>
-                <span>Hạn thanh toán: {formatChatTime(obligation.dueAt)}</span>
-              </div>
-              {!isPoster && obligation.status === 'PENDING_PAYMENT' && (
-                <Button icon="credit-card" style={{ marginTop: 'var(--sp-3)' }} disabled={actionBusy} onClick={handleRequestCheckoutLink} block>
-                  Thanh toán phần của bạn
-                </Button>
-              )}
-              {obligation.status === 'OVERDUE' && (
-                <Alert tone="danger" title="Đã quá hạn thanh toán" style={{ marginTop: 'var(--sp-3)' }}>
-                  Khoản này sẽ bị trừ vào lần giải ngân kế tiếp của Tasker.
-                </Alert>
-              )}
-            </Card>
-          )}
         </div>
       </div>
 
       {proposeOpen && (
         <DialogViewport>
-          <Dialog title="Đề xuất số tiền hoàn" subtitle="Đề xuất này gửi ngay cho đối phương trong thread này" onClose={() => setProposeOpen(false)}>
+          <Dialog title="Đề xuất giải quyết" subtitle="Đề xuất này gửi ngay cho đối phương trong thread này" onClose={() => setProposeOpen(false)}>
             <div className="flex flex-col gap-4">
-              <Field label="Số tiền muốn đề xuất" required>
-                <Input numeric inputMode="numeric" placeholder="0" value={proposeAmount} onChange={(e) => setProposeAmount(e.target.value.replace(/\D/g, ''))} disabled={actionBusy} />
-              </Field>
-              {Number(proposeAmount) > 0 && (
-                <Card tone="money" padding="var(--sp-4)">
-                  <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Nếu đối phương chấp thuận</div>
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <div>
-                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{taskerName} trả</span>
-                      <p className="tc-num" style={{ margin: '2px 0 0', fontSize: 'var(--fs-lg)', fontWeight: 'var(--fw-black)', color: 'var(--amber-700)' }}>
-                        {formatVnd(Math.round(Number(proposeAmount) * TASKER_REFUND_SHARE))}
-                      </p>
-                    </div>
-                    <Icon name="repeat" size={16} style={{ color: 'var(--amber-700)' }} />
-                    <div>
-                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>TaskConnect hoàn phí</span>
-                      <p className="tc-num" style={{ margin: '2px 0 0', fontSize: 'var(--fs-lg)', fontWeight: 'var(--fw-black)', color: 'var(--amber-700)' }}>
-                        {formatVnd(Number(proposeAmount) - Math.round(Number(proposeAmount) * TASKER_REFUND_SHARE))}
-                      </p>
+              <div className="flex gap-2 flex-wrap" role="group">
+                {PROPOSE_OUTCOMES.map((o) => (
+                  <button
+                    key={o}
+                    type="button"
+                    onClick={() => setProposeOutcome(o)}
+                    disabled={actionBusy}
+                    style={{
+                      borderRadius: 'var(--r-pill)',
+                      border: `var(--bw) solid ${proposeOutcome === o ? 'var(--brand)' : 'var(--border)'}`,
+                      background: proposeOutcome === o ? 'var(--brand-tint)' : 'var(--surface-card)',
+                      color: proposeOutcome === o ? 'var(--brand-strong)' : 'var(--text-body)',
+                      fontWeight: proposeOutcome === o ? 'var(--fw-bold)' : 'var(--fw-medium)',
+                      padding: 'var(--sp-2) var(--sp-4)',
+                      fontSize: 'var(--fs-sm)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {COMPLAINT_OUTCOME_LABEL[o]}
+                  </button>
+                ))}
+              </div>
+
+              {proposeOutcome === 'PARTIAL_REFUND' && (
+                <Card tone="sunken" padding="var(--sp-4)">
+                  <div className="tc-label" style={{ marginBottom: 'var(--sp-3)' }}>Số tiền đề xuất hoàn</div>
+                  <div className="flex gap-2 flex-wrap items-center" style={{ marginBottom: 'var(--sp-2)' }}>
+                    {PERCENT_QUICK_PICKS.map((pct) => {
+                      const amt = proposeAmountCap != null ? Math.round((proposeAmountCap * pct) / 100) : null
+                      const picked = amt != null && proposeAmountValue === amt && proposeAmount !== ''
+                      return (
+                        <button
+                          key={pct}
+                          type="button"
+                          disabled={actionBusy || amt == null}
+                          onClick={() => amt != null && setProposeAmount(String(amt))}
+                          style={{
+                            borderRadius: 'var(--r-pill)',
+                            border: `var(--bw) solid ${picked ? 'var(--brand)' : 'var(--border)'}`,
+                            background: picked ? 'var(--brand)' : 'var(--surface-card)',
+                            color: picked ? 'var(--text-on-brand)' : 'var(--text-body)',
+                            fontWeight: 'var(--fw-bold)',
+                            padding: 'var(--sp-2) var(--sp-3)',
+                            fontSize: 'var(--fs-sm)',
+                            cursor: amt == null ? 'not-allowed' : 'pointer',
+                          }}
+                        >
+                          {pct}%
+                        </button>
+                      )
+                    })}
+                    <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>hoặc</span>
+                    <div style={{ width: 160 }}>
+                      <Input icon="banknote" numeric placeholder="0" value={proposeAmount} onChange={(e) => setProposeAmount(e.target.value.replace(/\D/g, ''))} disabled={actionBusy} />
                     </div>
                   </div>
+                  {proposeAmountCap != null ? (
+                    <p style={{ margin: '0 0 var(--sp-2)', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Tối đa {formatVnd(proposeAmountCap)}</p>
+                  ) : (
+                    <p style={{ margin: '0 0 var(--sp-2)', fontSize: 'var(--fs-xs)', color: 'var(--danger)' }}>Chưa xác định được số tiền đã thanh toán của booking này, chưa thể đề xuất hoàn một phần.</p>
+                  )}
+                  {proposeAmountValue > 0 && (
+                    <p style={{ margin: 'var(--sp-3) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                      Nếu được chấp thuận: {taskerName} trả {formatVnd(splitRefundShare(proposeAmountValue, bookingPaymentMethod).taskerShare)}, TaskConnect hoàn {formatVnd(splitRefundShare(proposeAmountValue, bookingPaymentMethod).platformShare)} phí.
+                    </p>
+                  )}
                 </Card>
               )}
-              <Field label="Lời nhắn">
+              {proposeOutcome === 'FULL_REFUND' && (
+                <Card tone="sunken" padding="var(--sp-4)">
+                  <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)' }}>
+                    {proposeAmountCap != null
+                      ? <>Bạn sẽ đề xuất hoàn toàn bộ {formatVnd(proposeAmountCap)}. {taskerName} trả {formatVnd(splitRefundShare(proposeAmountCap, bookingPaymentMethod).taskerShare)}, TaskConnect hoàn {formatVnd(splitRefundShare(proposeAmountCap, bookingPaymentMethod).platformShare)} phí.</>
+                      : 'Chưa xác định được số tiền đã thanh toán của booking này.'}
+                  </p>
+                </Card>
+              )}
+              {proposeOutcome === 'REDO_NO_REFUND' && (
+                <Card tone="sunken" padding="var(--sp-4)">
+                  <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)' }}>
+                    Không yêu cầu hoàn tiền — mô tả cụ thể phần việc cần làm lại ở ô bên dưới.
+                  </p>
+                </Card>
+              )}
+
+              <Field label="Lời nhắn" required={proposeOutcome === 'REDO_NO_REFUND'}>
                 <Textarea rows={3} value={proposeNote} onChange={(e) => setProposeNote(e.target.value)} disabled={actionBusy} />
               </Field>
               <div className="flex gap-3 justify-end">
                 <Button variant="secondary" onClick={() => setProposeOpen(false)} disabled={actionBusy}>Huỷ</Button>
-                <Button variant="money" icon="hand-coins" disabled={actionBusy || !proposeAmount} onClick={() => handlePropose(Number(proposeAmount), proposeNote.trim())}>
+                <Button variant="money" icon="hand-coins" disabled={actionBusy || !canSubmitPropose} onClick={submitPropose}>
                   {actionBusy ? 'Đang gửi…' : 'Gửi đề xuất'}
                 </Button>
               </div>

@@ -404,6 +404,10 @@ export interface TaskApplicationResponse {
   // Moc "Xac nhan hoan tat" that cua booking - dung de dem nguoc 72h cua so mo khieu nai, null
   // khi bookingStatus != COMPLETED.
   bookingCompletedAt: string | null
+  // paymentMethod them (module Khieu nai) - lay tu BookingSummary.paymentMethod ben BE, null khi
+  // hasBooking=false. Dung de KhieuNaiDetailPage.tsx/KhieuNaiMoiPage.tsx tinh dung ty le chia
+  // hoan tien (92/8 cho FULL_ESCROW, Tasker tra lai toan bo cho FEE_ONLY_ESCROW).
+  paymentMethod: PaymentMethod | null
 }
 
 // Khop vn.taskconnect.task.api.TaskApplicationEventType.java.
@@ -516,6 +520,9 @@ export interface MyApplicationResponse {
   // TaskApplicationResponse.bookingCompletedAt ben phia Poster, dung cho the "DA GIAI NGAN"
   // o KhieuNaiDetailPage.tsx.
   bookingCompletedAt: string | null
+  // paymentMethod them (module Khieu nai) - cung nguon du lieu voi
+  // TaskApplicationResponse.paymentMethod ben phia Poster, null khi hasBooking=false.
+  paymentMethod: PaymentMethod | null
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */

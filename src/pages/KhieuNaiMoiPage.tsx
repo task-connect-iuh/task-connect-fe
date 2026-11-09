@@ -12,14 +12,14 @@ import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
 import { ApiError } from '../api/client.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
-import { createComplaintAttachmentUploadUrl, fileComplaint, sendComplaintMessage, sendComplaintProposal, uploadComplaintAttachment } from '../api/complaint.ts'
-import type { ComplaintOutcome, ComplaintReason } from '../api/complaint.ts'
+import { createComplaintAttachmentUploadUrl, fileComplaint, findComplaintByBooking, sendComplaintMessage, sendComplaintProposal, uploadComplaintAttachment } from '../api/complaint.ts'
+import type { ComplaintOutcome, ComplaintReason, ComplaintSummary } from '../api/complaint.ts'
 import { bankNameByBin, COMMON_BANKS, getBankAccountsForRefund, linkBankAccountForRefund } from '../api/payment.ts'
 import type { BankAccountSummary } from '../api/payment.ts'
 import { getTask, getTaskApplicants } from '../api/tasks.ts'
 import type { TaskApplicationResponse, TaskResponse } from '../api/tasks.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
-import { COMPLAINT_OUTCOME_LABEL, COMPLAINT_REASON_LABEL, TASKER_REFUND_SHARE } from '../features/complaint/complaintFormat.ts'
+import { COMPLAINT_OUTCOME_LABEL, COMPLAINT_REASON_LABEL, splitRefundShare } from '../features/complaint/complaintFormat.ts'
 import { ComplaintStepIndicator } from '../features/complaint/components/ComplaintStepIndicator.tsx'
 import { EvidenceUploader } from '../features/complaint/components/EvidenceUploader.tsx'
 import type { EvidenceFile } from '../features/complaint/components/EvidenceUploader.tsx'
@@ -49,6 +49,7 @@ export function KhieuNaiMoiPage() {
   const [task, setTask] = useState<TaskResponse | null>(null)
   const [winner, setWinner] = useState<TaskApplicationResponse | null>(null)
   const [loadError, setLoadError] = useState('')
+  const [existingComplaint, setExistingComplaint] = useState<ComplaintSummary | null>(null)
 
   const [banks, setBanks] = useState<BankAccountSummary[] | null>(null)
   const [selectedBankId, setSelectedBankId] = useState<string | null>(null)
@@ -82,10 +83,18 @@ export function KhieuNaiMoiPage() {
     }).catch(() => setBanks([]))
   }, [taskId])
 
+  // Vao thang bang URL (bo qua nut da an o TaskDetailPage) van phai chan lai o day - booking
+  // da tung co khieu nai (bat ke trang thai, xem existsByBookingId() backend) thi khong mo
+  // lai duoc nua, tranh dien het form moi bi CPL_ALREADY_EXISTS (yeu cau nguoi dung 2026-11-07).
+  useEffect(() => {
+    if (!winner?.bookingId) { setExistingComplaint(null); return }
+    findComplaintByBooking(winner.bookingId).then(setExistingComplaint).catch(() => setExistingComplaint(null))
+  }, [winner?.bookingId])
+
   const agreedAmount = winner?.agreedPriceAmount ?? task?.budgetAmount ?? 0
   const remainingHours = winner ? hoursLeft(winner.bookingCompletedAt) : null
   const windowExpired = remainingHours != null && remainingHours <= 0
-  const canFile = winner?.bookingId != null && winner.bookingStatus === 'COMPLETED' && !windowExpired
+  const canFile = winner?.bookingId != null && winner.bookingStatus === 'COMPLETED' && !windowExpired && existingComplaint == null
 
   const handleLinkBank = () => {
     const acc = fAcc.replace(/\D/g, '')
@@ -140,20 +149,28 @@ export function KhieuNaiMoiPage() {
       .then(async (complaint) => {
         // Khieu nai da duoc tao o day - cac buoc sau (upload file, gui tin nhan mo ta, gui de
         // xuat) chi la tien ich kem theo, khong duoc de loi cua chung lam hien "gui that bai"
-        // (nguoi dung se bam gui lai va dung CPL_ALREADY_EXISTS vi ban ghi da ton tai).
-        try {
-          const urls: string[] = []
-          for (const item of files) {
+        // (nguoi dung se bam gui lai va dung CPL_ALREADY_EXISTS vi ban ghi da ton tai). Tach rieng
+        // vong lap upload khoi buoc gui message: 1 tep loi (vd S3 loi tam thoi) khong duoc keo theo
+        // mat luon ca mo ta (truoc day ca 2 buoc chung 1 try, loi upload lam sendComplaintMessage
+        // KHONG BAO GIO duoc goi - dan den khieu nai co 0 tin nhan va 0 bang chung du nguoi dung
+        // da dinh kem).
+        const urls: string[] = []
+        for (const item of files) {
+          try {
             const { uploadUrl, objectKey } = await createComplaintAttachmentUploadUrl(complaint.id, item.file.type, item.kind)
             await uploadComplaintAttachment(uploadUrl, item.file)
             urls.push(objectKey)
+          } catch (error) {
+            pushToast('danger', error instanceof ApiError ? error.message : `Tải lên "${item.file.name}" thất bại, tệp này sẽ không được đính kèm.`)
           }
+        }
+        try {
           await sendComplaintMessage(complaint.id, description.trim(), urls)
           if (requestedAmount != null) {
             await sendComplaintProposal(complaint.id, requestedAmount)
           }
         } catch (error) {
-          pushToast('danger', error instanceof ApiError ? error.message : 'Đã gửi khiếu nại nhưng một vài bước sau (đính kèm/đề xuất) chưa hoàn tất, bạn có thể gửi lại trong thread.')
+          pushToast('danger', error instanceof ApiError ? error.message : 'Đã gửi khiếu nại nhưng một vài bước sau (mô tả/đề xuất) chưa hoàn tất, bạn có thể gửi lại trong thread.')
         }
         navigate(`/khieu-nai/${complaint.id}`)
       })
@@ -175,10 +192,17 @@ export function KhieuNaiMoiPage() {
     return (
       <AppShell navValue="jobs" title="Gửi khiếu nại">
         <Alert tone="warning" title="Không thể gửi khiếu nại">
-          {windowExpired
-            ? 'Đã quá 72 giờ kể từ khi công việc được xác nhận hoàn tất, bạn không thể gửi khiếu nại cho việc này nữa.'
-            : 'Công việc này chưa hoàn tất hoặc chưa có người nhận, chưa thể gửi khiếu nại.'}
+          {existingComplaint
+            ? 'Công việc này đã có khiếu nại trước đó, không thể mở thêm khiếu nại mới.'
+            : windowExpired
+              ? 'Đã quá 72 giờ kể từ khi công việc được xác nhận hoàn tất, bạn không thể gửi khiếu nại cho việc này nữa.'
+              : 'Công việc này chưa hoàn tất hoặc chưa có người nhận, chưa thể gửi khiếu nại.'}
         </Alert>
+        {existingComplaint && (
+          <Button variant="secondary" icon="gavel" style={{ marginTop: 'var(--sp-4)' }} onClick={() => navigate(`/khieu-nai/${existingComplaint.id}`)}>
+            Xem khiếu nại đã gửi
+          </Button>
+        )}
       </AppShell>
     )
   }
@@ -280,8 +304,7 @@ export function KhieuNaiMoiPage() {
                     const amt = Number(amountText.replace(/\D/g, ''))
                     if (!amt || amt <= 0) return null
                     const pct = Math.round((amt / agreedAmount) * 100)
-                    const taskerPay = Math.round(amt * TASKER_REFUND_SHARE)
-                    const platformShare = amt - taskerPay
+                    const { taskerShare: taskerPay, platformShare } = splitRefundShare(amt, winner?.paymentMethod ?? null)
                     return (
                       <p style={{ margin: 'var(--sp-3) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
                         Bằng {pct}% số tiền bạn đã trả {formatVnd(agreedAmount)}. Nếu được chấp nhận: {winner?.taskerName ?? 'Tasker'} trả {formatVnd(taskerPay)}, TaskConnect hoàn {formatVnd(platformShare)} phí.
