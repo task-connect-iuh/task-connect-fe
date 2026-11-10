@@ -5,6 +5,7 @@ import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
+import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
 import { Radio } from '@ds/components/forms/Radio'
 import { Select } from '@ds/components/forms/Select'
@@ -19,10 +20,11 @@ import type { BankAccountSummary } from '../api/payment.ts'
 import { getTask, getTaskApplicants } from '../api/tasks.ts'
 import type { TaskApplicationResponse, TaskResponse } from '../api/tasks.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
-import { COMPLAINT_OUTCOME_LABEL, COMPLAINT_REASON_LABEL, splitRefundShare } from '../features/complaint/complaintFormat.ts'
+import { COMPLAINT_OUTCOME_LABEL, COMPLAINT_REASON_LABEL, formatDateInputToVn, splitRefundShare } from '../features/complaint/complaintFormat.ts'
 import { ComplaintStepIndicator } from '../features/complaint/components/ComplaintStepIndicator.tsx'
 import { EvidenceUploader } from '../features/complaint/components/EvidenceUploader.tsx'
 import type { EvidenceFile } from '../features/complaint/components/EvidenceUploader.tsx'
+import { ReworkItemRow } from '../features/complaint/components/ReworkItemRow.tsx'
 
 const REASONS: ComplaintReason[] = ['QUALITY_NOT_MET', 'INCOMPLETE_SCOPE', 'PROPERTY_DAMAGE', 'OTHER']
 const OUTCOMES: ComplaintOutcome[] = ['PARTIAL_REFUND', 'FULL_REFUND', 'REDO_NO_REFUND']
@@ -64,6 +66,12 @@ export function KhieuNaiMoiPage() {
   const [description, setDescription] = useState('')
   const [outcome, setOutcome] = useState<ComplaintOutcome>('PARTIAL_REFUND')
   const [amountText, setAmountText] = useState('')
+  // Them 2026-11-10 (phan hoi nguoi dung) - khi chon "Lam lai, khong hoan tien" thi nhap san
+  // todo-list hang muc + ngay lam ngay o man tao khieu nai, thay vi phai mo thread khieu nai roi
+  // tu bam "De xuat giai quyet" (dialog o KhieuNaiDetailPage.tsx) sau do moi nhap.
+  const [reworkItems, setReworkItems] = useState<string[]>([])
+  const [reworkItemDraft, setReworkItemDraft] = useState('')
+  const [reworkDate, setReworkDate] = useState('')
   const [files, setFiles] = useState<EvidenceFile[]>([])
   const [submitting, setSubmitting] = useState(false)
   const [formError, setFormError] = useState<string | null>(null)
@@ -128,6 +136,7 @@ export function KhieuNaiMoiPage() {
     if (!winner?.bookingId) return
     if (!description.trim()) { setFormError('Vui lòng mô tả vấn đề bạn gặp phải.'); return }
     if (!selectedBankId) { setFormError('Vui lòng chọn hoặc liên kết tài khoản nhận hoàn tiền.'); return }
+    if (files.length === 0) { setFormError('Vui lòng đính kèm ít nhất 1 ảnh hoặc video làm bằng chứng.'); return }
     let requestedAmount: number | null = null
     if (outcome === 'FULL_REFUND') requestedAmount = agreedAmount
     if (outcome === 'PARTIAL_REFUND') {
@@ -135,6 +144,7 @@ export function KhieuNaiMoiPage() {
       if (!amt || amt <= 0 || amt > agreedAmount) { setFormError(`Nhập số tiền muốn hoàn, tối đa ${formatVnd(agreedAmount)}.`); return }
       requestedAmount = amt
     }
+    if (outcome === 'REDO_NO_REFUND' && reworkItems.length === 0) { setFormError('Nhập ít nhất 1 hạng mục cần làm lại.'); return }
     setFormError(null)
     setSubmitting(true)
 
@@ -168,6 +178,9 @@ export function KhieuNaiMoiPage() {
           await sendComplaintMessage(complaint.id, description.trim(), urls)
           if (requestedAmount != null) {
             await sendComplaintProposal(complaint.id, requestedAmount)
+          } else if (outcome === 'REDO_NO_REFUND') {
+            const note = reworkDate ? `Ngày làm: ${formatDateInputToVn(reworkDate)}` : ''
+            await sendComplaintProposal(complaint.id, 0, note || undefined, true, reworkItems)
           }
         } catch (error) {
           pushToast('danger', error instanceof ApiError ? error.message : 'Đã gửi khiếu nại nhưng một vài bước sau (mô tả/đề xuất) chưa hoàn tất, bạn có thể gửi lại trong thread.')
@@ -318,11 +331,64 @@ export function KhieuNaiMoiPage() {
                   Bạn sẽ yêu cầu hoàn toàn bộ {formatVnd(agreedAmount)}.
                 </p>
               )}
+              {outcome === 'REDO_NO_REFUND' && (
+                <Card tone="sunken" padding="var(--sp-4)">
+                  <p style={{ margin: '0 0 var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-body)' }}>
+                    Không yêu cầu hoàn tiền — liệt kê hạng mục cần làm lại ở ô bên dưới, mỗi hạng mục 1 dòng.
+                  </p>
+                  <Field label="Hạng mục cần làm lại" required>
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="Nhập hạng mục rồi bấm +"
+                        value={reworkItemDraft}
+                        onChange={(e) => setReworkItemDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && reworkItemDraft.trim()) {
+                            e.preventDefault()
+                            setReworkItems((prev) => [...prev, reworkItemDraft.trim()])
+                            setReworkItemDraft('')
+                          }
+                        }}
+                        disabled={submitting}
+                        style={{ flex: 1 }}
+                      />
+                      <IconButton
+                        icon="plus"
+                        label="Thêm hạng mục"
+                        title="Thêm hạng mục"
+                        disabled={submitting || !reworkItemDraft.trim()}
+                        onClick={() => {
+                          setReworkItems((prev) => [...prev, reworkItemDraft.trim()])
+                          setReworkItemDraft('')
+                        }}
+                      />
+                    </div>
+                    {reworkItems.length > 0 && (
+                      <div className="flex flex-col gap-2" style={{ marginTop: 'var(--sp-3)' }}>
+                        {reworkItems.map((item, i) => (
+                          <ReworkItemRow
+                            key={i}
+                            index={i}
+                            label={item}
+                            disabled={submitting}
+                            onRemove={() => setReworkItems((prev) => prev.filter((_, idx) => idx !== i))}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </Field>
+                  <Field label="Ngày làm" required={false}>
+                    <Input type="date" value={reworkDate} onChange={(e) => setReworkDate(e.target.value)} disabled={submitting} />
+                  </Field>
+                </Card>
+              )}
             </div>
           </Card>
 
           <Card padding="var(--sp-5)">
-            <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-4)' }}>Bằng chứng (nếu có)</h2>
+            <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-4)' }}>
+              Bằng chứng <span style={{ color: 'var(--danger)' }}>*</span>
+            </h2>
             <EvidenceUploader files={files} onChange={setFiles} disabled={submitting} />
           </Card>
 

@@ -146,6 +146,11 @@ export type BookingStatus =
   | 'WORKING'
   | 'AWAITING_CONFIRMATION'
   | 'COMPLETED'
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - COMPLETED co the quay lai IN_REWORK
+  // toi da 1 lan (xem Booking.startRework() ben BE); REWORK_FAILED chi xay ra khi Tasker khong
+  // nop gi truoc reworkDueAt VA complaint co requestedAmount > 0 (auto-refund, khong qua Admin).
+  | 'IN_REWORK'
+  | 'REWORK_FAILED'
 
 export interface TaskImageUploadUrlResponse {
   uploadUrl: string
@@ -408,6 +413,13 @@ export interface TaskApplicationResponse {
   // hasBooking=false. Dung de KhieuNaiDetailPage.tsx/KhieuNaiMoiPage.tsx tinh dung ty le chia
   // hoan tien (92/8 cho FULL_ESCROW, Tasker tra lai toan bo cho FEE_ONLY_ESCROW).
   paymentMethod: PaymentMethod | null
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - cung nguon du lieu voi
+  // BookingSummary.reworkDueAt/reworkSubmittedAt/reworkReviewDueAt/reworkCount, null/0 khi
+  // hasBooking=false hoac booking chua tung vao IN_REWORK.
+  reworkDueAt: string | null
+  reworkSubmittedAt: string | null
+  reworkReviewDueAt: string | null
+  reworkCount: number
 }
 
 // Khop vn.taskconnect.task.api.TaskApplicationEventType.java.
@@ -523,6 +535,12 @@ export interface MyApplicationResponse {
   // paymentMethod them (module Khieu nai) - cung nguon du lieu voi
   // TaskApplicationResponse.paymentMethod ben phia Poster, null khi hasBooking=false.
   paymentMethod: PaymentMethod | null
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - cung nguon du lieu voi
+  // TaskApplicationResponse ben phia Poster (xem Javadoc do).
+  reworkDueAt: string | null
+  reworkSubmittedAt: string | null
+  reworkReviewDueAt: string | null
+  reworkCount: number
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */
@@ -971,6 +989,11 @@ export interface BookingSummaryResponse {
   // Them 2026-10-14 (Checkpoint 10) - link PayOS cho escrow dang PENDING, chi khac null tren ket
   // qua cua requestEscrowCheckoutLink() ben duoi.
   checkoutUrl: string | null
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - xem Javadoc BookingSummary.java ben BE.
+  reworkDueAt: string | null
+  reworkSubmittedAt: string | null
+  reworkReviewDueAt: string | null
+  reworkCount: number
 }
 
 /** Tasker bam "Bat dau di chuyen" - Booking chuyen CONFIRMED -> MOVING. */
@@ -1020,5 +1043,38 @@ export function reportApplicationDone(applicationId: string) {
 export function confirmApplicationCompletion(applicationId: string) {
   return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/confirm-complete`, {
     method: 'POST',
+  })
+}
+
+// --- Rework "lam lai, khong hoan tien" (2026-11-09) - booking quay lai IN_REWORK sau khi 2 ben
+// Dong y de xuat REDO_NO_REFUND hoac Admin ra verdict REQUIRE_REDO (xem ComplaintFacade). Cac ham
+// nay goi cung controller booking/... nhu cac buoc vong doi khac, khong phai endpoint rieng theo
+// bookingId nhu tai lieu thiet ke de xuat.
+
+/** Tasker nop ket qua lam lai - Booking giu nguyen IN_REWORK, danh dau da nop + han nghiem thu 48h. */
+export function submitRework(
+  applicationId: string,
+  checkedItems: string[],
+  note?: string,
+  attachmentFileUrls?: string[],
+) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/rework/submit`, {
+    method: 'POST',
+    body: { checkedItems, note, attachmentFileUrls },
+  })
+}
+
+/** Poster bam "Xac nhan dat yeu cau" - Booking chuyen IN_REWORK -> COMPLETED (khong doi completedAt). */
+export function confirmRework(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/rework/confirm`, {
+    method: 'POST',
+  })
+}
+
+/** Poster bam "Chua dat, yeu cau hoan tien" - mo lai complaint sang ARBITRATION vong 2. */
+export function rejectRework(applicationId: string, reason: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/rework/reject`, {
+    method: 'POST',
+    body: { reason },
   })
 }

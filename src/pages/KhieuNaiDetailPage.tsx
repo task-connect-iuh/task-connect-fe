@@ -34,8 +34,16 @@ import { getBankAccountsForRefund } from '../api/payment.ts'
 import type { BankAccountSummary } from '../api/payment.ts'
 import { getPublicProfile } from '../api/users.ts'
 import type { PublicProfileResponse } from '../api/users.ts'
-import { getMyApplications, getTask, getTaskApplicants, resolveBookingRedirect } from '../api/tasks.ts'
-import type { PaymentMethod } from '../api/tasks.ts'
+import {
+  confirmRework,
+  getMyApplications,
+  getTask,
+  getTaskApplicants,
+  rejectRework,
+  resolveBookingRedirect,
+  submitRework,
+} from '../api/tasks.ts'
+import type { BookingStatus, PaymentMethod } from '../api/tasks.ts'
 import { formatChatTime, formatVnd } from '../features/chat/chatFormat.ts'
 import { bankNameByBin } from '../api/payment.ts'
 import { SystemMessageRow } from '../features/chat/components/SystemMessageRow.tsx'
@@ -44,12 +52,14 @@ import {
   COMPLAINT_REASON_LABEL,
   COMPLAINT_STATUS_LABEL,
   COMPLAINT_STATUS_TONE,
+  formatDateInputToVn,
   splitRefundShare,
 } from '../features/complaint/complaintFormat.ts'
 import { ComplaintClosedSummaryCard } from '../features/complaint/components/ComplaintClosedSummaryCard.tsx'
 import { ComplaintStepIndicator } from '../features/complaint/components/ComplaintStepIndicator.tsx'
 import { ProposalReviewPanel } from '../features/complaint/components/ProposalReviewPanel.tsx'
 import { RefundObligationCard } from '../features/complaint/components/RefundObligationCard.tsx'
+import { ReworkItemRow } from '../features/complaint/components/ReworkItemRow.tsx'
 import { EvidenceUploader } from '../features/complaint/components/EvidenceUploader.tsx'
 import type { EvidenceFile } from '../features/complaint/components/EvidenceUploader.tsx'
 import { useComplaintSocket } from '../features/complaint/useComplaintSocket.ts'
@@ -88,6 +98,23 @@ function formatDurationUntil(timestamp: string): string {
   return `${hours} giờ`
 }
 
+// Khong co bang rieng cho "bang chung tung hang muc lam lai" (xem handleSubmitRework) - moi anh/ghi
+// chu di kem 1 message than voi body theo 1 trong 2 quy uoc co dinh ("Anh hang muc: X" khi chi co
+// anh, hoac "Hang muc "X": ghi chu" khi co ghi chu) - ham nay doc lai dung quy uoc do de hien thi
+// cho Poster/Admin biet anh nao thuoc hang muc nao.
+function reworkItemEvidence(messages: ComplaintMessageSummary[] | null, item: string): { attachments: ComplaintMessageSummary['attachments']; note: string }[] {
+  if (!messages) return []
+  const photoOnlyPrefix = `Ảnh hạng mục: ${item}`
+  const notePrefix = `Hạng mục "${item}": `
+  return messages
+    .filter((m) => m.body === photoOnlyPrefix || m.body?.startsWith(notePrefix))
+    .map((m) => ({
+      attachments: m.attachments,
+      note: m.body === photoOnlyPrefix ? '' : (m.body ?? '').slice(notePrefix.length),
+    }))
+    .filter((entry) => entry.attachments.length > 0 || entry.note)
+}
+
 // Them 1 message vao thread, bo qua neu id da co san - can thiet vi ca .then() cua REST (gui
 // xong tra ve message luon) VA useComplaintSocket.onMessage (broadcast lai chinh message do cho
 // ca nguoi gui) deu append cung 1 message, khong dedupe se hien thi lap 2 lan.
@@ -101,16 +128,6 @@ function appendUnique(prev: ComplaintMessageSummary[] | null, message: Complaint
 }
 
 /** The 1 tin PROPOSAL trong thread khieu nai - rut gon tu PriceProposalCard.tsx (khong reactions/pin/reply vi ComplaintMessageSummary khong co cac field nay). */
-const REDO_NOTE_PREFIX = 'Yêu cầu làm lại: '
-
-function isRedoProposal(message: ComplaintMessageSummary): boolean {
-  return (message.proposalAmount ?? 0) === 0 && (message.body ?? '').startsWith(REDO_NOTE_PREFIX)
-}
-
-function redoProposalNote(message: ComplaintMessageSummary): string {
-  return (message.body ?? '').slice(REDO_NOTE_PREFIX.length)
-}
-
 function RefundProposalCard({ message, mine, busy, agreedAmount, paymentMethod, taskerName, onAccept, onReject }: {
   message: ComplaintMessageSummary
   mine: boolean
@@ -122,7 +139,7 @@ function RefundProposalCard({ message, mine, busy, agreedAmount, paymentMethod, 
   onReject: () => void
 }) {
   const active = message.proposalStatus === 'PENDING' || message.proposalStatus === 'ACCEPTED'
-  const redo = isRedoProposal(message)
+  const redo = message.isRedoOffer
   const amount = message.proposalAmount ?? 0
   const pct = agreedAmount && agreedAmount > 0 ? Math.round((amount / agreedAmount) * 100) : null
   const { taskerShare, platformShare } = splitRefundShare(amount, paymentMethod)
@@ -147,9 +164,24 @@ function RefundProposalCard({ message, mine, busy, agreedAmount, paymentMethod, 
           </Badge>
         </div>
         {redo ? (
-          <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55 }}>
-            {redoProposalNote(message) || 'Yêu cầu làm lại, không cần hoàn tiền.'}
-          </p>
+          <>
+            {message.reworkItems && message.reworkItems.length > 0 && (
+              <div className="flex flex-col gap-1">
+                {message.reworkItems.map((item, i) => (
+                  <div key={i} className="flex items-start gap-2" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.5 }}>
+                    <span style={{ color: 'var(--teal-600)', fontWeight: 'var(--fw-bold)' }}>+</span>
+                    <span>{item}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {message.body && (
+              <p className="flex items-center gap-1" style={{ margin: message.reworkItems && message.reworkItems.length > 0 ? '6px 0 0' : 0, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+                <Icon name="calendar" size={13} />
+                {message.body}
+              </p>
+            )}
+          </>
         ) : (
           <>
             <span className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', color: active ? 'var(--amber-700)' : 'var(--text-muted)' }}>
@@ -305,6 +337,25 @@ export function KhieuNaiDetailPage() {
   const [bookingCompletedAt, setBookingCompletedAt] = useState<string | null>(null)
   const [bookingTaskId, setBookingTaskId] = useState<string | null>(null)
   const [bookingPaymentMethod, setBookingPaymentMethod] = useState<PaymentMethod | null>(null)
+  const [bookingApplicationId, setBookingApplicationId] = useState<string | null>(null)
+  const [bookingStatus, setBookingStatus] = useState<BookingStatus | null>(null)
+  const [reworkDueAt, setReworkDueAt] = useState<string | null>(null)
+  const [reworkSubmittedAt, setReworkSubmittedAt] = useState<string | null>(null)
+  const [reworkReviewDueAt, setReworkReviewDueAt] = useState<string | null>(null)
+  // Key theo INDEX (khong phai ten hang muc) - 2 hang muc co the trung ten (vd nguoi dung go
+  // "xd" 2 lan), key theo ten se lam 2 hang muc dung CHUNG 1 o checked/anh/ghi chu (bug nguoi dung
+  // bao cao 2026-11-10: "nhap anh o day thi ca 2 noi deu nhan").
+  const [reworkChecked, setReworkChecked] = useState<Record<number, boolean>>({})
+  // Doi tu 1 khu upload + 1 o ghi chu CHUNG sang rieng cho tung hang muc (2026-11-10, phan hoi
+  // nguoi dung "ở từng item hạng mục sẽ có chỗ upload ảnh riêng... ghi chú cũng nên chia làm 2") -
+  // moi hang muc gui anh+ghi chu thanh 1 tin nhan rieng (sendComplaintMessage, da ho tro
+  // attachments san) ngay sau khi submitRework() thanh cong, KHONG can them cot/bang moi o BE
+  // (submitRework() van chi nhan 1 attachmentFileUrls dung chung cho ca lan nop, gio luon truyen
+  // rong vi anh+ghi chu da di kem theo tin nhan rieng tung muc).
+  const [reworkItemFiles, setReworkItemFiles] = useState<Record<number, EvidenceFile[]>>({})
+  const [reworkItemNotes, setReworkItemNotes] = useState<Record<number, string>>({})
+  const [rejectReworkOpen, setRejectReworkOpen] = useState(false)
+  const [rejectReworkReason, setRejectReworkReason] = useState('')
   const [chatRevealed, setChatRevealed] = useState(false)
   const [bankAccounts, setBankAccounts] = useState<BankAccountSummary[] | null>(null)
   const [changingBank, setChangingBank] = useState(false)
@@ -317,6 +368,13 @@ export function KhieuNaiDetailPage() {
   const [proposeOutcome, setProposeOutcome] = useState<ComplaintOutcome>('PARTIAL_REFUND')
   const [proposeAmount, setProposeAmount] = useState('')
   const [proposeNote, setProposeNote] = useState('')
+  // Doi tu Textarea nhieu dong sang todo-list "+" tung hang muc + "Ngay lam" (2026-11-10, phan
+  // hoi nguoi dung) - proposeReworkItems la danh sach da chot, proposeReworkItemDraft la o nhap
+  // dang go truoc khi bam "+". proposeReworkDate duoc ghep vao note (BE khong co field rieng cho
+  // ngay lam, xem SendProposalRequest.java) duoi dang "Ngay lam: dd/mm/yyyy".
+  const [proposeReworkItems, setProposeReworkItems] = useState<string[]>([])
+  const [proposeReworkItemDraft, setProposeReworkItemDraft] = useState('')
+  const [proposeReworkDate, setProposeReworkDate] = useState('')
   const [reviewingProposal, setReviewingProposal] = useState<ComplaintMessageSummary | null>(null)
   const [withdrawConfirmOpen, setWithdrawConfirmOpen] = useState(false)
   const [evidenceTarget, setEvidenceTarget] = useState<ComplaintMessageSummary | null>(null)
@@ -324,6 +382,9 @@ export function KhieuNaiDetailPage() {
   const [attachDialogOpen, setAttachDialogOpen] = useState(false)
   const [attachFiles, setAttachFiles] = useState<EvidenceFile[]>([])
   const listRef = useRef<HTMLDivElement>(null)
+  // Them 2026-11-10 (phan hoi nguoi dung) - chi tu mo dialog "De xuat giai quyet" 1 lan cho moi
+  // complaintId, tranh viec no tu mo lai sau khi nguoi dung da bam Huy.
+  const autoOpenedProposeRef = useRef<string | null>(null)
 
   useEffect(() => {
     if (!complaintId) return
@@ -339,6 +400,20 @@ export function KhieuNaiDetailPage() {
     findRefundObligation(complaintId).then(setObligation).catch(() => setObligation(null))
   }, [complaintId, activeRole])
 
+  // Them 2026-11-10 (phan hoi nguoi dung) - Poster mo khieu nai voi requestedOutcome=REDO_NO_REFUND
+  // nhung chua tung gui de xuat nao (lan dau mo thread chat) thi tu mo san dialog "De xuat giai
+  // quyet" voi tab Lam lai duoc chon san, thay vi bat nguoi dung tu bam nut hinh dong tien.
+  useEffect(() => {
+    if (!complaint || messages === null || !complaintId) return
+    if (autoOpenedProposeRef.current === complaintId) return
+    autoOpenedProposeRef.current = complaintId
+    const hasAnyProposal = messages.some((m) => m.messageType === 'PROPOSAL')
+    if (isPoster && complaint.status === 'NEGOTIATING' && complaint.requestedOutcome === 'REDO_NO_REFUND' && !hasAnyProposal) {
+      setProposeOutcome('REDO_NO_REFUND')
+      setProposeOpen(true)
+    }
+  }, [complaint, messages, complaintId, isPoster])
+
   useEffect(() => {
     if (!complaint) return
     const counterpartId = activeRole === 'tasker' ? complaint.posterId : complaint.taskerId
@@ -350,18 +425,40 @@ export function KhieuNaiDetailPage() {
       .then(
         (
           { taskId, applicationId },
-        ): Promise<{ agreedPriceAmount: number | null; bookingCompletedAt: string | null; budgetAmount: number | null; taskId: string; paymentMethod: PaymentMethod | null } | undefined> =>
+        ): Promise<
+          | {
+              agreedPriceAmount: number | null
+              bookingCompletedAt: string | null
+              budgetAmount: number | null
+              taskId: string
+              applicationId: string
+              paymentMethod: PaymentMethod | null
+              bookingStatus: BookingStatus | null
+              reworkDueAt: string | null
+              reworkSubmittedAt: string | null
+              reworkReviewDueAt: string | null
+            }
+          | undefined
+        > =>
           isPoster
             ? Promise.all([getTask(taskId), getTaskApplicants(taskId)]).then(([task, applicants]) => {
                 const app = applicants.find((a) => a.id === applicationId)
                 return app
-                  ? { agreedPriceAmount: app.agreedPriceAmount, bookingCompletedAt: app.bookingCompletedAt, budgetAmount: task.budgetAmount, taskId, paymentMethod: app.paymentMethod ?? null }
+                  ? {
+                      agreedPriceAmount: app.agreedPriceAmount, bookingCompletedAt: app.bookingCompletedAt, budgetAmount: task.budgetAmount,
+                      taskId, applicationId, paymentMethod: app.paymentMethod ?? null, bookingStatus: app.bookingStatus,
+                      reworkDueAt: app.reworkDueAt, reworkSubmittedAt: app.reworkSubmittedAt, reworkReviewDueAt: app.reworkReviewDueAt,
+                    }
                   : undefined
               })
             : getMyApplications().then((applications) => {
                 const app = applications.find((a) => a.applicationId === applicationId)
                 return app
-                  ? { agreedPriceAmount: app.agreedPriceAmount, bookingCompletedAt: app.bookingCompletedAt, budgetAmount: app.taskBudgetAmount, taskId, paymentMethod: app.paymentMethod ?? null }
+                  ? {
+                      agreedPriceAmount: app.agreedPriceAmount, bookingCompletedAt: app.bookingCompletedAt, budgetAmount: app.taskBudgetAmount,
+                      taskId, applicationId, paymentMethod: app.paymentMethod ?? null, bookingStatus: app.bookingStatus,
+                      reworkDueAt: app.reworkDueAt, reworkSubmittedAt: app.reworkSubmittedAt, reworkReviewDueAt: app.reworkReviewDueAt,
+                    }
                   : undefined
               }),
       )
@@ -372,6 +469,11 @@ export function KhieuNaiDetailPage() {
           setBudgetAmount(info.budgetAmount)
           setBookingTaskId(info.taskId)
           setBookingPaymentMethod(info.paymentMethod)
+          setBookingApplicationId(info.applicationId)
+          setBookingStatus(info.bookingStatus)
+          setReworkDueAt(info.reworkDueAt)
+          setReworkSubmittedAt(info.reworkSubmittedAt)
+          setReworkReviewDueAt(info.reworkReviewDueAt)
         }
       })
       .catch((error) => {
@@ -414,6 +516,9 @@ export function KhieuNaiDetailPage() {
   const isNegotiating = complaint?.status === 'NEGOTIATING'
   const isArbitration = complaint?.status === 'ARBITRATION'
   const isOpen = isNegotiating || isArbitration
+  const isTasker = !isPoster
+  const isInRework = bookingStatus === 'IN_REWORK'
+  const reworkChecklist = complaint?.reworkItems ?? []
   const taskerName = isPoster ? (counterpart?.fullName ?? 'Tasker') : (viewerProfile?.fullName ?? 'Tasker')
   const posterName = isPoster ? (viewerProfile?.fullName ?? 'Bạn') : (counterpart?.fullName ?? 'Người đăng việc')
 
@@ -454,14 +559,15 @@ export function KhieuNaiDetailPage() {
     ? proposeAmountCap != null && proposeAmountCap > 0
     : proposeOutcome === 'PARTIAL_REFUND'
       ? proposeAmountValue > 0 && proposeAmountCap != null && proposeAmountValue <= proposeAmountCap
-      : proposeNote.trim().length > 0
+      : proposeReworkItems.length > 0
   const submitPropose = () => {
     if (proposeOutcome === 'FULL_REFUND') {
       handlePropose(proposeAmountCap ?? 0, proposeNote.trim())
     } else if (proposeOutcome === 'PARTIAL_REFUND') {
       handlePropose(proposeAmountValue, proposeNote.trim())
     } else {
-      handlePropose(0, `Yêu cầu làm lại: ${proposeNote.trim()}`)
+      const note = proposeReworkDate ? `Ngày làm: ${formatDateInputToVn(proposeReworkDate)}` : ''
+      handlePropose(0, note, true, proposeReworkItems)
     }
   }
 
@@ -504,16 +610,19 @@ export function KhieuNaiDetailPage() {
       .finally(() => setActionBusy(false))
   }
 
-  const handlePropose = (amountVnd: number, note: string) => {
+  const handlePropose = (amountVnd: number, note: string, isRedoOffer = false, reworkItems?: string[]) => {
     if (!complaintId) return
     setActionBusy(true)
-    sendComplaintProposal(complaintId, amountVnd, note || undefined)
+    sendComplaintProposal(complaintId, amountVnd, note || undefined, isRedoOffer, reworkItems)
       .then((message) => {
         setMessages((prev) => appendUnique(prev, message))
         setProposeOpen(false)
         setProposeOutcome('PARTIAL_REFUND')
         setProposeAmount('')
         setProposeNote('')
+        setProposeReworkItems([])
+        setProposeReworkItemDraft('')
+        setProposeReworkDate('')
       })
       .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Gửi đề xuất thất bại.'))
       .finally(() => setActionBusy(false))
@@ -602,6 +711,77 @@ export function KhieuNaiDetailPage() {
         pushToast('success', 'Đã đổi tài khoản nhận hoàn tiền.')
       })
       .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Đổi tài khoản thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleSubmitRework = () => {
+    if (!bookingApplicationId || !complaintId) return
+    const items = complaint?.reworkItems ?? []
+    const checkedItems = items.filter((_, i) => reworkChecked[i])
+    setActionBusy(true)
+    ;(async () => {
+      const summary = await submitRework(bookingApplicationId, checkedItems, undefined, [])
+      setBookingStatus(summary.status)
+      setReworkSubmittedAt(summary.reworkSubmittedAt)
+      setReworkReviewDueAt(summary.reworkReviewDueAt)
+      // Gui anh + ghi chu cua tung hang muc thanh 1 tin nhan rieng (giu dung thu tu hang muc) ngay
+      // sau khi nop thanh cong, de nguoi dang viec thay ro anh/ghi chu nao thuoc hang muc nao khi
+      // nghiem thu.
+      for (let i = 0; i < items.length; i++) {
+        const files = reworkItemFiles[i] ?? []
+        const note = (reworkItemNotes[i] ?? '').trim()
+        if (files.length === 0 && !note) continue
+        const urls: string[] = []
+        for (const f of files) {
+          const { uploadUrl, objectKey } = await createComplaintAttachmentUploadUrl(complaintId, f.file.type, f.kind)
+          await uploadComplaintAttachment(uploadUrl, f.file)
+          urls.push(objectKey)
+        }
+        const body = note ? `Hạng mục "${items[i]}": ${note}` : `Ảnh hạng mục: ${items[i]}`
+        await sendComplaintMessage(complaintId, body, urls)
+      }
+      setReworkChecked({})
+      setReworkItemFiles({})
+      setReworkItemNotes({})
+      listComplaintMessages(complaintId).then(setMessages).catch(() => {})
+      pushToast('success', 'Đã nộp kết quả làm lại.')
+    })()
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Nộp kết quả làm lại thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleConfirmRework = () => {
+    if (!bookingApplicationId) return
+    setActionBusy(true)
+    confirmRework(bookingApplicationId)
+      .then((summary) => {
+        setBookingStatus(summary.status)
+        pushToast('success', 'Đã xác nhận đạt yêu cầu.')
+      })
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Thao tác thất bại.'))
+      .finally(() => setActionBusy(false))
+  }
+
+  const handleRejectRework = () => {
+    if (!bookingApplicationId || !rejectReworkReason.trim()) return
+    const reason = rejectReworkReason.trim()
+    setActionBusy(true)
+    rejectRework(bookingApplicationId, reason)
+      .then((summary) => {
+        setBookingStatus(summary.status)
+        setRejectReworkOpen(false)
+        setRejectReworkReason('')
+        // Cap nhat lac quan ngay (2026-11-10, sua bug the "Nghiem thu ket qua lam lai" con hien
+        // mot luc sau khi tu choi) thay vi doi round-trip load() ben duoi moi an the di - complaint
+        // chac chan da reopen vi rejectRework() da tra ve 200.
+        setComplaint((prev) => (prev ? { ...prev, status: 'ARBITRATION', isReopened: true, reworkFailReason: reason } : prev))
+        if (complaintId) {
+          const load = activeRole === 'tasker' ? listComplaintsAsTasker : listComplaintsAsPoster
+          load().then((list) => setComplaint(list.find((c) => c.id === complaintId) ?? null)).catch(() => {})
+        }
+        pushToast('success', 'Đã mở lại khiếu nại để Admin phân xử.')
+      })
+      .catch((error) => pushToast('danger', error instanceof ApiError ? error.message : 'Thao tác thất bại.'))
       .finally(() => setActionBusy(false))
   }
 
@@ -698,6 +878,129 @@ export function KhieuNaiDetailPage() {
             />
           </Card>
 
+          {complaint.isReopened && complaint.reworkFailReason && (
+            <Alert tone="warning" title="Khiếu nại đã được mở lại">
+              Lần làm lại trước chưa đạt: {complaint.reworkFailReason}. Admin sẽ xem xét và ra quyết định cuối cùng.
+            </Alert>
+          )}
+
+          {isInRework && !complaint.isReopened && isTasker && !reworkSubmittedAt && (
+            <Card padding="var(--sp-5)">
+              <div className="tc-label flex items-center gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
+                <Icon name="refresh-cw" size={15} />
+                Nộp kết quả làm lại
+              </div>
+              {reworkDueAt && (
+                <p style={{ margin: '0 0 var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+                  Hạn nộp: còn {formatDurationUntil(reworkDueAt)} (đến {formatChatTime(reworkDueAt)}).
+                </p>
+              )}
+              {reworkChecklist.length > 0 && (
+                <div className="flex flex-col gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
+                  {reworkChecklist.map((item, i) => (
+                    <ReworkItemRow
+                      key={i}
+                      index={i}
+                      label={item}
+                      checked={!!reworkChecked[i]}
+                      onToggle={() => setReworkChecked((prev) => ({ ...prev, [i]: !prev[i] }))}
+                      disabled={actionBusy}
+                    >
+                      <EvidenceUploader
+                        files={reworkItemFiles[i] ?? []}
+                        onChange={(files) => setReworkItemFiles((prev) => ({ ...prev, [i]: files }))}
+                        disabled={actionBusy}
+                        maxFiles={4}
+                      />
+                      <Field label="Ghi chú cho hạng mục này">
+                        <Textarea
+                          rows={2}
+                          value={reworkItemNotes[i] ?? ''}
+                          onChange={(e) => setReworkItemNotes((prev) => ({ ...prev, [i]: e.target.value }))}
+                          disabled={actionBusy}
+                        />
+                      </Field>
+                    </ReworkItemRow>
+                  ))}
+                </div>
+              )}
+              <Button
+                icon="check"
+                block
+                disabled={actionBusy || (reworkChecklist.length > 0 && !reworkChecklist.every((_, i) => reworkChecked[i]))}
+                onClick={handleSubmitRework}
+              >
+                {actionBusy ? 'Đang nộp…' : 'Nộp kết quả làm lại'}
+              </Button>
+            </Card>
+          )}
+
+          {isInRework && !complaint.isReopened && isTasker && reworkSubmittedAt && (
+            <Alert tone="info" title="Đã nộp kết quả làm lại">
+              Đang chờ {posterName} nghiệm thu{reworkReviewDueAt ? ` (quá hạn ${formatChatTime(reworkReviewDueAt)} sẽ tự coi là đạt)` : ''}.
+            </Alert>
+          )}
+
+          {isInRework && !complaint.isReopened && isPoster && !reworkSubmittedAt && (
+            <Alert tone="info" title="Đang chờ làm lại">
+              {taskerName} đang làm lại theo hạng mục đã thống nhất{reworkDueAt ? `, hạn nộp ${formatChatTime(reworkDueAt)}` : ''}.
+            </Alert>
+          )}
+
+          {isInRework && !complaint.isReopened && isPoster && reworkSubmittedAt && (
+            <Card padding="var(--sp-5)">
+              <div className="tc-label flex items-center gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
+                <Icon name="refresh-cw" size={15} />
+                Nghiệm thu kết quả làm lại
+              </div>
+              <p style={{ margin: '0 0 var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+                {taskerName} đã nộp kết quả làm lại — xem lại trao đổi bên dưới để kiểm tra.
+                {reworkReviewDueAt && ` Còn ${formatDurationUntil(reworkReviewDueAt)}, quá hạn sẽ tự coi là đạt.`}
+              </p>
+              {reworkChecklist.length > 0 && (
+                <div className="flex flex-col gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
+                  {reworkChecklist.map((item, i) => {
+                    const evidence = reworkItemEvidence(messages, item)
+                    return (
+                      <ReworkItemRow key={i} index={i} label={item} statusLabel="Chờ xác nhận" statusTone="warning">
+                        {evidence.length > 0 && (
+                          <div className="flex flex-col gap-2">
+                            {evidence.map((entry, j) => (
+                              <div key={j} className="flex flex-col gap-1">
+                                {entry.attachments.length > 0 && (
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(88px, 1fr))', gap: 'var(--sp-2)' }}>
+                                    {entry.attachments.map((a) => (
+                                      a.fileType === 'VIDEO'
+                                        ? <video key={a.id} src={a.fileUrl} controls style={{ width: '100%', borderRadius: 'var(--r-sm)' }} />
+                                        : (
+                                          <a key={a.id} href={a.fileUrl} target="_blank" rel="noreferrer">
+                                            <img src={a.fileUrl} alt="" style={{ width: '100%', aspectRatio: '1', objectFit: 'cover', borderRadius: 'var(--r-sm)' }} />
+                                          </a>
+                                        )
+                                    ))}
+                                  </div>
+                                )}
+                                {entry.note && (
+                                  <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)' }}>{entry.note}</p>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </ReworkItemRow>
+                    )
+                  })}
+                </div>
+              )}
+              <div className="flex gap-3 flex-wrap">
+                <Button icon="check" disabled={actionBusy} onClick={handleConfirmRework}>Xác nhận đạt yêu cầu</Button>
+                <Button variant="danger" icon="x" disabled={actionBusy} onClick={() => setRejectReworkOpen(true)}>
+                  Chưa đạt, yêu cầu hoàn tiền
+                </Button>
+              </div>
+            </Card>
+          )}
+
           {!isOpen && (
             obligation ? (
               <RefundObligationCard
@@ -711,7 +1014,16 @@ export function KhieuNaiDetailPage() {
                 onPay={handleRequestCheckoutLink}
               />
             ) : (
-              <ComplaintClosedSummaryCard complaint={complaint} viewerIsPoster={isPoster} taskerName={taskerName} posterName={posterName} />
+              <ComplaintClosedSummaryCard
+                complaint={complaint}
+                viewerIsPoster={isPoster}
+                taskerName={taskerName}
+                posterName={posterName}
+                isInRework={isInRework}
+                reworkDueAt={reworkDueAt}
+                reworkSubmittedAt={reworkSubmittedAt}
+                reworkReviewDueAt={reworkReviewDueAt}
+              />
             )
           )}
 
@@ -929,12 +1241,18 @@ export function KhieuNaiDetailPage() {
               <div className="flex flex-col gap-2" style={{ fontSize: 'var(--fs-sm)' }}>
                 {proposalMessages.map((p) => {
                   const proposerName = p.senderAccountId === complaint.posterId ? posterName : taskerName
-                  const redo = isRedoProposal(p)
+                  const redo = p.isRedoOffer
+                  // De xuat lam lai da duoc chap thuan, nhung sau do Poster lai tu choi ket qua lam
+                  // lai (khieu nai mo lai) - "Da chap thuan" khong con dung nua, hien "Da tu choi lam
+                  // lai" cho dung voi thuc te (phan biet voi Tasker tro han qua reworkFailReason).
+                  const rejectedAfterAccept = redo && p.proposalStatus === 'ACCEPTED' && complaint.isReopened
+                    && complaint.reworkFailReason !== 'TASKER_MISSED_DEADLINE'
+                  const statusLabel = rejectedAfterAccept ? 'Đã từ chối làm lại' : PROPOSAL_STATUS_LABEL[p.proposalStatus ?? 'PENDING']
                   return (
                     <div key={p.id} className="flex justify-between gap-2">
                       <span style={{ color: 'var(--text-muted)' }}>{proposerName}</span>
                       <span style={{ fontWeight: 'var(--fw-medium)' }}>
-                        {redo ? 'Yêu cầu làm lại' : formatVnd(p.proposalAmount ?? 0)} · {PROPOSAL_STATUS_LABEL[p.proposalStatus ?? 'PENDING']}
+                        {redo ? 'Yêu cầu làm lại' : formatVnd(p.proposalAmount ?? 0)} · {statusLabel}
                       </span>
                     </div>
                   )
@@ -1106,14 +1424,65 @@ export function KhieuNaiDetailPage() {
               {proposeOutcome === 'REDO_NO_REFUND' && (
                 <Card tone="sunken" padding="var(--sp-4)">
                   <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)' }}>
-                    Không yêu cầu hoàn tiền — mô tả cụ thể phần việc cần làm lại ở ô bên dưới.
+                    Không yêu cầu hoàn tiền — liệt kê hạng mục cần làm lại ở ô bên dưới, mỗi hạng mục 1 dòng.
                   </p>
                 </Card>
               )}
 
-              <Field label="Lời nhắn" required={proposeOutcome === 'REDO_NO_REFUND'}>
-                <Textarea rows={3} value={proposeNote} onChange={(e) => setProposeNote(e.target.value)} disabled={actionBusy} />
-              </Field>
+              {proposeOutcome === 'REDO_NO_REFUND' && (
+                <>
+                  <Field label="Hạng mục cần làm lại" required>
+                    <div className="flex gap-2">
+                      <Input
+                        placeholder="Nhập hạng mục rồi bấm +"
+                        value={proposeReworkItemDraft}
+                        onChange={(e) => setProposeReworkItemDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && proposeReworkItemDraft.trim()) {
+                            e.preventDefault()
+                            setProposeReworkItems((prev) => [...prev, proposeReworkItemDraft.trim()])
+                            setProposeReworkItemDraft('')
+                          }
+                        }}
+                        disabled={actionBusy}
+                        style={{ flex: 1 }}
+                      />
+                      <IconButton
+                        icon="plus"
+                        label="Thêm hạng mục"
+                        title="Thêm hạng mục"
+                        disabled={actionBusy || !proposeReworkItemDraft.trim()}
+                        onClick={() => {
+                          setProposeReworkItems((prev) => [...prev, proposeReworkItemDraft.trim()])
+                          setProposeReworkItemDraft('')
+                        }}
+                      />
+                    </div>
+                    {proposeReworkItems.length > 0 && (
+                      <div className="flex flex-col gap-2" style={{ marginTop: 'var(--sp-3)' }}>
+                        {proposeReworkItems.map((item, i) => (
+                          <ReworkItemRow
+                            key={i}
+                            index={i}
+                            label={item}
+                            disabled={actionBusy}
+                            onRemove={() => setProposeReworkItems((prev) => prev.filter((_, idx) => idx !== i))}
+                          />
+                        ))}
+                      </div>
+                    )}
+                  </Field>
+                  <Field label="Ngày làm" required={false}>
+                    <Input type="date" value={proposeReworkDate} onChange={(e) => setProposeReworkDate(e.target.value)} disabled={actionBusy} />
+                  </Field>
+                </>
+              )}
+
+              {proposeOutcome !== 'REDO_NO_REFUND' && (
+                <Field label="Lời nhắn" required={false}>
+                  <Textarea rows={3} value={proposeNote} onChange={(e) => setProposeNote(e.target.value)} disabled={actionBusy} />
+                </Field>
+              )}
               <div className="flex gap-3 justify-end">
                 <Button variant="secondary" onClick={() => setProposeOpen(false)} disabled={actionBusy}>Huỷ</Button>
                 <Button variant="money" icon="hand-coins" disabled={actionBusy || !canSubmitPropose} onClick={submitPropose}>
@@ -1140,6 +1509,36 @@ export function KhieuNaiDetailPage() {
               </>
             )}
           />
+        </DialogViewport>
+      )}
+
+      {rejectReworkOpen && (
+        <DialogViewport>
+          <Dialog
+            title="Yêu cầu hoàn tiền"
+            subtitle="Kết quả làm lại chưa đạt yêu cầu. Khiếu nại sẽ mở lại để Admin phân xử lần cuối."
+            onClose={() => { setRejectReworkOpen(false); setRejectReworkReason('') }}
+            footer={(
+              <>
+                <Button variant="secondary" style={{ flex: 1 }} onClick={() => { setRejectReworkOpen(false); setRejectReworkReason('') }} disabled={actionBusy}>
+                  Đóng
+                </Button>
+                <Button variant="danger" style={{ flex: 1 }} disabled={actionBusy || !rejectReworkReason.trim()} onClick={handleRejectRework}>
+                  {actionBusy ? 'Đang gửi…' : 'Mở lại khiếu nại'}
+                </Button>
+              </>
+            )}
+          >
+            <Field label="Lý do chưa đạt" required>
+              <Textarea
+                rows={4}
+                value={rejectReworkReason}
+                onChange={(e) => setRejectReworkReason(e.target.value)}
+                disabled={actionBusy}
+                placeholder="Mô tả cụ thể phần nào vẫn chưa đạt yêu cầu…"
+              />
+            </Field>
+          </Dialog>
         </DialogViewport>
       )}
 

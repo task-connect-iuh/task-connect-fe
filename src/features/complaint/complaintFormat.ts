@@ -38,6 +38,12 @@ export const COMPLAINT_OUTCOME_LABEL: Record<ComplaintOutcome, string> = {
   REDO_NO_REFUND: 'Làm lại, không cần hoàn tiền',
 }
 
+/** "yyyy-mm-dd" (input type=date) -> "dd/mm/yyyy" de ghep vao note cua de xuat lam lai. */
+export function formatDateInputToVn(value: string): string {
+  const [y, m, d] = value.split('-')
+  return `${d}/${m}/${y}`
+}
+
 /**
  * Ty le Tasker tra trong 1 RefundObligation (backend ComplaintFacadeImpl.TASKER_REFUND_SHARE_PERCENT).
  * Tasker tra 92% so tien hoan, TaskConnect bu 8% con lai. Dung de: (a) hien thi "Tasker da nhan X

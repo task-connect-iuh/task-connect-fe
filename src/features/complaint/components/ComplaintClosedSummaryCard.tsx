@@ -1,7 +1,9 @@
 import { Badge } from '@ds/components/core/Badge'
 import { Card } from '@ds/components/core/Card'
+import { Icon } from '@ds/components/core/Icon'
 import type { ComplaintSummary } from '../../../api/complaint.ts'
 import { formatChatTime } from '../../chat/chatFormat.ts'
+import { ReworkItemRow } from './ReworkItemRow.tsx'
 
 function formatShortDateTime(timestamp: string): string {
   const d = new Date(timestamp)
@@ -13,6 +15,22 @@ interface ComplaintClosedSummaryCardProps {
   viewerIsPoster: boolean
   taskerName: string
   posterName: string
+  // Them 2026-11-10 (phan hoi nguoi dung - thiet ke lai man dong voi outcome lam lai giong
+  // "hinh 2": banner tien do + danh sach hang muc, thay vi 1 doan text phang) - lay tu Booking
+  // (bookingStatus/reworkDueAt/...) da duoc KhieuNaiDetailPage fetch san, khong can API moi.
+  isInRework?: boolean
+  reworkDueAt?: string | null
+  reworkSubmittedAt?: string | null
+  reworkReviewDueAt?: string | null
+}
+
+function formatDurationUntil(timestamp: string): string {
+  const diffMs = new Date(timestamp).getTime() - Date.now()
+  if (diffMs <= 0) return 'Đã hết hạn'
+  const hours = Math.floor(diffMs / (1000 * 60 * 60))
+  const days = Math.floor(hours / 24)
+  if (days > 0) return `${days} ngày ${hours % 24} giờ`
+  return `${hours} giờ`
 }
 
 /**
@@ -22,7 +40,7 @@ interface ComplaintClosedSummaryCardProps {
  * component nay la ban "khong tien" tuong ung, dat cung vi tri (cot chinh, rong) thay cho 3 Alert
  * nho truoc day (xem KhieuNaiDetailPage.tsx).
  */
-export function ComplaintClosedSummaryCard({ complaint, viewerIsPoster, taskerName, posterName }: ComplaintClosedSummaryCardProps) {
+export function ComplaintClosedSummaryCard({ complaint, viewerIsPoster, taskerName, posterName, isInRework, reworkDueAt, reworkSubmittedAt, reworkReviewDueAt }: ComplaintClosedSummaryCardProps) {
   const decidedAt = complaint.updatedAt
   const otherPartyName = viewerIsPoster ? taskerName : posterName
 
@@ -65,6 +83,20 @@ export function ComplaintClosedSummaryCard({ complaint, viewerIsPoster, taskerNa
   }
 
   const viaAdmin = complaint.status === 'RESOLVED'
+  const reworkItems = complaint.reworkItems ?? []
+  // 3 trang thai chung cho CA danh sach hang muc (khong co du lieu tung hang muc rieng, xem
+  // ReworkItemRow.tsx) - suy ra tu Booking.rework*: chua nop -> cho nghiem thu -> da hoan tat.
+  const itemStatus = !isInRework
+    ? { label: 'Đã xác nhận', tone: 'success' as const }
+    : reworkSubmittedAt
+      ? { label: 'Chờ xác nhận', tone: 'warning' as const }
+      : { label: 'Chưa nộp', tone: 'neutral' as const }
+  const bannerText = !isInRework
+    ? 'Đã hoàn tất làm lại, không hoàn tiền'
+    : reworkSubmittedAt
+      ? `${taskerName} đã nộp kết quả làm lại — đang chờ ${viewerIsPoster ? 'bạn' : posterName} nghiệm thu${reworkReviewDueAt ? ` (còn ${formatDurationUntil(reworkReviewDueAt)})` : ''}`
+      : `${taskerName} đang làm lại theo thỏa thuận${reworkDueAt ? ` — hạn nộp còn ${formatDurationUntil(reworkDueAt)}` : ''}`
+
   return (
     <Card padding="var(--sp-5)">
       <Badge tone="success" icon={viaAdmin ? 'gavel' : 'handshake'} style={{ marginBottom: 'var(--sp-3)' }}>
@@ -73,7 +105,30 @@ export function ComplaintClosedSummaryCard({ complaint, viewerIsPoster, taskerNa
       <h3 style={{ margin: '0 0 var(--sp-3)', fontSize: 'var(--fs-lg)', fontWeight: 'var(--fw-black)', lineHeight: 1.35 }}>
         {viaAdmin ? 'Admin quyết định' : `Bạn và ${otherPartyName} đã đồng ý`} làm lại công việc, không hoàn tiền
       </h3>
-      <p style={{ margin: complaint.verdictReason ? '0 0 var(--sp-4)' : 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55 }}>
+
+      <div
+        className="flex items-center gap-2"
+        style={{
+          background: 'var(--info-tint)',
+          border: `var(--bw-hair) solid var(--slate-100)`,
+          borderRadius: 'var(--r-md)',
+          padding: 'var(--sp-3) var(--sp-4)',
+          marginBottom: reworkItems.length > 0 ? 'var(--sp-3)' : 'var(--sp-2)',
+        }}
+      >
+        <Icon name="refresh-cw" size={16} style={{ flex: 'none', color: 'var(--slate-500)' }} />
+        <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.45 }}>{bannerText}</span>
+      </div>
+
+      {reworkItems.length > 0 && (
+        <div className="flex flex-col gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
+          {reworkItems.map((item, i) => (
+            <ReworkItemRow key={i} index={i} label={item} statusLabel={itemStatus.label} statusTone={itemStatus.tone} />
+          ))}
+        </div>
+      )}
+
+      <p style={{ margin: complaint.verdictReason ? '0 0 var(--sp-4)' : 0, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
         Khiếu nại đã đóng lúc {formatChatTime(decidedAt)}. Không có khoản hoàn tiền nào cần thanh toán.
       </p>
       {viaAdmin && complaint.verdictReason && (

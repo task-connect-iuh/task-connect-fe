@@ -14,11 +14,15 @@ interface SideColumnProps {
   commitments: string[]
   accepted: boolean
   acceptedAt: string
+  // Them 2026-11-10 (rework) - an het khoi so tien khi la de xuat lam lai (khong co dong tien),
+  // va doi icon "check" thanh "+" cho giong todo-list hang muc can lam lai (phan hoi nguoi dung).
+  hideAmount?: boolean
+  commitmentIcon?: string
 }
 
 /** 1 cot "BEN A/BEN B" trong man soat lai de xuat - liet ke dong tien + cam ket cua moi ben, tag
  * trang thai o goc tren phai va thanh footer nen xanh la nhat khi da chap thuan (theo mockup). */
-function SideColumn({ label, name, amountLabel, amount, commitments, accepted, acceptedAt }: SideColumnProps) {
+function SideColumn({ label, name, amountLabel, amount, commitments, accepted, acceptedAt, hideAmount, commitmentIcon = 'check' }: SideColumnProps) {
   return (
     <Card
       padding="0"
@@ -46,16 +50,20 @@ function SideColumn({ label, name, amountLabel, amount, commitments, accepted, a
           </span>
         </div>
         <strong style={{ fontSize: 'var(--fs-md)', display: 'block', marginBottom: 'var(--sp-3)' }}>{name}</strong>
-        <div style={{ marginBottom: 'var(--sp-3)' }}>
-          <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{amountLabel}</span>
-          <p className="tc-num" style={{ margin: '2px 0 0', fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', color: 'var(--amber-700)' }}>
-            {formatVnd(amount)}
-          </p>
-        </div>
+        {!hideAmount && (
+          <div style={{ marginBottom: 'var(--sp-3)' }}>
+            <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{amountLabel}</span>
+            <p className="tc-num" style={{ margin: '2px 0 0', fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', color: 'var(--amber-700)' }}>
+              {formatVnd(amount)}
+            </p>
+          </div>
+        )}
         <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
           {commitments.map((item) => (
             <li key={item} className="flex items-start gap-2" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.45 }}>
-              <Icon name="check" size={14} style={{ flex: 'none', marginTop: 3, color: 'var(--teal-600)' }} />
+              {commitmentIcon === 'plus'
+                ? <span style={{ flex: 'none', width: 14, textAlign: 'center', fontWeight: 'var(--fw-bold)', color: 'var(--teal-600)' }}>+</span>
+                : <Icon name="check" size={14} style={{ flex: 'none', marginTop: 3, color: 'var(--teal-600)' }} />}
               <span>{item}</span>
             </li>
           ))}
@@ -103,12 +111,6 @@ function InfoTile({ icon, title, body }: InfoTileProps) {
  * business rule da chot (chia 92/8, PayOS, khong mo lai khieu nai sau khi chot), khong phai field
  * rieng cua ComplaintMessageSummary.
  */
-const REDO_NOTE_PREFIX = 'Yêu cầu làm lại: '
-
-function isRedoProposal(proposal: ComplaintMessageSummary): boolean {
-  return (proposal.proposalAmount ?? 0) === 0 && (proposal.body ?? '').startsWith(REDO_NOTE_PREFIX)
-}
-
 export function ProposalReviewPanel({
   proposal,
   posterName,
@@ -132,11 +134,11 @@ export function ProposalReviewPanel({
   onReject: () => void
   onAccept: () => void
 }) {
-  const redo = isRedoProposal(proposal)
+  const redo = proposal.isRedoOffer
   const amount = proposal.proposalAmount ?? 0
   const { taskerShare, platformShare } = splitRefundShare(amount, paymentMethod)
   const proposerName = proposerIsPoster ? posterName : taskerName
-  const redoNote = redo ? proposal.body?.slice(REDO_NOTE_PREFIX.length) : proposal.body
+  const reworkItems = proposal.reworkItems ?? []
 
   return (
     <Card padding="var(--sp-5)">
@@ -149,15 +151,45 @@ export function ProposalReviewPanel({
       </p>
 
       {redo ? (
-        <Card tone="sunken" padding="var(--sp-4)" style={{ marginBottom: 'var(--sp-4)' }}>
-          <div className="tc-label" style={{ marginBottom: 'var(--sp-1)' }}>Đề xuất từ {proposerName}</div>
-          <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55 }}>
-            {redoNote || 'Yêu cầu làm lại, không cần hoàn tiền.'}
-          </p>
-          <p style={{ margin: 'var(--sp-3) 0 0', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
-            Không có luồng tiền trong đề xuất này — Tasker sẽ làm lại phần việc, không hoàn tiền.
-          </p>
-        </Card>
+        <div className="flex items-stretch gap-3" style={{ marginBottom: 'var(--sp-4)', flexWrap: 'wrap' }}>
+          <SideColumn
+            label="BÊN A · NGƯỜI ĐĂNG VIỆC"
+            name={posterName}
+            amountLabel=""
+            amount={0}
+            hideAmount
+            commitmentIcon="plus"
+            commitments={reworkItems.length > 0 ? reworkItems : ['Chưa liệt kê hạng mục cần làm lại.']}
+            accepted={proposerIsPoster}
+            acceptedAt={proposal.createdAt}
+          />
+
+          <div className="flex flex-col items-center justify-center gap-1" style={{ flex: '0 0 72px' }}>
+            <span
+              style={{
+                width: 40, height: 40, borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: 'var(--brand-tint)', color: 'var(--teal-700)', border: 'var(--bw) solid var(--teal-300)',
+              }}
+            >
+              <Icon name="refresh-cw" size={18} />
+            </span>
+            <span style={{ fontSize: 'var(--fs-xs)', fontWeight: 'var(--fw-bold)', color: 'var(--teal-700)', textAlign: 'center' }}>
+              Làm lại, không hoàn tiền
+            </span>
+          </div>
+
+          <SideColumn
+            label="BÊN B · TASKER"
+            name={taskerName}
+            amountLabel=""
+            amount={0}
+            hideAmount
+            commitmentIcon="plus"
+            commitments={reworkItems.length > 0 ? reworkItems.map((item) => `Cam kết hoàn thành: ${item}`) : ['Cam kết làm lại phần việc theo thoả thuận.']}
+            accepted={!proposerIsPoster}
+            acceptedAt={proposal.createdAt}
+          />
+        </div>
       ) : (
         <div className="flex items-stretch gap-3" style={{ marginBottom: 'var(--sp-4)', flexWrap: 'wrap' }}>
           <SideColumn
@@ -211,7 +243,12 @@ export function ProposalReviewPanel({
           gap: 'var(--sp-3)',
         }}
       >
-        {!redo && (
+        {redo ? (
+          <p className="flex items-center gap-1" style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+            {proposal.body && <Icon name="calendar" size={14} />}
+            Đề xuất từ {proposerName}{proposal.body ? ` — ${proposal.body}` : ''}. Chờ bạn xác nhận để chốt.
+          </p>
+        ) : (
           <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
             Đề xuất từ {proposerName}{proposal.body ? ` — "${proposal.body}"` : ''}. Chờ bạn xác nhận để chốt.
           </p>

@@ -14,8 +14,8 @@ export type ComplaintMessageType = 'SYSTEM' | 'MESSAGE' | 'PROPOSAL' | 'EVIDENCE
 /** SUPERSEDED = bi thay the boi 1 PROPOSAL moi hon tu CHINH nguoi gui (chua ai accept/reject kip). */
 export type ProposalStatus = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'SUPERSEDED'
 
-/** Ket luan Admin tuyen khi phan xu 1 khieu nai dang ARBITRATION. */
-export type VerdictType = 'REFUND_POSTER' | 'REJECT_COMPLAINT'
+/** Ket luan Admin tuyen khi phan xu 1 khieu nai dang ARBITRATION. REQUIRE_REDO them 2026-11-09. */
+export type VerdictType = 'REFUND_POSTER' | 'REJECT_COMPLAINT' | 'REQUIRE_REDO'
 
 /** PENDING_PAYMENT -> PAID -> REFUNDED_TO_POSTER; qua dueAt ma chua PAID thi -> OVERDUE. */
 export type RefundObligationStatus = 'PENDING_PAYMENT' | 'PAID' | 'REFUNDED_TO_POSTER' | 'OVERDUE'
@@ -41,6 +41,13 @@ export interface ComplaintSummary {
   negotiationExpiresAt: string | null
   createdAt: string
   updatedAt: string
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - xem Javadoc Complaint.reopen() ben BE.
+  // isReopened=true nghia la complaint da tung mo lai 1 lan (toi da 1 lan/complaint), reworkItems
+  // la danh sach hang muc can lam lai (tu de xuat Dong y hoac verdict REQUIRE_REDO).
+  isReopened: boolean
+  reopenedAt: string | null
+  reworkFailReason: string | null
+  reworkItems: string[] | null
 }
 
 /** Khop vn.taskconnect.complaint.api.dto.ComplaintMessageSummary.AttachmentSummary. */
@@ -66,6 +73,11 @@ export interface ComplaintMessageSummary {
   evidenceRequestPrivate: boolean
   attachments: ComplaintAttachmentSummary[]
   createdAt: string
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - chi co y nghia khi messageType ==
+  // 'PROPOSAL'. isRedoOffer=true nghia la de xuat nay la "lam lai, khong hoan tien" (amount bi
+  // bo qua), reworkItems la danh sach hang muc can lam lai kem theo de xuat.
+  isRedoOffer: boolean
+  reworkItems: string[] | null
 }
 
 /** Khop vn.taskconnect.complaint.api.dto.RefundObligationSummary. */
@@ -150,11 +162,21 @@ export function listComplaintMessages(complaintId: string) {
   return apiFetch<ComplaintMessageSummary[]>(`/complaints/${complaintId}/messages`)
 }
 
-/** Poster/Tasker gui de xuat so tien hoan - POST /complaints/{id}/proposals. */
-export function sendComplaintProposal(complaintId: string, amount: number, note?: string) {
+/**
+ * Poster/Tasker gui de xuat so tien hoan, HOAC de xuat "lam lai, khong hoan tien"
+ * (isRedoOffer=true, 2026-11-09) - khi do amount bi bo qua (ep 0), reworkItems bat buoc khong
+ * rong - POST /complaints/{id}/proposals.
+ */
+export function sendComplaintProposal(
+  complaintId: string,
+  amount: number,
+  note?: string,
+  isRedoOffer = false,
+  reworkItems?: string[],
+) {
   return apiFetch<ComplaintMessageSummary>(`/complaints/${complaintId}/proposals`, {
     method: 'POST',
-    body: { amount, note },
+    body: { amount, note, isRedoOffer, reworkItems: reworkItems ?? [] },
   })
 }
 
