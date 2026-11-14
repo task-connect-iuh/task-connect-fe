@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Avatar } from '@ds/components/core/Avatar'
@@ -11,10 +11,12 @@ import { ReviewRow } from '@ds/components/marketplace/ReviewRow'
 import { StatusPill } from '@ds/components/marketplace/StatusPill'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { DirectionsModal } from '../../../components/DirectionsModal.tsx'
+import { CancelBookingDialog } from './CancelBookingDialog.tsx'
 import {
   approveExtraCostBatch,
   confirmApplicationCompletion,
   confirmExtraCostPrice,
+  getBookingPayoutStatus,
   getExtraCostSummary,
   getPlatformFeeObligation,
   markBookingArrived,
@@ -28,6 +30,7 @@ import {
   withdrawExtraCostBatch,
 } from '../../../api/tasks.ts'
 import type {
+  BookingPayoutStatusResponse,
   BookingStatus,
   ConfirmExtraCostItemPrice,
   ExtraCostItemInput,
@@ -99,10 +102,13 @@ interface PostAssignmentFlowProps {
   // "Dat viec" rieng 2026-10-06 vi tao booking va giu tien xay ra dong thoi trong 1 lan xac nhan;
   // "Hoan tat" doi ten/y nghia thanh "Dang thuc hien" cung dot, xem lifecycleStepFor() o
   // MyTasksPage.tsx) - khong co callback nay, tracker o header se dung im o "Tam giu"
-  // (lifecycleStepFor(ASSIGNED)) suot ca luc stage mo phong o day da sang
-  // "working"/"payout"/"rated". Tu 2026-10-14, step 5 ("Danh gia") la active ngay khi vao
-  // "payout" (giai ngan that da xong cung luc Task chuyen COMPLETED), step 6 (vuot chi so cuoi,
-  // LifecycleTracker tu tick het) chi dat duoc o "rated" - CA HAI ben da danh gia xong.
+  // (lifecycleStepFor(ASSIGNED)) suot ca luc stage mo phong o day da sang "working"/"payout"/
+  // "rated". SUA LAI 2026-11-10 (bao cao nguoi dung): truoc do step 5 ("Danh gia") active ngay
+  // khi vao "payout" du payout THAT (PayOS) co the con PROCESSING - khong phan biet duoc luc nao
+  // "Thanh toan" THAT SU xong. Gio step 4 ("Giai ngan") GIU active cho toi khi settled=true (xem
+  // getBookingPayoutStatus/isSettlementComplete), roi moi nhay sang step 5 ("Danh gia" active,
+  // form danh gia cung chi mo luc nay - xem gate o duoi). Step 6 (vuot chi so cuoi, tu tick het)
+  // van chi dat duoc o "rated" - CA HAI ben da danh gia xong.
   onStageChange?: (step: number) => void
 }
 
@@ -124,13 +130,19 @@ function initialTravelStatusFor(bookingStatus: BookingStatus): TravelStatus {
 // ngay tu luc CONFIRMED (confirm() giu tien truoc khi luu Booking) nen "Tam giu" (2) duoc tick
 // xanh ngay, khong dung lai o active cho ca 3 sub-stage nay (di chuyen/bat dau lam/cho nghiem
 // thu deu la "dang thuc hien" tu goc nhin cua ca 2 ben, khong co buoc lifecycle rieng o backend).
-// 'payout' -> 4 (2026-11-01, sua lai theo yeu cau nguoi dung: tracker dang nhay thang qua
-// "Giai ngan" sang thang "Danh gia", khong cho nguoi xem thay duoc buoc nay dang dien ra -
-// giu buoc "Giai ngan" lam active ngay sau khi vao stage nay, du giai ngan that da xong NGAY
-// trong cung transaction voi Task chuyen COMPLETED).
+// 'payout' -> 4 mac dinh (2026-11-01: giu buoc "Giai ngan" lam active ngay sau khi vao stage
+// nay). SUA LAI 2026-11-10 (bao cao nguoi dung) - khong con dung co dinh nua: xem
+// stepForPayoutStage() ben duoi, chi nhay sang 5 ("Danh gia" active) khi payout THAT (PayOS) da
+// settled=true, tranh tick nham "Giai ngan" done luc PayOS con PROCESSING.
 // 'rated' -> 6 (vuot chi so buoc cuoi 5): CA HAI ben da cong khai danh gia, LifecycleTracker tu
 // tick het moi buoc ke ca "Danh gia" - khop lifecycleStepFor(CLOSED) o MyTasksPage.tsx.
 const STAGE_STEP: Record<Stage, number> = { booked: 3, working: 3, review: 3, payout: 4, rated: 6 }
+
+/** Step 4 ("Giai ngan") chi tick done/chuyen step 5 ("Danh gia" active) khi payout THAT settled. */
+function stepForPayoutStage(stage: Stage, settled: boolean): number {
+  if (stage === 'payout') return settled ? 5 : 4
+  return STAGE_STEP[stage]
+}
 
 const RATE_TAGS: Record<'POSTER' | 'TASKER', string[]> = {
   POSTER: ['Đúng giờ', 'Báo giá rõ trước khi làm', 'Làm việc cẩn thận', 'Dọn dẹp sạch sẽ'],
@@ -194,7 +206,36 @@ export function PostAssignmentFlow({
   const [stage, setStage] = useState<Stage>(() => initialStageFor(bookingStatus))
   const [completing, setCompleting] = useState(false)
 
-  useEffect(() => { onStageChange?.(STAGE_STEP[stage]) }, [stage, onStageChange])
+  // Thanh toan THAT (PayOS) da settled chua (2026-11-10, bao cao nguoi dung) - khop
+  // BookingPayoutStatusResponse.java, dung chung cho CA HAI payment method (FULL_ESCROW: payout
+  // COMPLETED; FEE_ONLY_ESCROW: nghia vu phi PAID - xem Javadoc BookingFacade.isSettlementComplete).
+  // Khoi tao settled=true cho 'rated' (review da gui tu truoc chi co the xay ra sau khi settled,
+  // xem gate SETTLEMENT_NOT_COMPLETE o BE) de khong hien nham thong diep "dang xu ly" khi tai lai
+  // trang o stage nay truoc khi fetch xong.
+  const [payoutStatus, setPayoutStatus] = useState<BookingPayoutStatusResponse | null>(null)
+  const settled = stage === 'rated' || payoutStatus?.settled === true
+  const payoutPollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  useEffect(() => {
+    if (!winningApplicationId || stage !== 'payout') {
+      setPayoutStatus(null)
+      return
+    }
+    getBookingPayoutStatus(winningApplicationId).then(setPayoutStatus).catch(() => {})
+  }, [winningApplicationId, stage])
+  // Poll 5s cho toi khi settled - cung pattern voi ThanhToanTamGiuPage.tsx (giam dong bo PayOS
+  // khong co webhook payout, chi co reconciliation job dinh ky, xem Javadoc PaymentWithdrawReconciliationJob).
+  useEffect(() => {
+    if (stage !== 'payout' || settled || !winningApplicationId) {
+      if (payoutPollRef.current) clearInterval(payoutPollRef.current)
+      return
+    }
+    payoutPollRef.current = setInterval(() => {
+      getBookingPayoutStatus(winningApplicationId).then(setPayoutStatus).catch(() => {})
+    }, 5000)
+    return () => { if (payoutPollRef.current) clearInterval(payoutPollRef.current) }
+  }, [stage, settled, winningApplicationId])
+
+  useEffect(() => { onStageChange?.(stepForPayoutStage(stage, settled)) }, [stage, settled, onStageChange])
   // Vong doi di chuyen/lam viec THAT (2026-10-07) - khoi tao tu bookingStatus THAT, cap nhat lai
   // tu ket qua tra ve cua tung API ngay khi thanh cong (khong doi onRefresh de tranh giao dien
   // dung hinh), cung pattern voi handleReportDone/handleConfirmCompletion ben duoi.
@@ -229,6 +270,11 @@ export function PostAssignmentFlow({
   // chi hien trong sub-stage CONFIRMED (chua di chuyen) - xem JSX ben duoi.
   const [rescheduleDialogOpen, setRescheduleDialogOpen] = useState(false)
   const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false)
+  // Nut "Huy lich hen" (tinh nang moi 2026-11-11, yeu cau nguoi dung) - chi Poster, chi sub-stage
+  // CONFIRMED (chua di chuyen, khop gate BookingFacadeImpl.cancelByPoster() yeu cau status ==
+  // CONFIRMED). Khong tu tinh/disable theo cua so 6h o day - de BE la nguon su that duy nhat
+  // (tranh lech dong ho client), loi 409 hien qua CancelBookingDialog.
+  const [cancelBookingDialogOpen, setCancelBookingDialogOpen] = useState(false)
 
   const handleCreateRescheduleProposal = (proposedTimeIso: string, note: string) => {
     if (!winningApplicationId) return
@@ -702,6 +748,17 @@ export function PostAssignmentFlow({
                     Đổi giờ
                   </Button>
                 )}
+                {travelStatus === 'CONFIRMED' && (
+                  // variant="danger" (2026-11-11, yeu cau nguoi dung: nut qua chim voi "ghost" cu,
+                  // can noi bat hon vi day la hanh dong huy han, khong con duong lui) - dung cung
+                  // variant voi nut xac nhan trong CancelBookingDialog.tsx de nhat quan.
+                  <Button
+                    variant="danger" icon="x-circle" disabled={!winningApplicationId}
+                    onClick={() => setCancelBookingDialogOpen(true)}
+                  >
+                    Huỷ lịch hẹn
+                  </Button>
+                )}
               </div>
             </>
           ) : (
@@ -842,17 +899,21 @@ export function PostAssignmentFlow({
           <div className="flex items-center gap-3 flex-wrap">
             <Icon name="badge-check" size={22} />
             <span className="tc-label" style={{ flex: 1 }}>Giải ngân</span>
-            <StatusPill status="RELEASED" />
+            <StatusPill status={settled ? 'RELEASED' : payoutStatus?.withdrawStatus === 'FAILED' ? 'FAILED' : 'PENDING'} />
           </div>
           <h2 style={{ fontSize: 'var(--fs-h3)' }}>
-            {isPoster ? `Đã giải ngân cho ${otherName}` : `${net != null ? formatVnd(net) : ''} đang chuyển về ngân hàng của bạn`}
+            {settled
+              ? (isPoster ? `Đã giải ngân cho ${otherName}` : `${net != null ? formatVnd(net) : ''} đã chuyển về ngân hàng của bạn`)
+              : (isPoster ? `Đang chuyển tiền cho ${otherName}` : 'Đang chuyển khoản qua PayOS…')}
           </h2>
           <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-            {isPoster
-              ? `Bạn đã trả đủ ${formatVnd(requiredTotal)}. Việc đã xong về mặt thanh toán.`
-              : 'Tiền công tự chuyển ngay về tài khoản ngân hàng đã liên kết, không cần bấm rút - xem chi tiết ở Thu nhập của tôi.'}
+            {settled
+              ? (isPoster
+                  ? `Bạn đã trả đủ ${formatVnd(requiredTotal)}. Việc đã xong về mặt thanh toán.`
+                  : 'Tiền công đã chuyển về tài khoản ngân hàng đã liên kết - xem chi tiết ở Thu nhập của tôi.')
+              : 'Hệ thống đang xác nhận khoản chi trả qua PayOS, thường mất vài phút. Đánh giá sẽ mở sau khi khoản này hoàn tất.'}
           </p>
-          {!isPoster && (
+          {!isPoster && settled && (
             <div className="flex gap-3 flex-wrap">
               <Button variant="money" icon="hand-coins" onClick={() => navigate('/thu-nhap')}>Xem thu nhập</Button>
             </div>
@@ -935,7 +996,23 @@ export function PostAssignmentFlow({
         </Card>
       )}
 
-      {stage === 'payout' && !rated && (
+      {/* Khoa form danh gia cho toi khi payout THAT settled=true (2026-11-10, bao cao nguoi dung) -
+          tranh buoc "Thanh toan" va "Danh gia" tick cung luc o header, xem Javadoc
+          BookingFacade.isSettlementComplete()/ReviewFacadeImpl.submit() (BE da nem
+          SETTLEMENT_NOT_COMPLETE neu lach qua gate nay). */}
+      {stage === 'payout' && !rated && !settled && (
+        <Card padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+          <div className="flex items-center gap-3">
+            <Icon name="clock" size={22} />
+            <span className="tc-label">Chờ thanh toán hoàn tất</span>
+          </div>
+          <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
+            Bạn sẽ đánh giá được {otherName} ngay sau khi khoản thanh toán cho công việc này được xác nhận hoàn tất.
+          </p>
+        </Card>
+      )}
+
+      {stage === 'payout' && !rated && settled && (
         <Card padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
           <div className="flex items-center gap-3">
             <Avatar name={otherName} size={44} />
@@ -1027,6 +1104,15 @@ export function PostAssignmentFlow({
           busy={rescheduleSubmitting}
           onClose={() => setRescheduleDialogOpen(false)}
           onSubmit={handleCreateRescheduleProposal}
+        />
+      )}
+
+      {cancelBookingDialogOpen && winningApplicationId && (
+        <CancelBookingDialog
+          applicationId={winningApplicationId}
+          isCash={isCash}
+          onClose={() => setCancelBookingDialogOpen(false)}
+          onCancelled={() => onRefresh?.()}
         />
       )}
 

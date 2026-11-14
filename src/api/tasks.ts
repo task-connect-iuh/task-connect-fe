@@ -927,6 +927,22 @@ export function getPlatformFeeObligation(applicationId: string) {
   return apiFetch<PlatformFeeObligationSummary | null>(`/tasks/applications/${applicationId}/booking/platform-fee`)
 }
 
+// Trang thai thanh toan THAT (2026-11-10, bao cao nguoi dung) - khop BookingPayoutStatusResponse.java.
+// Dung de PostAssignmentFlow.tsx tick RIENG buoc "Thanh toan" TRUOC buoc "Danh gia" (khong con gop
+// chung 2 buoc nay vao cung 1 thoi diem nhu truoc - truoc day Booking chuyen COMPLETED la du de
+// coi nhu "da thanh toan xong", trong khi payout cho Tasker/nop phi nen tang co the con dang xu ly
+// bat dong bo qua PayOS).
+export interface BookingPayoutStatusResponse {
+  settled: boolean
+  withdrawStatus: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | null
+  feeObligationStatus: PlatformFeeObligationStatus | null
+}
+
+/** Trang thai thanh toan THAT cua booking nay - ca Poster lan Tasker deu goi duoc, dung de poll (5s) cho toi khi settled. */
+export function getBookingPayoutStatus(applicationId: string) {
+  return apiFetch<BookingPayoutStatusResponse>(`/tasks/applications/${applicationId}/booking/payout-status`)
+}
+
 /** Tasker bam "Thanh toan" cho nghia vu phi nen tang - xin checkoutUrl PayOS. */
 export function requestPlatformFeeObligationCheckoutLink(applicationId: string) {
   return apiFetch<PlatformFeeObligationSummary | null>(
@@ -1042,6 +1058,17 @@ export function reportApplicationDone(applicationId: string) {
  */
 export function confirmApplicationCompletion(applicationId: string) {
   return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/confirm-complete`, {
+    method: 'POST',
+  })
+}
+
+/**
+ * Poster huy 1 lich hen dang CONFIRMED truoc gio hen (tinh nang moi 2026-11-11) - Booking
+ * CANCELLED, Task mo lai OPEN, hoan tien 100% neu la luong chuyen khoan (tu dong o backend). BE
+ * tra 409 BOOKING_CANCELLATION_WINDOW_EXPIRED neu goi qua sat gio hen.
+ */
+export function cancelApplicationBooking(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/cancel`, {
     method: 'POST',
   })
 }
