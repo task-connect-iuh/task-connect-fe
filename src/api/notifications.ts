@@ -9,12 +9,26 @@ export type NotificationType =
   | 'TASK_APPLICATION_WITHDRAWN' | 'TASK_TIME_CHANGED_NEEDS_RECONFIRM' | 'TASK_TIME_RECONFIRMED'
   | 'TASK_APPLICATION_REJECTED' | 'TASK_APPLICATION_REJECTED_AUTO' | 'TASK_REJECTED_BY_ADMIN'
   | 'TASK_APPLICATION_REJECTED_BY_ADMIN'
-  | 'RESCHEDULE_PROPOSAL_CREATED' | 'RESCHEDULE_PROPOSAL_ACCEPTED' | 'RESCHEDULE_PROPOSAL_REJECTED'
+  | 'RESCHEDULE_PROPOSAL_CREATED' | 'RESCHEDULE_PROPOSAL_ACCEPTED' | 'RESCHEDULE_PROPOSAL_REJECTED' | 'RESCHEDULE_PROPOSAL_EXPIRED'
+  | 'BOOKING_TASKER_MOVING' | 'BOOKING_TASKER_ARRIVED'
+  | 'KYC_APPROVED' | 'KYC_REJECTED' | 'CERTIFICATION_APPROVED' | 'CERTIFICATION_REJECTED'
+  | 'TASKER_INVITE_RECEIVED' | 'TASKER_INVITE_ACCEPTED' | 'TASKER_INVITE_DECLINED'
+  | 'EXTRA_COST_SUBMITTED' | 'EXTRA_COST_REJECTED'
+  // Nhac lich 20:00 toi hom truoc ngay hen, gui ca Poster lan Tasker (2026-11-04).
+  | 'BOOKING_SCHEDULE_REMINDER'
+  | 'TASK_OVERDUE' | 'TASK_OVERDUE_APPLICANT' | 'TASK_EXPIRED'
+  // Co viec gap moi phu hop nang luc, gui Tasker dang bat "Nhan viec gap" (2026-11-15).
+  | 'TASK_URGENT_NEW'
+
+// Khop dung vn.taskconnect.notification.api.NotificationRecipientRole - vai tro cua nguoi nhan trong giao dich.
+export type NotificationRecipientRole = 'POSTER' | 'TASKER'
 
 // Khop dung vn.taskconnect.notification.dto.response.NotificationItemResponse.
 export interface NotificationItemResponse {
   id: string
   type: NotificationType
+  // Thong bao nay gui cho minh o vai tro nao - null voi dong cu khong xac dinh duoc (V100).
+  recipientRole: NotificationRecipientRole | null
   title: string
   body: string
   taskId: string | null
@@ -44,10 +58,14 @@ export interface NotificationPushMessage {
   unreadCount: number
 }
 
-/** Trang "Thong bao" (UC17) cua tai khoan dang dang nhap - phan trang, moi nhat truoc. unreadOnly cho tab "Chua doc". */
-export function listNotifications(unreadOnly: boolean, page = 0, size = 20) {
+/**
+ * Trang "Thong bao" (UC17) cua tai khoan dang dang nhap - phan trang, moi nhat truoc. unreadOnly cho
+ * tab "Chua doc", role cho chip "Dang viec"/"Nhan viec" (bo trong = moi vai tro).
+ */
+export function listNotifications(unreadOnly: boolean, page = 0, size = 20, role?: NotificationRecipientRole) {
+  const roleParam = role ? `&role=${role}` : ''
   return apiFetch<PageResponse<NotificationItemResponse>>(
-    `/notifications?unreadOnly=${unreadOnly}&page=${page}&size=${size}`,
+    `/notifications?unreadOnly=${unreadOnly}&page=${page}&size=${size}${roleParam}`,
   )
 }
 

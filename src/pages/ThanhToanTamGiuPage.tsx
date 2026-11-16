@@ -131,7 +131,7 @@ export function ThanhToanTamGiuPage() {
   return (
     <AppShell
       navValue="jobs"
-      title={isTopup ? 'Nạp thêm tiền tạm giữ' : 'Thanh toán tạm giữ'}
+      title={isTopup ? 'Nạp thêm tiền lưu trên hệ thống' : 'Thanh toán qua hệ thống'}
       subtitle={task ? `${task.title} · ${taskerName}` : undefined}
       actions={<Button variant="secondary" icon="arrow-left" onClick={() => navigate(`/viec-cua-toi/${taskId}`)}>Về việc này</Button>}
     >
@@ -150,7 +150,7 @@ export function ThanhToanTamGiuPage() {
                     </span>
                     <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
                       {isTopup
-                        ? 'Bạn vừa duyệt chi phí phát sinh nên số tiền tạm giữ cần tăng thêm. Thanh toán phần chênh lệch để Tasker tiếp tục làm.'
+                        ? 'Bạn vừa duyệt chi phí phát sinh nên số tiền lưu trên hệ thống cần tăng thêm. Thanh toán phần chênh lệch để Tasker tiếp tục làm.'
                         : `Việc đang được giữ chỗ cho ${taskerName}. Thanh toán trong thời hạn để xác nhận giao việc; quá hạn, lượt giao việc tự huỷ.`}
                     </p>
                   </div>
@@ -197,7 +197,7 @@ export function ThanhToanTamGiuPage() {
                   {[
                     'Bấm "Thanh toán qua PayOS", trang PayOS mở trong tab mới với mã QR và thông tin chuyển khoản.',
                     'Quét QR bằng app ngân hàng. Giữ nguyên số tiền và nội dung chuyển khoản.',
-                    'Quay lại đây. Trạng thái chuyển sang "Đã tạm giữ" ngay khi PayOS xác nhận.',
+                    'Quay lại đây. Trạng thái chuyển sang "Đã lưu trên hệ thống" ngay khi PayOS xác nhận.',
                   ].map((text, i) => (
                     <div key={i} className="flex gap-3 items-start">
                       <span
@@ -225,7 +225,7 @@ export function ThanhToanTamGiuPage() {
                   <h2 style={{ fontSize: 'var(--fs-h3)' }}>Đã giao việc cho {taskerName}</h2>
                 </div>
                 <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                  TaskConnect đang giữ {formatVnd(summary?.heldAmount ?? 0)}. Tiền chỉ được giải ngân khi bạn bấm "Xác nhận hoàn tất".
+                  TaskConnect đang giữ {formatVnd(summary?.heldAmount ?? 0)}. Tiền chỉ được chuyển cho tasker khi bạn bấm "Xác nhận hoàn tất".
                 </p>
                 <div className="flex gap-3 flex-wrap">
                   <Button variant="secondary" icon="clipboard-list" onClick={() => navigate(`/viec-cua-toi/${taskId}`)}>Về việc này</Button>
@@ -271,18 +271,18 @@ export function ThanhToanTamGiuPage() {
           {summary && (
             <Card tone="money" padding="var(--sp-5)">
               <div className="tc-label" style={{ marginBottom: 'var(--sp-2)', color: 'var(--amber-700)' }}>
-                {isTopup ? 'Chênh lệch tạm giữ' : 'Chi tiết tạm giữ'}
+                {isTopup ? 'Chênh lệch cần nạp' : 'Chi tiết thanh toán'}
               </div>
               <DataRow label="Giá chốt" value={formatVnd(summary.feeBaseAmount)} numeric />
               {summary.approvedExtraTotal > 0 && (
                 <DataRow label="Chi phí phát sinh đã duyệt" value={formatVnd(summary.approvedExtraTotal)} numeric />
               )}
-              <DataRow label="Tổng cần tạm giữ" value={formatVnd(summary.requiredTotal)} numeric />
+              <DataRow label="Tổng cần lưu trên hệ thống" value={formatVnd(summary.requiredTotal)} numeric />
               {/* Cung ly do voi "due" o tren - heldAmount la MUC TIEU, chi thuc su "da giu" khi
                   topup (hold cu da HELD that tu truoc) hoac khi chinh booking nay da HELD that
                   su, KHONG phai ngay luc con PENDING du BE da ghi san so muc tieu vao cot nay. */}
-              <DataRow label="Đã tạm giữ" value={formatVnd(isTopup || isHeld ? summary.heldAmount : 0)} numeric />
-              <DataRow label={isTopup ? 'Cần nạp thêm' : 'Tạm giữ qua TaskConnect'} value={formatVnd(due)} numeric strong style={{ borderBottom: 'none' }} />
+              <DataRow label="Đã lưu trên hệ thống" value={formatVnd(isTopup || isHeld ? summary.heldAmount : 0)} numeric />
+              <DataRow label={isTopup ? 'Cần nạp thêm' : 'Lưu qua TaskConnect'} value={formatVnd(due)} numeric strong style={{ borderBottom: 'none' }} />
               <p style={{ fontSize: 'var(--fs-sm)', lineHeight: 1.6, color: 'var(--text-body)', marginTop: 'var(--sp-3)' }}>
                 {summary.paymentMethod === 'FULL_ESCROW'
                   ? 'Khi bạn xác nhận hoàn tất, Tasker nhận phần còn lại sau phí nền tảng.'

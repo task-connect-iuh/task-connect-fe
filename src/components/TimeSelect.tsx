@@ -1,4 +1,4 @@
-import { Select } from '@ds/components/forms/Select'
+import { Select } from './Select.tsx'
 
 const HOURS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'))
 const BASE_MINUTES = ['00', '15', '30', '45']

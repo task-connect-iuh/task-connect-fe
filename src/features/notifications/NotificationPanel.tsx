@@ -2,14 +2,14 @@ import { Fragment } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Button } from '@ds/components/core/Button'
-import { Chip } from '@ds/components/core/Chip'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { IconButton } from '@ds/components/core/IconButton'
 import type { NotificationItemResponse } from '../../api/notifications.ts'
 import { useAuthStore } from '../../stores/useAuthStore.ts'
 import { resolveNotificationTarget } from './notificationDisplay.ts'
+import { NotificationFilters } from './NotificationFilters.tsx'
 import { NotificationRow } from './NotificationRow.tsx'
-import { useNotificationFeed } from './useNotificationFeed.ts'
+import { useHasBothRoles, useNotificationFeed } from './useNotificationFeed.ts'
 
 // Chi tai ve 1 trang gan nhat trong flyout nay (khac trang /thong-bao day du khong gioi han) -
 // nhieu hon thi nguoi dung bam "Xem tat ca thong bao" de sang han trang day du thay vi cuon vo
@@ -56,8 +56,10 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
   const activeRole = useAuthStore((state) => state.activeRole)
   const setActiveRole = useAuthStore((state) => state.setActiveRole)
   const {
-    tab, setTab, visibleItems, totalCount, unreadCount, moneyCount, loading, loadError, markRead, markAllRead,
+    roleFilter, setRoleFilter, quickFilter, toggleQuickFilter,
+    visibleItems, unreadCount, loading, loadError, markRead, markAllRead,
   } = useNotificationFeed(RECENT_PAGE_SIZE)
+  const hasBothRoles = useHasBothRoles()
 
   const handleOpen = async (item: NotificationItemResponse) => {
     if (!item.read) await markRead(item.id)
@@ -104,10 +106,15 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
           <IconButton icon="x" label="Đóng" size="sm" onClick={onClose} style={{ margin: -6 }} />
         </div>
 
-        <div className="flex gap-2 flex-wrap" style={{ marginTop: 'var(--sp-3)' }}>
-          <Chip selected={tab === 'all'} onClick={() => setTab('all')}>Tất cả {totalCount}</Chip>
-          <Chip selected={tab === 'unread'} onClick={() => setTab('unread')}>Chưa đọc {unreadCount}</Chip>
-          <Chip selected={tab === 'money'} onClick={() => setTab('money')}>Tiền {moneyCount}</Chip>
+        <div style={{ marginTop: 'var(--sp-3)' }}>
+          <NotificationFilters
+            roleFilter={roleFilter}
+            onRoleChange={setRoleFilter}
+            quickFilter={quickFilter}
+            onToggleQuick={toggleQuickFilter}
+            unreadCount={unreadCount}
+            showRoleFilter={hasBothRoles}
+          />
         </div>
       </div>
 
@@ -121,7 +128,7 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
         {!loading && !loadError && visibleItems.length === 0 && (
           <div style={{ padding: '0 var(--sp-5)' }}>
             <EmptyState icon="bell" title="Không có thông báo">
-              {tab === 'unread' ? 'Bạn đã đọc hết thông báo.' : 'Chưa có thông báo nào ở mục này.'}
+              {quickFilter === 'unread' ? 'Bạn đã đọc hết thông báo.' : 'Chưa có thông báo nào ở mục này.'}
             </EmptyState>
           </div>
         )}
@@ -141,7 +148,7 @@ export function NotificationPanel({ onClose }: NotificationPanelProps) {
               {group.label} · {group.items.length} thông báo
             </p>
             {group.items.map((item) => (
-              <NotificationRow key={item.id} item={item} onClick={() => handleOpen(item)} />
+              <NotificationRow key={item.id} item={item} onClick={() => handleOpen(item)} showRoleTag={hasBothRoles} />
             ))}
           </Fragment>
         ))}

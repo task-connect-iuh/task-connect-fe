@@ -6,6 +6,7 @@ import { Dialog } from '@ds/components/feedback/Dialog'
 import { Field } from '@ds/components/forms/Field'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
+import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
@@ -152,6 +153,7 @@ export function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: Extr
                   disabled={busy}
                   error={isAmountOutOfRange(row.amount)}
                 />
+                <QuickAmountChips value={row.amount} onChange={(v) => updateRow(index, { amount: v })} disabled={busy} />
               </Field>
               <div className="flex items-center gap-3">
                 <Button

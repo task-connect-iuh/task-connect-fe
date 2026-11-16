@@ -13,9 +13,11 @@ import { PhoneVerificationGatePage } from '../pages/PhoneVerificationGatePage.ts
 import { PostTaskPage } from '../pages/PostTaskPage.tsx'
 import { PrivacyPage } from '../pages/PrivacyPage.tsx'
 import { ProfilePage } from '../pages/ProfilePage.tsx'
-import { PublicProfilePage } from '../pages/PublicProfilePage.tsx'
+import { PublicJobDetailPage } from '../pages/PublicJobDetailPage.tsx'
+import { PublicJobsPage } from '../pages/PublicJobsPage.tsx'
 import { RegisterPage } from '../pages/RegisterPage.tsx'
 import { ResetPasswordPage } from '../pages/ResetPasswordPage.tsx'
+import { SettingsPage } from '../pages/SettingsPage.tsx'
 import { TaskCandidatesPage } from '../pages/TaskCandidatesPage.tsx'
 import { TaskDetailPage } from '../pages/TaskDetailPage.tsx'
 import { SuggestedTaskersPage } from '../pages/SuggestedTaskersPage.tsx'
@@ -27,6 +29,7 @@ import { PaymentReturnPage } from '../pages/PaymentReturnPage.tsx'
 import { ThanhToanTamGiuPage } from '../pages/ThanhToanTamGiuPage.tsx'
 import { ThuNhapPage } from '../pages/ThuNhapPage.tsx'
 import { VerifyEmailPage } from '../pages/VerifyEmailPage.tsx'
+import { CallHost } from '../features/call/CallHost.tsx'
 import { AuthBootstrap } from './AuthBootstrap.tsx'
 import { GuestGuard } from './GuestGuard.tsx'
 import { RoleGuard } from './RoleGuard.tsx'
@@ -43,6 +46,7 @@ function App() {
       <AuthBootstrap />
       <TopLoadingBar />
       <ToastContainer />
+      <CallHost />
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route
@@ -70,10 +74,18 @@ function App() {
           )}
         />
         <Route
-          path="/ho-so/:accountId"
+          path="/cai-dat"
           element={(
             <RoleGuard allow={['poster', 'tasker', 'admin']}>
-              <PublicProfilePage />
+              <SettingsPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/cai-dat/bao-mat"
+          element={(
+            <RoleGuard allow={['poster', 'tasker', 'admin']}>
+              <SettingsPage />
             </RoleGuard>
           )}
         />
@@ -256,6 +268,10 @@ function App() {
         <Route path="/xac-minh-so-dien-thoai" element={<PhoneVerificationGatePage />} />
         <Route path="/quen-mat-khau" element={<GuestGuard><ForgotPasswordPage /></GuestGuard>} />
         <Route path="/dat-lai-mat-khau" element={<ResetPasswordPage />} />
+        {/* Che do khach (2026-11-12): xem viec dang mo khong can dang nhap, khong boc guard - BE chi tra
+            PublicTaskItemResponse da an vi tri va Poster (GET /public/tasks). */}
+        <Route path="/viec-dang-mo" element={<PublicJobsPage />} />
+        <Route path="/viec-dang-mo/:taskId" element={<PublicJobDetailPage />} />
         <Route path="/dieu-khoan" element={<TermsPage />} />
         <Route path="/chinh-sach-quyen-rieng-tu" element={<PrivacyPage />} />
         <Route path="*" element={<NotFoundPage />} />

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import type { NotificationType } from '../api/notifications.ts'
+import { useNotificationRefresh } from '../features/notifications/useNotificationRefresh.ts'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
@@ -10,8 +12,9 @@ import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
+import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
 import { DataRow } from '@ds/components/marketplace/DataRow'
-import { Select } from '@ds/components/forms/Select'
+import { Select } from '../components/Select.tsx'
 import { Tabs } from '@ds/components/navigation/Tabs'
 import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
@@ -35,6 +38,7 @@ import type {
   TaskerSkillResponse,
 } from '../api/users.ts'
 import { ApiError } from '../api/client.ts'
+import { useTaskerSkillsBadgeStore } from '../stores/useTaskerSkillsBadgeStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { uploadFileToPresignedUrl } from '../utils/s3Upload.ts'
 import { formatDate } from '../utils/formatDate.ts'
@@ -297,6 +301,7 @@ function SkillForm({ category, existing, onDone, onCancel }: SkillFormProps) {
             disabled={busy}
             error={!!errors.priceMin}
           />
+          <QuickAmountChips value={priceMin} onChange={setPriceMin} disabled={busy} />
         </Field>
         <Field
           label="Giá tối đa"
@@ -312,6 +317,7 @@ function SkillForm({ category, existing, onDone, onCancel }: SkillFormProps) {
             disabled={busy}
             error={!!errors.priceMax}
           />
+          <QuickAmountChips value={priceMax} onChange={setPriceMax} disabled={busy} />
         </Field>
       </div>
 
@@ -425,7 +431,7 @@ function SkillDetailsDialog({ category, skill, onClose }: SkillDetailsDialogProp
                     </span>
                   </div>
 
-                  <div style={{ padding: 'var(--sp-4)', display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 'var(--sp-6)' }}>
+                  <div className="tc-cols-2" style={{ padding: 'var(--sp-4)', columnGap: 'var(--sp-6)' }}>
                     {pairRow(
                       { label: 'Số năm kinh nghiệm', value: skill.yearsExperience, numeric: true },
                       item.certificateNumber ? { label: 'Số hiệu chứng chỉ', value: item.certificateNumber, numeric: true } : null,
@@ -483,6 +489,11 @@ function SkillDetailsDialog({ category, skill, onClose }: SkillDetailsDialogProp
  * duoc duyet sau khi KYC VERIFIED xong - khop gate requireKycVerified() rieng o approve().
  * Chi Tasker vao duoc (RoleGuard o App.tsx).
  */
+// Loai push khien trang thai KYC/chung chi thay doi trong luc Tasker dang mo san man hinh nay (xem useNotificationRefresh).
+const SKILLS_REFRESH_TYPES = new Set<NotificationType>([
+  'KYC_APPROVED', 'KYC_REJECTED', 'CERTIFICATION_APPROVED', 'CERTIFICATION_REJECTED',
+])
+
 export function TaskerSkillsPage() {
   const navigate = useNavigate()
   const [loading, setLoading] = useState(true)
@@ -508,9 +519,13 @@ export function TaskerSkillsPage() {
   // duyet). getMyLatestKyc() tra null khi tai khoan chua tung nop (404 KYC_NOT_FOUND).
   const hasSubmittedKyc = kycStatus != null
 
-  const loadAll = async () => {
-    setLoading(true)
-    setLoadError('')
+  // silent=true (push realtime khi Admin vua duyet/tu choi KYC hoac chung chi) KHONG bat co loading
+  // va khong xoa loadError - tranh nhay man hinh ve trang thai cho khi Tasker dang xem/dien form.
+  const loadAll = async (silent = false) => {
+    if (!silent) {
+      setLoading(true)
+      setLoadError('')
+    }
     try {
       const latestKyc = await getMyLatestKyc().catch((error) => {
         if (error instanceof ApiError && error.code === 'USR-404-KYC_NOT_FOUND') return null
@@ -524,6 +539,8 @@ export function TaskerSkillsPage() {
       ])
       setCategories(categoryList)
       setSkills(skillList)
+      // Dong bo cham "!" tren tab Ho so (AppShell.tsx) ngay sau khi nop/huy chung chi.
+      useTaskerSkillsBadgeStore.getState().setSkills(skillList)
     } catch (error) {
       setLoadError(error instanceof ApiError ? error.message : 'Không tải được dữ liệu. Kiểm tra mạng rồi thử lại.')
     } finally {
@@ -532,6 +549,10 @@ export function TaskerSkillsPage() {
   }
 
   useEffect(() => { void loadAll() }, [])
+
+  // Admin vua duyet/tu choi KYC hoac chung chi luc Tasker dang mo san man hinh nay (WebSocket, xem
+  // useAppShellSocket.ts) - tu lam moi, khong bat Tasker F5 (2026-10-28).
+  useNotificationRefresh(SKILLS_REFRESH_TYPES, () => { void loadAll(true) })
 
   /**
    * Huy lan nop chung chi dang cho duyet cua 1 category - dung latestCertificationId (luon
@@ -581,7 +602,7 @@ export function TaskerSkillsPage() {
   })
 
   return (
-    <AppShell navValue="skills" title="Kỹ năng & chứng chỉ" subtitle="Chứng chỉ hành nghề theo nhóm dịch vụ">
+    <AppShell navValue="profile"title="Kỹ năng & chứng chỉ" subtitle="Chứng chỉ hành nghề theo nhóm dịch vụ">
       {loading
         ? null
         : (
@@ -589,7 +610,6 @@ export function TaskerSkillsPage() {
               {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
               <div>
-                <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-3)' }}>Kỹ năng theo nhóm dịch vụ</h2>
                 {!hasSubmittedKyc
                   ? (
                       <EmptyState
@@ -601,12 +621,8 @@ export function TaskerSkillsPage() {
                       </EmptyState>
                     )
                   : (
-                    <div style={{ display: 'grid', gridTemplateColumns: '2.3fr 1fr', gap: 'var(--sp-6)', alignItems: 'start' }}>
+                    <div className="tc-cols-main-side" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
                       <div className="flex flex-col gap-4">
-                        <Alert tone="info" title="Xác minh chứng chỉ để nhận việc">
-                          Hãy xác minh chứng chỉ hành nghề bạn có theo từng nhóm dịch vụ trong danh sách bên dưới — chỉ khi chứng chỉ của nhóm nào được duyệt, bạn mới nhận được các công việc thuộc nhóm dịch vụ đó.
-                        </Alert>
-
                         {!kycVerified && (
                           <Alert tone="warning" title="Đang chờ xác thực danh tính">
                             Bạn đã nộp KYC nên khai báo được kỹ năng và nộp chứng chỉ ngay, nhưng hồ sơ chỉ được duyệt sau khi xác thực danh tính (KYC) hoàn tất.
@@ -717,8 +733,8 @@ export function TaskerSkillsPage() {
                           <DataRow label="Đang chờ duyệt" value={pendingCount} numeric />
                           <DataRow label="Bị từ chối" value={rejectedCount} numeric />
                         </Card>
-                        <Alert tone="info" title="Vì sao cần chứng chỉ">
-                          Mỗi nhóm dịch vụ cần một hồ sơ kỹ năng kèm chứng chỉ hành nghề riêng. Chứng chỉ được duyệt thì hồ sơ kỹ năng của nhóm đó mới được xác minh.
+                        <Alert tone="info" title="Xác minh chứng chỉ để nhận việc">
+                          Mỗi nhóm dịch vụ cần một hồ sơ kỹ năng kèm chứng chỉ hành nghề riêng. Chỉ khi chứng chỉ của nhóm nào được duyệt, bạn mới nhận được các công việc thuộc nhóm đó.
                         </Alert>
                       </div>
                     </div>

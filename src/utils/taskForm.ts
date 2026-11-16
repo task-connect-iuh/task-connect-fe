@@ -27,6 +27,29 @@ export function tomorrowDateString() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** Hom nay theo gio dia phuong trinh duyet, dang "yyyy-mm-dd" - dung lam min cho lich doi gio (cho phep doi sang gio khac trong CUNG ngay hom nay). */
+export function todayDateString() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/**
+ * Ngay/gio mac dinh khi mo form doi gio: lich hen hien tai cua viec neu co; chua co thi la bay gio
+ * lam tron LEN moc 15 phut tiep theo (khop luoi TimeSelect va luon o tuong lai).
+ */
+export function defaultRescheduleSchedule(currentIso: string | null | undefined): { date: string; time: string } {
+  if (currentIso) return splitScheduledAt(currentIso)
+  const d = new Date()
+  d.setSeconds(0, 0)
+  d.setMinutes(Math.floor(d.getMinutes() / 15) * 15 + 15)
+  return splitScheduledAt(d.toISOString())
+}
+
+/** Hai moc thoi gian co CUNG phut khong (bo qua giay/ms) - dung chan "doi gio" khi gio moi trung gio hien tai. */
+export function isSameMinute(aIso: string, bIso: string) {
+  return Math.floor(new Date(aIso).getTime() / 60000) === Math.floor(new Date(bIso).getTime() / 60000)
+}
+
 /**
  * Ghep ngay ("yyyy-mm-dd") + gio ("HH:mm") thanh chuoi Instant ISO-8601 hop le (co giay va
  * "Z") de BE Instant.parse() doc duoc - vd "2026-10-15T09:00:00.000Z". Rong neu chua chon

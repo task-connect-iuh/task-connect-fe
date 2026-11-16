@@ -20,6 +20,8 @@ interface RescheduleProposalCardProps {
   onReact: (emoji: string) => void
   onPin: () => void
   onUnpin: () => void
+  // Hoi thoai da dong: chi xem, an het nut Dong y/Tu choi/Thu hoi va cum icon tuong tac.
+  readOnly?: boolean
 }
 
 /**
@@ -30,14 +32,14 @@ interface RescheduleProposalCardProps {
  */
 export function RescheduleProposalCard({
   message, viewerAccountId, busy, onAccept, onReject, onWithdraw,
-  messageActionsBusy, onReply, onReact, onPin, onUnpin,
+  messageActionsBusy, onReply, onReact, onPin, onUnpin, readOnly = false,
 }: RescheduleProposalCardProps) {
   const mine = message.senderAccountId === viewerAccountId
   const status = message.proposalStatus ?? 'PROPOSED'
   const proposed = status === 'PROPOSED'
   const pinned = !!message.pinnedAt
 
-  const quickActions = (
+  const quickActions = readOnly ? null : (
     <MessageActionsRow
       canRecall={false} pinned={pinned} busy={messageActionsBusy}
       onReply={onReply} onRecall={() => {}} onReact={onReact} onPin={onPin} onUnpin={onUnpin}
@@ -60,7 +62,7 @@ export function RescheduleProposalCard({
       >
         <div className="flex items-center gap-2 flex-wrap" style={{ marginBottom: 'var(--sp-2)' }}>
           <span className="tc-label">{mine ? 'Bạn đề xuất đổi lịch' : 'Đề xuất đổi lịch'}</span>
-          <ProposalStatusBadge status={status} mine={mine} />
+          <ProposalStatusBadge status={status} mine={mine} closed={readOnly} />
         </div>
         <div className="flex items-center gap-2">
           <Icon name="calendar-clock" size={18} style={{ color: 'var(--teal-700)' }} />
@@ -71,7 +73,7 @@ export function RescheduleProposalCard({
         {message.body && (
           <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', marginTop: 4, lineHeight: 1.55 }}>{message.body}</p>
         )}
-        {proposed && (
+        {proposed && !readOnly && (
           <div className="flex gap-2 flex-wrap" style={{ marginTop: 'var(--sp-3)' }}>
             {!mine && (
               <>
@@ -100,7 +102,7 @@ export function RescheduleProposalCard({
       {!mine && quickActions}
     </div>
     <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
-      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} />
+      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} readOnly={readOnly} />
     </div>
     </div>
   )

@@ -6,12 +6,6 @@ export type BankAccountStatus = 'PENDING_VERIFICATION' | 'VERIFIED' | 'REJECTED'
 
 export type WithdrawRequestStatus = 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
 
-/** Khop vn.taskconnect.payment.api.dto.WalletSummary - vi Tasker (tien da giai ngan, chua chuyen het). */
-export interface WalletSummary {
-  accountId: string
-  balance: number
-}
-
 /**
  * Tong hop tam giu/giai ngan/vi cho trang Overview (yeu cau nguoi dung 2026-10-20) - khop vn.taskconnect.payment.api.dto.OverviewSummary.
  * Dung chung cho ca Poster va Tasker - vai tro nao thi chi lay truong lien quan.
@@ -26,18 +20,9 @@ export interface OverviewSummary {
   /**
    * Tong tien da duoc chi tra thanh cong (COMPLETED) cho tasker nay - dung cho the "Tong thu
    * nhap" cua Tasker. Tinh tu payment_withdraw_requests.amount voi status = COMPLETED (tien
-   * da duoc chuyen ve ngan hang that su, khong con trong vi).
+   * da duoc chuyen ve tai khoan ngan hang that su).
    */
   completedPayouts: number
-}
-
-/** Khop vn.taskconnect.payment.api.dto.WalletTransactionSummary. */
-export interface WalletTransactionSummary {
-  id: string
-  type: string
-  amount: number
-  note: string | null
-  createdAt: string
 }
 
 /** Khop vn.taskconnect.payment.api.dto.BankAccountSummary - maskedAccountNumber da che, vd "******1234". */
@@ -68,22 +53,12 @@ export interface WithdrawRequestSummary {
   completedAt: string | null
 }
 
-/** So du vi hien tai cua chinh Tasker dang goi - GET /payment/wallet. */
-export function getWallet() {
-  return apiFetch<WalletSummary>('/payment/wallet')
-}
-
 /**
  * Tong hop tam giu/giai ngan/vi cho trang Overview (yeu cau nguoi dung 2026-10-20) - GET /payment/overview.
  * Dung chung cho ca Poster va Tasker - vai tro nao thi chi lay truong lien quan.
  */
 export function getOverviewSummary() {
   return apiFetch<OverviewSummary>('/payment/overview')
-}
-
-/** Lich su giao dich vi, moi nhat truoc - GET /payment/wallet/transactions. */
-export function getWalletTransactions() {
-  return apiFetch<WalletTransactionSummary[]>('/payment/wallet/transactions')
 }
 
 /** Danh sach yeu cau chi tra (= "so thu nhap"), moi nhat truoc - GET /payment/withdrawals. */

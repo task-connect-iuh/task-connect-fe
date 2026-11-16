@@ -18,6 +18,8 @@ interface ChatMessageBubbleProps {
   onReact: (messageId: string, emoji: string) => void
   onPin: (messageId: string) => void
   onUnpin: (messageId: string) => void
+  /** Hoi thoai da dong: chi xem, an cum icon tra loi/tha cam xuc/ghim/thu hoi. */
+  readOnly?: boolean
 }
 
 /** "512 KB", "3.4 MB" - don gian hoa dung luong file de hien canh ten file. */
@@ -51,7 +53,7 @@ function fileIconFor(fileName: string): string {
  * khong ghep duoc voi 1 flex item khac cung hang.
  */
 export function ChatMessageBubble({
-  message, allMessages, viewerAccountId, busy, onReply, onRecall, onReact, onPin, onUnpin,
+  message, allMessages, viewerAccountId, busy, onReply, onRecall, onReact, onPin, onUnpin, readOnly = false,
 }: ChatMessageBubbleProps) {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
   const mine = message.senderAccountId === viewerAccountId
@@ -83,7 +85,7 @@ export function ChatMessageBubble({
     ? <ReplyQuoteHeader target={replyTarget} viewerAccountId={viewerAccountId} onJumpTo={jumpToReplyTarget} />
     : null
 
-  const quickActions = (
+  const quickActions = readOnly ? null : (
     <MessageActionsRow
       canRecall={canRecall} pinned={pinned} busy={busy}
       onReply={() => onReply(message)}
@@ -126,7 +128,7 @@ export function ChatMessageBubble({
           '78%',
         )}
         <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
-          <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={(emoji) => onReact(message.id, emoji)} />
+          <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={(emoji) => onReact(message.id, emoji)} readOnly={readOnly} />
         </div>
       </div>
     )
@@ -207,7 +209,7 @@ export function ChatMessageBubble({
         '84%',
       )}
       <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
-        <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={(emoji) => onReact(message.id, emoji)} />
+        <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={(emoji) => onReact(message.id, emoji)} readOnly={readOnly} />
       </div>
       {message.messageType === 'IMAGE' && lightboxIndex !== null && (
         <ImageLightbox images={message.attachments} startIndex={lightboxIndex} onClose={() => setLightboxIndex(null)} />

@@ -362,7 +362,14 @@ export function ThuNhapPage() {
               error={holderErr ?? undefined}
               hint={kycFullName ? `Phải trùng với tên trên hồ sơ đã xác minh: ${kycFullName}. Không phân biệt hoa thường hay dấu.` : undefined}
             >
-              <Input icon="user-round" placeholder="NGUYEN VAN AN" value={fHolder} onChange={(e) => { setFHolder(e.target.value); setHolderErr(null) }} disabled={kycState !== 'verified'} />
+              <Input icon="user-round" placeholder="NGUYEN VAN AN" value={fHolder} onChange={(e) => {
+                const el = e.target
+                const caret = el.selectionStart
+                setFHolder(el.value.toUpperCase())
+                setHolderErr(null)
+                // Ep in hoa lam React ghi lai value -> con tro nhay ve cuoi; khoi phuc lai vi tri dang go.
+                if (caret != null) requestAnimationFrame(() => el.setSelectionRange(caret, caret))
+              }} disabled={kycState !== 'verified'} />
             </Field>
           </div>
         </Dialog>

@@ -50,7 +50,8 @@ export interface ChatReactionResponse {
 
 // Khop dung vn.taskconnect.chat.api.ProposalStatus. WITHDRAWN them 2026-10-12 (yeu cau nguoi
 // dung) - tach khoi REJECTED de phan biet "bi doi phuong tu choi" voi "chinh nguoi tao thu hoi".
-export type ProposalStatus = 'PROPOSED' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN'
+// EXPIRED chi ap dung cho de xuat doi lich chua duyet, he thong tu dong dong (BE: ChatService.sweepExpiredRescheduleProposals).
+export type ProposalStatus = 'PROPOSED' | 'ACCEPTED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
 
 // Khop dung vn.taskconnect.chat.api.InboxTab (4 tab, xem InboxTab.java).
 export type InboxTab = 'ALL' | 'NEEDS_RESPONSE' | 'IN_PROGRESS' | 'CLOSED'
@@ -148,6 +149,8 @@ export interface TaskEditDiffResponse {
 // "/user/{accountId}/queue/inbox" moi khi co thay doi lien quan toi 1 application.
 export interface InboxPingEvent {
   applicationId: string
+  // true = vua co SYSTEM message dinh huong rieng cho minh (khong di qua topic chung) - neu dang mo dung kenh nay thi tai lai tin nhan.
+  refreshMessages?: boolean
 }
 
 /** Danh sach Inbox cua tai khoan dang dang nhap, loc theo 1 trong 4 tab. */
@@ -163,6 +166,25 @@ export function getMessages(applicationId: string) {
 /** Danh dau kenh cua 1 application da duoc doc toi hien tai - goi khi mo khung chat (them 2026-10-04). */
 export function markChannelRead(applicationId: string) {
   return apiFetch<void>(`/chat/applications/${applicationId}/read`, { method: 'POST' })
+}
+
+/** Ghi chu rieng cua nguoi dang dang nhap cho 1 hoi thoai (2026-11-09) - content rong, updatedAt null neu chua tung ghi. */
+export interface ChatPrivateNoteResponse {
+  content: string
+  updatedAt: string | null
+}
+
+/** Doc ghi chu rieng cua minh cho 1 hoi thoai - doi phuong khong bao gio doc duoc. */
+export function getPrivateNote(applicationId: string) {
+  return apiFetch<ChatPrivateNoteResponse>(`/chat/applications/${applicationId}/private-note`)
+}
+
+/** Luu/ghi de ghi chu rieng (toi da 2000 ky tu) - chuoi rong nghia la xoa ghi chu. */
+export function savePrivateNote(applicationId: string, content: string) {
+  return apiFetch<ChatPrivateNoteResponse>(`/chat/applications/${applicationId}/private-note`, {
+    method: 'PUT',
+    body: { content },
+  })
 }
 
 /** Chi tiet thay doi cua 1 SYSTEM message bao "Poster vừa cập nhật thông tin công việc" (UC07). */

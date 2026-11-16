@@ -37,6 +37,10 @@ export interface ProfileResponse {
   // Che do lich lam viec Tasker tu khai (FLEXIBLE/CUSTOM) - null neu chua khai bao, xem
   // V43__add_availability_mode_to_user_profiles.sql o backend.
   availabilityMode: AvailabilityMode | null
+  // Trang thai nhan viec cua Tasker (2026-11-15, V115): "Dang nhan viec moi" (tat thi khong xuat hien trong goi y cho
+  // Poster va khong nhan thong bao viec gap) va "Nhan viec gap" (chi bat duoc khi dang nhan viec moi).
+  acceptingNewJobs: boolean
+  acceptsUrgentJobs: boolean
 }
 
 // Mot nhom dich vu da VERIFIED, dung de hien badge "Da xac minh" tren ho so cong khai -
@@ -45,6 +49,10 @@ export interface PublicVerifiedSkillResponse {
   categoryId: string
   categoryName: string
   verifiedAt: string
+  yearsExperience: number
+  // Khoang gia Tasker tu khai cho nhom nay (VND), null khi khong khai - khai thi co du ca hai dau.
+  priceMin: number | null
+  priceMax: number | null
 }
 
 // bio la cong khai (khac addressText/toa do) - doan gioi thieu ban than nguoi dung chu dong
@@ -56,6 +64,14 @@ export interface PublicProfileResponse {
   avatarUrl: string | null
   bio: string | null
   operatingArea: string | null
+  // Ban kinh lam viec uu tien (km) Tasker tu khai, null neu chua khai bao.
+  preferredRadiusKm: number | null
+  // KYC da VERIFIED (chi dung/sai) va che do gio lam (FLEXIBLE = gio linh hoat) - hien tag tren the Tasker.
+  identityVerified: boolean
+  availabilityMode: AvailabilityMode | null
+  // Phan 'Gioi thieu ngan' cua Poster: loai dia diem + ten cac nhom dich vu thuong thue (rong neu chua khai).
+  locationType: LocationType | null
+  jobCategoryNames: string[]
   verifiedSkills: PublicVerifiedSkillResponse[]
   availability: AvailabilitySlotResponse[]
   email: string | null
@@ -93,6 +109,15 @@ export function getMyProfile() {
 /** PATCH mot phan - field nao khong gui giu nguyen gia tri cu. Lan goi dau tien tao moi ho so. */
 export function updateMyProfile(payload: UpdateProfilePayload) {
   return apiFetch<ProfileResponse>('/users/me', { method: 'PATCH', body: payload })
+}
+
+/**
+ * Tasker doi trang thai nhan viec (PUT /users/me/work-status, 2026-11-15): "Dang nhan viec moi" va "Nhan viec gap". Luon
+ * gui du ca hai; BE tu choi (400) neu acceptsUrgentJobs = true khi acceptingNewJobs = false nen tat nhan viec thi gui kem
+ * acceptsUrgentJobs = false.
+ */
+export function updateMyWorkStatus(payload: { acceptingNewJobs: boolean; acceptsUrgentJobs: boolean }) {
+  return apiFetch<ProfileResponse>('/users/me/work-status', { method: 'PUT', body: payload })
 }
 
 /** Ho so cong khai toi thieu cua mot tai khoan bat ky. */
@@ -383,4 +408,15 @@ export function updateSavedAddress(addressId: string, payload: Partial<SavedAddr
 
 export function deleteSavedAddress(addressId: string) {
   return apiFetch<void>(`/users/me/saved-addresses/${addressId}`, { method: 'DELETE' })
+}
+
+/** Khop ProfileViewStatsResponse.java - so luot xem ho so cong khai trong N ngay qua (moi lan tai khoan khac mo ho so = 1). */
+export interface ProfileViewStats {
+  days: number
+  viewCount: number
+}
+
+/** GET /users/me/profile-views - luot xem ho so cong khai cua chinh minh (mac dinh 30 ngay qua). */
+export function getMyProfileViews() {
+  return apiFetch<ProfileViewStats>('/users/me/profile-views')
 }

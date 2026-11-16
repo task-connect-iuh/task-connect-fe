@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
-import { Avatar } from '@ds/components/core/Avatar'
+import { CounterpartAvatarButton } from '../features/profile/CounterpartProfileDialog.tsx'
+import { TaskerFitBar } from '../features/profile/TaskerFitBar.tsx'
+import { useTaskerFits } from '../features/profile/useTaskerFits.ts'
+import type { TaskerFit } from '../api/matching.ts'
 import { Badge } from '@ds/components/core/Badge'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
@@ -16,7 +19,8 @@ import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
 import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { ApiError } from '../api/client.ts'
-import { confirmApplication, getTask, getTaskApplicants, rejectApplication } from '../api/tasks.ts'
+import { checkCandidateSelectable, confirmApplication, getTask, getTaskApplicants, rejectApplication } from '../api/tasks.ts'
+import { formatLead, isScheduleTooSoon, useTaskTimingParams } from '../features/tasks/taskTiming.ts'
 import type {
   PaymentMethod, TaskApplicationEventResponse, TaskApplicationEventType, TaskApplicationResponse,
   TaskApplicationStatus, TaskResponse,
@@ -55,7 +59,7 @@ export const CANDIDATE_STATUS_LABEL: Record<TaskApplicationStatus, string> = {
   INVITE_EXPIRED: 'Lời mời đã hết hạn',
   // Them cho UC07 (Poster huy/sua viec da dang).
   CANCELLED: 'Công việc đã huỷ',
-  TIME_CHANGED_NEEDS_RECONFIRM: 'Chờ xác nhận lại giờ mới',
+  TIME_CHANGED_NEEDS_RECONFIRM: 'Chờ xác nhận lại thay đổi',
 }
 export const CANDIDATE_STATUS_TONE: Record<TaskApplicationStatus, 'neutral' | 'success' | 'warning' | 'danger' | 'info'> = {
   PENDING: 'info',
@@ -137,12 +141,31 @@ function deriveApplicantBanner(
   return lines.length > 0 ? { lines, tone: 'success' } : null
 }
 
+// Cac trang thai don da roi khoi vong doi (khong con cho ai quyet dinh gi) - dung chung cho
+// isCandidateEnded.
+const ENDED_CANDIDATE_STATUSES: TaskApplicationStatus[] = [
+  'WITHDRAWN', 'REJECTED', 'REJECTED_AUTO', 'DECLINED', 'INVITE_EXPIRED', 'CANCELLED',
+]
+
+/**
+ * Ung vien nay da roi khoi vong doi (da rut, bi tu choi, viec giao nguoi khac, het han/tu choi loi
+ * moi, viec bi huy) va chua tung duoc chon - the cua ho KHONG hien thong bao/badge "cho ban quyet
+ * dinh"/nut hanh dong nao nua (2026-10-27, yeu cau nguoi dung), du backend van tra pendingProposal*
+ * cua de xuat cuoi cung con dang PROPOSED trong chat. Export de TaskDetailPage.tsx dung lai.
+ */
+export function isCandidateEnded(candidate: TaskApplicationResponse): boolean {
+  return !candidate.hasBooking && ENDED_CANDIDATE_STATUSES.includes(candidate.status)
+}
+
 /**
  * Banner thong bao phia tren 1 the ung vien (yeu cau nguoi dung 2026-10-06) - rut ung tuyen, dong
  * y gio moi, dong y de xuat gia, ung vien moi. An han hoan toan (null) khi khong co gi dang hien
  * thi, xem Javadoc deriveApplicantBanner(). Export de TaskDetailPage.tsx dung lai.
  */
 export function ApplicantNotificationBanner({ candidate }: { candidate: TaskApplicationResponse }) {
+  // Ung vien da roi khoi vong doi (rut/bi tu choi/het han...) khong con thong bao nao de xu ly
+  // (2026-10-27, yeu cau nguoi dung) - xem isCandidateEnded.
+  if (isCandidateEnded(candidate)) return null
   const banner = deriveApplicantBanner(candidate.events, candidate.taskerName)
   if (!banner) return null
   return (
@@ -169,6 +192,7 @@ export function ApplicantNotificationBanner({ candidate }: { candidate: TaskAppl
  * Export de TaskDetailPage.tsx dung lai cho sortedApplicants.
  */
 export function applicantAttentionTier(candidate: TaskApplicationResponse): number {
+  if (isCandidateEnded(candidate)) return 0
   if (candidate.pendingProposalAmount != null && candidate.pendingProposalProposedBy === 'TASKER') {
     return 2
   }
@@ -177,6 +201,8 @@ export function applicantAttentionTier(candidate: TaskApplicationResponse): numb
 
 interface CandidateCardProps {
   candidate: TaskApplicationResponse
+  // Do khop ky nang voi viec nay (backend tinh theo luat) - co thi hien thanh "N% khop ky nang", bam vao xem ly do/diem luu y.
+  fit?: TaskerFit
   task: TaskResponse
   busy: boolean
   onConfirm: () => void
@@ -208,7 +234,7 @@ interface CandidateCardProps {
 // Export de TaskDetailPage.tsx (trang "Chi tiet cong viec" moi, /viec-cua-toi/:taskId) dung lai
 // nguyen the nay khi task.status === 'OPEN', tranh ve lai cung UI lan thu 2.
 export function CandidateCard({
-  candidate, task, busy, onConfirm, onReject, onViewHistory, onAcceptProposal, onRejectProposal, onProposePrice,
+  candidate, fit, task, busy, onConfirm, onReject, onViewHistory, onAcceptProposal, onRejectProposal, onProposePrice,
 }: CandidateCardProps) {
   const navigate = useNavigate()
   const hasAgreedPrice = candidate.agreedPriceAmount != null
@@ -222,7 +248,10 @@ export function CandidateCard({
   // co gi xay ra, bam lai se an ngay loi ESCROW_PAYMENT_IN_PROGRESS tu BE vi da co 1 PENDING_ESCROW
   // cho task roi (bao cao nguoi dung: roi khoi trang thanh toan xong khong co duong quay lai).
   const isPendingEscrow = candidate.bookingStatus === 'PENDING_ESCROW'
-  const canConfirm = feeBase != null && task.scheduledAt != null && candidate.pendingProposalAmount == null
+  // 2026-11-13: gio hen da qua/cach hien tai chua toi task_min_lead_minutes -> chua chon duoc (khop BE confirm()/selectable).
+  const { minLeadMinutes } = useTaskTimingParams()
+  const scheduleTooSoon = isScheduleTooSoon(task.scheduledAt, minLeadMinutes)
+  const canConfirm = feeBase != null && task.scheduledAt != null && !scheduleTooSoon && candidate.pendingProposalAmount == null
     && candidate.status === 'PENDING' && task.status === 'OPEN' && !candidate.hasBooking && !isPendingEscrow
   // Ung vien THANG cua UC11 "Chon nguoi nay" giu nguyen status=PENDING (khong chuyen ACCEPTED) -
   // hasBooking moi la tin hieu dung "da duoc chon", nen phai loai rieng khoi isSelectableStatus,
@@ -233,6 +262,13 @@ export function CandidateCard({
   // Cung nhom "da roi khoi vong doi" duoc lam toi hon o TaskerJobsPage.tsx (ApplicationRow) -
   // rut ung tuyen, bi Poster tu choi, hoac viec da giao cho Tasker khac (yeu cau nguoi dung).
   const isDimmed = candidate.status === 'WITHDRAWN' || candidate.status === 'REJECTED' || candidate.status === 'REJECTED_AUTO'
+  // Da roi khoi vong doi (rut/tu choi/het han/viec bi huy) - khong hien badge "Chờ bạn quyết định",
+  // Alert "Chờ bạn phản hồi" hay nut Dong y/Tu choi/De xuat gia nua (2026-10-27, yeu cau nguoi
+  // dung), du backend van tra pendingProposal* cua de xuat cuoi con PROPOSED trong chat.
+  const isEnded = isCandidateEnded(candidate)
+  // De xuat gia dang cho thuc su (con hoat dong) - dung thay cho "pendingProposalAmount != null" o
+  // moi cho hien thong bao/hanh dong ben duoi.
+  const hasLivePendingProposal = candidate.pendingProposalAmount != null && !isEnded
   // WITHDRAWN va REJECTED_AUTO la 2 trang thai CASCADE - BE cuon ca PENDING lan INQUIRING/
   // INVITED ve chung 1 gia tri nay (isStillActiveForCascade() va Javadoc withdraw() trong
   // TaskApplicationService.java), nen khong con cach nao biet chac candidate nay tung "tu ung
@@ -249,7 +285,7 @@ export function CandidateCard({
       style={{ border: hasAgreedPrice ? 'var(--bw) solid var(--brand)' : undefined, display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}
     >
       <div className="flex gap-4 items-start">
-        <Avatar name={candidate.taskerName ?? 'Tasker'} src={candidate.taskerAvatarUrl ?? undefined} size={56} />
+        <CounterpartAvatarButton accountId={candidate.taskerId} viewerRole="POSTER" name={candidate.taskerName ?? 'Tasker'} src={candidate.taskerAvatarUrl ?? undefined} size={56} />
         <div className="flex-1" style={{ minWidth: 0 }}>
           <div className="flex items-center gap-2 flex-wrap">
             <strong style={{ fontSize: 'var(--fs-body-lg)' }}>{candidate.taskerName ?? 'Tasker'}</strong>
@@ -307,13 +343,15 @@ export function CandidateCard({
               <span className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', lineHeight: 1.2 }}>
                 {formatVnd(candidate.pendingProposalAmount)}
               </span>
-              <div style={{ marginTop: 4, display: 'flex', justifyContent: 'flex-end' }}>
-                {candidate.pendingProposalProposedBy === 'TASKER' ? (
-                  <Badge tone="warning" icon="clock">Chờ bạn quyết định</Badge>
-                ) : (
-                  <Badge tone="info" icon="clock">Đang chờ Tasker phản hồi</Badge>
-                )}
-              </div>
+              {!isEnded && (
+                <div style={{ marginTop: 4, display: 'flex', justifyContent: 'flex-end' }}>
+                  {candidate.pendingProposalProposedBy === 'TASKER' ? (
+                    <Badge tone="warning" icon="clock">Chờ bạn quyết định</Badge>
+                  ) : (
+                    <Badge tone="info" icon="clock">Đang chờ Tasker phản hồi</Badge>
+                  )}
+                </div>
+              )}
             </>
           ) : task.budgetAmount != null ? (
             <>
@@ -327,6 +365,8 @@ export function CandidateCard({
           )}
         </div>
       </div>
+
+      {fit && <TaskerFitBar fit={fit} taskerName={candidate.taskerName ?? 'Tasker'} />}
 
       {candidate.message && (
         <p style={{ fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6, margin: 0 }}>{candidate.message}</p>
@@ -353,7 +393,7 @@ export function CandidateCard({
           truoc). Khong dung title/action rieng cua Alert (2 prop do luon render thanh khoi rieng,
           xem Alert.jsx) - mau fg tu lam theo dung bang TONES cua Alert.jsx (warning -> --amber-700,
           info -> --slate-500) vi khong sua duoc component DS (chi doc). */}
-      {candidate.pendingProposalAmount != null && (
+      {hasLivePendingProposal && candidate.pendingProposalAmount != null && (
         <Alert tone={candidate.pendingProposalProposedBy === 'TASKER' ? 'warning' : 'info'}>
           <div className="flex items-center justify-between gap-3 flex-wrap">
             <div className="flex flex-col gap-1">
@@ -408,13 +448,23 @@ export function CandidateCard({
             <Button icon="user-round-check" disabled={!canConfirm || busy} onClick={onConfirm}>
               {busy ? 'Đang xử lý…' : 'Chọn người này'}
             </Button>
+            {/* Soft-warn (2026-11-05, yeu cau nguoi dung): chua co gia nao duoc hai ben dong y (Tasker
+                chua de xuat, hoac de xuat da bi tu choi) -> chon se chot theo ngan sach goc va Tasker
+                khong phai xac nhan lai. Nhac ro ngay canh nut de Poster biet gia cuoi truoc khi bam. */}
+            {canConfirm && !hasAgreedPrice && task.budgetAmount != null && (
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                Giá chốt: {formatVnd(task.budgetAmount)} theo ngân sách đã đăng. Tasker không phải xác nhận lại giá này.
+              </span>
+            )}
             {!canConfirm && (
               <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                 {candidate.pendingProposalAmount != null
                   ? 'Đang có một đề xuất giá chờ xử lý.'
                   : task.scheduledAt == null
                     ? 'Công việc chưa có thời gian mong muốn — sửa công việc để thêm trước khi chọn.'
-                    : 'Chưa có mức nào được hai bên đồng ý.'}
+                    : scheduleTooSoon
+                      ? `Giờ hẹn đã qua hoặc còn chưa tới ${formatLead(minLeadMinutes)} — sửa giờ hẹn của công việc rồi chọn người.`
+                      : 'Chưa có mức nào được hai bên đồng ý.'}
               </span>
             )}
           </div>
@@ -440,7 +490,7 @@ export function CandidateCard({
               vi dieu huong - khong doi API/nghiep vu, chi doi noi mo form. Chi hien khi KHONG co
               de xuat nao dang cho xu ly (pendingProposalAmount == null) va ung vien chua roi khoi
               vong doi (!isDimmed) - khop dieu kien disabled cua nut tuong duong trong InboxPage.tsx. */}
-          {!isDimmed && candidate.pendingProposalAmount == null && (
+          {!isEnded && candidate.pendingProposalAmount == null && (
             <Button
               variant="secondary" icon="hand-coins"
               onClick={() => (onProposePrice ? onProposePrice() : navigate(`/tin-nhan/${candidate.id}`, {
@@ -526,8 +576,8 @@ export function ConfirmDialog({ taskerName, feeBase, onClose, onConfirmed }: Con
                   value="FULL_ESCROW"
                   checked={method === 'FULL_ESCROW'}
                   onChange={() => setMethod('FULL_ESCROW')}
-                  label={`Giữ toàn bộ qua hệ thống — tạm giữ ${formatVnd(feeBase)} ngay`}
-                  description="Hệ thống tạm giữ toàn bộ số tiền khi giao việc, chỉ chuyển cho Tasker sau khi công việc hoàn tất."
+                  label={`Giữ toàn bộ qua hệ thống — lưu ${formatVnd(feeBase)} trên hệ thống ngay`}
+                  description="Hệ thống lưu toàn bộ số tiền khi giao việc, chỉ chuyển cho Tasker sau khi công việc hoàn tất."
                 />
               </div>
               <div style={{ border: `var(--bw) solid ${method === 'FEE_ONLY_ESCROW' ? 'var(--brand)' : 'var(--border)'}`, borderRadius: 'var(--r-md)', padding: 'var(--sp-4)' }}>
@@ -558,7 +608,7 @@ export function ConfirmDialog({ taskerName, feeBase, onClose, onConfirmed }: Con
                 {formatVnd(feeBase)}
               </span>
               <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--amber-700)', display: 'block', marginTop: 4 }}>
-                {methodLabel}{heldAmount != null && heldAmount > 0 ? ` · tạm giữ ngay ${formatVnd(heldAmount)}` : ''}
+                {methodLabel}{heldAmount != null && heldAmount > 0 ? ` · lưu ngay ${formatVnd(heldAmount)} trên hệ thống` : ''}
               </span>
             </div>
             <Alert tone="info" title="Các ứng viên còn lại">
@@ -590,6 +640,7 @@ export function TaskCandidatesPage() {
   const focusApplicationId = searchParams.get('applicationId')
   const [task, setTask] = useState<TaskResponse | null>(null)
   const [candidates, setCandidates] = useState<TaskApplicationResponse[] | null>(null)
+  const fits = useTaskerFits(taskId, candidates?.map((c) => c.taskerId))
   const [loadError, setLoadError] = useState('')
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<TaskApplicationResponse | null>(null)
@@ -624,6 +675,16 @@ export function TaskCandidatesPage() {
         useToastStore.getState().pushToast('success', 'Đã từ chối ứng viên này.')
       })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Từ chối thất bại, thử lại sau.'))
+      .finally(() => setProcessingId(null))
+  }
+
+  // Kiem tra trung gio TRUOC khi mo dialog chon phuong thuc: bao toast ngay, khong mo dialog (2026-11-08).
+  const handleSelectCandidate = (candidate: TaskApplicationResponse) => {
+    if (!taskId) return
+    setProcessingId(candidate.id)
+    checkCandidateSelectable(taskId, candidate.id)
+      .then(() => setConfirmTarget(candidate))
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Không kiểm tra được ứng viên này, thử lại sau.'))
       .finally(() => setProcessingId(null))
   }
 
@@ -682,7 +743,7 @@ export function TaskCandidatesPage() {
     >
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 340px', gap: 'var(--sp-6)', alignItems: 'start' }}>
+      <div className="tc-cols-rail" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
         <div className="flex flex-col gap-5" style={{ minWidth: 0 }}>
           {candidates == null && !loadError && (
             <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Đang tải…</p>
@@ -695,9 +756,10 @@ export function TaskCandidatesPage() {
               <ApplicantNotificationBanner candidate={candidate} />
               <CandidateCard
                 candidate={candidate}
+                fit={fits.get(candidate.taskerId)}
                 task={task}
                 busy={processingId === candidate.id}
-                onConfirm={() => setConfirmTarget(candidate)}
+                onConfirm={() => handleSelectCandidate(candidate)}
                 onReject={() => handleReject(candidate)}
                 onViewHistory={() => setHistoryApplicationId(candidate.id)}
               />
