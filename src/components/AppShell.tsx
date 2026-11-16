@@ -3,16 +3,16 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import logoInverse from '@ds/assets/logo-lockup-inverse.svg'
 import logoMarkInverse from '@ds/assets/logo-mark-inverse.svg'
-import { Avatar } from '@ds/components/core/Avatar'
 import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Badge } from '@ds/components/core/Badge'
 import { RoleSwitcher } from '@ds/components/navigation/RoleSwitcher'
 import { logout as logoutRequest } from '../api/auth.ts'
-import { getMyProfile } from '../api/users.ts'
+import { getMyProfile, getMySkills } from '../api/users.ts'
+import type { KycStatus, TaskerSkillResponse } from '../api/users.ts'
 import { getUnreadNotificationCount } from '../api/notifications.ts'
 import { getInbox } from '../api/chat.ts'
-import { getMyApplications, getMyTasks } from '../api/tasks.ts'
+import { getMyApplications, getMyPlatformFeeObligations, getMyTasks } from '../api/tasks.ts'
 import { useAppShellSocket } from '../features/notifications/useAppShellSocket.ts'
 import { NotificationPanel } from '../features/notifications/NotificationPanel.tsx'
 import { posterNeedsAction, taskerNeedsActionCount } from '../features/tasks/needsAction.ts'
@@ -22,7 +22,9 @@ import { useChatInboxStore } from '../stores/useChatInboxStore.ts'
 import { useJobsBadgeStore } from '../stores/useJobsBadgeStore.ts'
 import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useProfileStore } from '../stores/useProfileStore.ts'
+import { useTaskerSkillsBadgeStore } from '../stores/useTaskerSkillsBadgeStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
+import { AccountMenu } from './AccountMenu.tsx'
 import { Tooltip } from './Tooltip.tsx'
 
 interface NavItem {
@@ -57,21 +59,49 @@ const PROFILE_NAV: NavItem[] = [
 ]
 const REST_NAV: NavItem[] = [...CHAT_NAV, ...PROFILE_NAV]
 
-// Chi Tasker moi can xac thuc danh tinh va khai bao ky nang (xem docs/PROGRESS-FE-USER-MODULE.md
-// "KYC Tasker-only") - Task Poster khong thay muc nay. Xac thuc danh tinh (KYC, UC05) va
-// Ky nang + chung chi hanh nghe (UC04) la hai trang/route rieng (xem KycPage.tsx va
-// TaskerSkillsPage.tsx) - truoc day tung gop chung mot trang, nay tach lai theo yeu cau
-// tach giao dien xac thuc cong viec. "jobs" gop chung value voi POSTER_ONLY_NAV (cung tro ve
+// Xac thuc danh tinh (KYC, UC05, KycPage.tsx "/xac-thuc-danh-tinh") va Ky nang + chung chi
+// (UC04, TaskerSkillsPage.tsx "/ho-so-nang-luc") VAN la hai trang/route rieng, nhung KHONG con
+// la tab nav (2026-11-04, yeu cau nguoi dung): 8 tab cua Tasker tran hang nav, phai bam mui ten
+// moi thay het. Ca hai la viec lam 1 lan/thinh thoang, nen vao tu trang Ho so (ProfilePage.tsx)
+// giong mobile (ProfileScreen.tsx) - 2 trang nay truyen navValue="profile" de tab Ho so sang.
+// Con viec phai lam (KYC hoac ky nang) thi tab Ho so co cham canh bao (xem
+// profileNeedsActionReason ben duoi) de khong bo sot buoc bat buoc. "jobs" gop chung value voi POSTER_ONLY_NAV (cung tro ve
 // "/viec-cua-toi", JobsPage.tsx tu re nhanh theo activeRole) de active-tab hoat dong dung ca
 // 2 vai tro. "feed" (UC10, TaskerFeedPage.tsx) la man rieng cua Tasker, Poster khong co.
+// "earnings" (UC12/UC13, Checkpoint 10) thay vi tri nut "Xem ví"/"Mở ví" truoc day luon bi khoa
+// (disabled, title="Ví chưa khả dụng") o TaskerJobsPage.tsx/PostAssignmentFlow.tsx - rut tien tu
+// do da bi thay bang he thong tu dong chi tra (Checkpoint 8/9), nen khong con "vi" nao de Tasker
+// tu mo/rut nua, chi con so theo doi thu nhap (ThuNhapPage.tsx).
 const TASKER_JOBS_NAV: NavItem[] = [
   { value: 'feed', label: 'Tìm việc', icon: 'search', to: '/tim-viec' },
   { value: 'jobs', label: 'Việc của tôi', icon: 'clipboard-list', to: '/viec-cua-toi' },
+  { value: 'earnings', label: 'Thu nhập', icon: 'hand-coins', to: '/thu-nhap' },
 ]
-const TASKER_VERIFY_NAV: NavItem[] = [
-  { value: 'kyc', label: 'Xác thực danh tính', icon: 'shield-check', to: '/xac-thuc-danh-tinh' },
-  { value: 'skills', label: 'Kỹ năng & chứng chỉ', icon: 'hard-hat', to: '/ho-so-nang-luc' },
-]
+
+// Trang thai KYC Tasker con viec phai lam (chua nop / bi tu choi / da huy) - VERIFYING khong
+// tinh vi dang cho Admin duyet, Tasker khong lam gi them duoc, cham do chi gay phien.
+const KYC_NEEDS_ACTION = new Set<KycStatus>(['NOT_SUBMITTED', 'REJECTED', 'CANCELLED'])
+const KYC_PUSH_TYPES = new Set(['KYC_APPROVED', 'KYC_REJECTED'])
+const SKILL_PUSH_TYPES = new Set(['CERTIFICATION_APPROVED', 'CERTIFICATION_REJECTED'])
+
+/**
+ * Ly do hien cham "!" tren tab Ho so cua Tasker, null neu khong co gi phai lam (2026-11-04).
+ * KYC uu tien truoc: chua xac minh thi khoi ky nang cung chua mo (TaskerSkillsPage.tsx chan
+ * khi chua tung nop KYC), nhac ky nang luc do chi gay roi. Ky nang chi tinh khi Tasker tu lam
+ * duoc gi: co chung chi bi tu choi (nop lai), hoac khong co nhom nao VERIFIED/PENDING (chua
+ * khai bao, hoac tat ca da huy/bi tu choi) - dang PENDING thi chi con cho Admin, khong nhac.
+ */
+function profileNeedsActionReason(kycStatus: KycStatus | undefined, skills: TaskerSkillResponse[] | null): string | null {
+  if (kycStatus && KYC_NEEDS_ACTION.has(kycStatus)) {
+    return kycStatus === 'REJECTED' ? 'Hồ sơ xác minh danh tính bị từ chối, cần nộp lại' : 'Bạn chưa xác minh danh tính'
+  }
+  if (!kycStatus || !skills) return null
+  if (skills.some((skill) => skill.verificationStatus === 'REJECTED')) return 'Có chứng chỉ bị từ chối, cần nộp lại'
+  if (!skills.some((skill) => skill.verificationStatus === 'VERIFIED' || skill.verificationStatus === 'PENDING')) {
+    return 'Bạn chưa khai báo kỹ năng nào để nhận việc'
+  }
+  return null
+}
 
 // Nut mui ten cuon nav - dung teal dam (--teal-800 nen, --teal-600 vien), CUNG tong voi pill
 // tab dang active ben duoi, khong dung amber: theo guardrail 5 cua CLAUDE.md, amber chi danh
@@ -85,12 +115,12 @@ interface AppShellProps {
   actions?: ReactNode
   children: ReactNode
   /**
-   * Cho phep thu gon/mo lai toan bo thanh tren (logo, nav, page header) bang 1 nut chevron -
-   * chi bat o man can toi da chieu cao doc cho noi dung ben duoi (vd khung chat o InboxPage.tsx).
-   * Mac dinh false/khong truyen: khong hien nut, hanh vi y het truoc day, khong doi gi cho cac
-   * man khac.
+   * An toan bo thanh tren (logo, nav, page header) va khung max-w-container - `children` tu lo
+   * bo cuc chiem tron khung nhin (vd che do chat toan man hinh o InboxPage.tsx, 2026-11-09 thay
+   * cho nut chevron thu gon truoc day). Van giu nguyen WebSocket/badge cua AppShell. Mac dinh
+   * false: hanh vi y het truoc day cho moi man khac.
    */
-  collapsibleHeader?: boolean
+  bare?: boolean
   /**
    * Thay toan bo noi dung mac dinh (h1 title + subtitle + actions) trong thanh header trang
    * bang noi dung tuy bien - van dung chung khung <header> nen trang full-bleed + border-bottom
@@ -109,16 +139,13 @@ interface AppShellProps {
  * chi la tham khao bo cuc cho ban demo standalone, dung bien global window.*, khong phai
  * module ES that). Xem 20-design-system.md "Khung bo cuc chuan".
  */
-export function AppShell({ navValue, title, subtitle, actions, children, collapsibleHeader, headerContent }: AppShellProps) {
+export function AppShell({ navValue, title, subtitle, actions, children, bare, headerContent }: AppShellProps) {
   const navigate = useNavigate()
-  // Chi co y nghia khi collapsibleHeader=true (nut chevron chi hien luc do) - cac man khac
-  // khong truyen prop nay nen bien nay luon false, khong anh huong gi.
-  const [headerCollapsed, setHeaderCollapsed] = useState(false)
   const activeRole = useAuthStore((state) => state.activeRole)
   const setActiveRole = useAuthStore((state) => state.setActiveRole)
   const roleSwitcherValue = activeRole === 'tasker' ? 'tasker' : 'poster'
   const nav = activeRole === 'tasker'
-    ? [...OVERVIEW_NAV, ...TASKER_JOBS_NAV, ...CHAT_NAV, ...TASKER_VERIFY_NAV, ...PROFILE_NAV]
+    ? [...OVERVIEW_NAV, ...TASKER_JOBS_NAV, ...CHAT_NAV, ...PROFILE_NAV]
     : [...OVERVIEW_NAV, ...POSTER_ONLY_NAV, ...REST_NAV]
 
   const profile = useProfileStore((state) => state.profile)
@@ -135,6 +162,26 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
     if (profile) return
     getMyProfile().then((response) => useProfileStore.getState().setProfile(response)).catch(() => {})
   }, [profile])
+
+  // Admin vua duyet/tu choi KYC (push WebSocket) - doc lai ho so de cham canh bao tren tab Ho so
+  // cap nhat ngay, vi store chi tai GET /users/me 1 lan moi phien (guard "if (profile)" o tren).
+  useEffect(() => {
+    if (!lastNotificationPush || !KYC_PUSH_TYPES.has(lastNotificationPush.type)) return
+    getMyProfile().then((response) => useProfileStore.getState().setProfile(response)).catch(() => {})
+  }, [lastNotificationPush])
+
+  // Ky nang cho cham "!" tren tab Ho so - doc lai moi lan mount (chuyen trang, giong badge "Viec
+  // cua toi") va moi lan Admin duyet/tu choi chung chi (push CERTIFICATION_*). Chi Tasker.
+  const taskerSkills = useTaskerSkillsBadgeStore((state) => state.skills)
+  useEffect(() => {
+    if (activeRole !== 'tasker') return
+    getMySkills().then((skills) => useTaskerSkillsBadgeStore.getState().setSkills(skills)).catch(() => {})
+  }, [activeRole])
+  useEffect(() => {
+    if (activeRole !== 'tasker' || !lastNotificationPush || !SKILL_PUSH_TYPES.has(lastNotificationPush.type)) return
+    getMySkills().then((skills) => useTaskerSkillsBadgeStore.getState().setSkills(skills)).catch(() => {})
+  }, [activeRole, lastNotificationPush])
+  const profileNeedsAction = activeRole === 'tasker' ? profileNeedsActionReason(profile?.kycStatus, taskerSkills) : null
 
   // Ket noi WebSocket DUY NHAT cho ca 2 badge (chuong UC17 + so Tin nhan chua doc) - song suot
   // phien vi AppShell luon duoc mount sau dang nhap, xem Javadoc useAppShellSocket.ts. Doc lai
@@ -168,8 +215,9 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
   useEffect(() => {
     const refreshJobsBadge = () => {
       if (activeRole === 'tasker') {
-        getMyApplications()
-          .then((applications) => useJobsBadgeStore.getState().setNeedsActionCount(taskerNeedsActionCount(applications)))
+        // Nghia vu phi nen tang (luong tra tien mat) cung tinh vao "Cần bạn xử lý" - loi API nay khong lam mat badge cac ly do khac.
+        Promise.all([getMyApplications(), getMyPlatformFeeObligations().catch(() => [])])
+          .then(([applications, obligations]) => useJobsBadgeStore.getState().setNeedsActionCount(taskerNeedsActionCount(applications, obligations)))
           .catch(() => {})
       } else {
         getMyTasks()
@@ -238,17 +286,24 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
     }
     useAuthStore.getState().logout()
     useProfileStore.getState().setProfile(null)
+    useTaskerSkillsBadgeStore.getState().setSkills(null)
     // Bao cac tab khac cung trinh duyet biet vua dang xuat - xem authBroadcast.ts.
     broadcastLogout()
     useToastStore.getState().pushToast('success', 'Đã đăng xuất.')
     navigate('/dang-nhap', { replace: true })
   }
 
-  const showHeader = !collapsibleHeader || !headerCollapsed
+  if (bare) {
+    return (
+      <div className="min-h-screen" style={{ background: 'var(--bg-app)' }}>
+        {children}
+      </div>
+    )
+  }
 
   return (
     <div className="min-h-screen flex flex-col" style={{ background: 'var(--bg-app)' }}>
-      {showHeader && (
+      {(
       <>
       <div style={{ background: 'var(--teal-900)' }}>
         <div className="tc-topbar-row max-w-container mx-auto flex flex-wrap items-center gap-4 px-4 md:px-8">
@@ -284,12 +339,14 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
               )}
               {notifOpen && <NotificationPanel onClose={() => setNotifOpen(false)} />}
             </span>
-            <span className="tc-hide-xs inline-flex">
-              <Avatar name={profile?.fullName || 'Tài khoản'} src={profile?.avatarUrl ?? undefined} size={36} />
-            </span>
-            <Tooltip label="Đăng xuất">
-              <IconButton icon="log-out" label="Đăng xuất" size="sm" style={{ color: 'var(--on-deep)' }} onClick={handleLogout} />
-            </Tooltip>
+            {/* Avatar mo menu tai khoan (Ho so / Cai dat / Dang xuat) - thay cho nut Dang xuat dung rieng (2026-11-09). */}
+            <AccountMenu
+              name={profile?.fullName || 'Tài khoản'}
+              email={profile?.email ?? null}
+              avatarUrl={profile?.avatarUrl ?? null}
+              roleLabel={activeRole === 'tasker' ? 'Đang ở chế độ Nhận việc' : activeRole === 'admin' ? 'Quản trị viên' : 'Đang ở chế độ Đăng việc'}
+              onLogout={() => void handleLogout()}
+            />
           </div>
         </div>
         <div className="max-w-container mx-auto px-4 md:px-8 pb-2">
@@ -353,6 +410,17 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
                         {jobsNeedsActionCount > 99 ? '99+' : jobsNeedsActionCount}
                       </Badge>
                     )}
+                    {item.value === 'profile' && profileNeedsAction && (
+                      <Badge
+                        tone="warning"
+                        solid
+                        title={profileNeedsAction}
+                        aria-label={profileNeedsAction}
+                        style={{ padding: 0, minWidth: 18, height: 18, fontSize: 11, justifyContent: 'center' }}
+                      >
+                        !
+                      </Badge>
+                    )}
                   </Link>
                 )
               })}
@@ -394,24 +462,8 @@ export function AppShell({ navValue, title, subtitle, actions, children, collaps
       </>
       )}
 
-      {collapsibleHeader && (
-        <div
-          className="flex items-center justify-center"
-          style={{ padding: 'var(--sp-1) 0' }}
-        >
-          <IconButton
-            icon={headerCollapsed ? 'chevron-down' : 'chevron-up'}
-            label={headerCollapsed ? 'Mở lại thanh điều hướng' : 'Thu gọn thanh điều hướng'}
-            size="sm"
-            variant="outline"
-            style={{ borderRadius: 'var(--r-pill)', width: 28, height: 28 }}
-            onClick={() => setHeaderCollapsed((collapsed) => !collapsed)}
-          />
-        </div>
-      )}
-
       <div
-        className={`max-w-container mx-auto w-full px-4 md:px-8 pb-8 ${collapsibleHeader ? 'pt-4' : 'py-8'}`}
+        className="max-w-container mx-auto w-full px-4 md:px-8 py-8"
         style={{ boxSizing: 'border-box' }}
       >
         {children}

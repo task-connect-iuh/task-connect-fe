@@ -10,21 +10,31 @@ import { Icon } from '@ds/components/core/Icon'
 import { ReviewRow } from '@ds/components/marketplace/ReviewRow'
 import { StatusPill } from '@ds/components/marketplace/StatusPill'
 import { Textarea } from '@ds/components/forms/Textarea'
+import { Dialog } from '@ds/components/feedback/Dialog'
+import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { DirectionsModal } from '../../../components/DirectionsModal.tsx'
+import { distanceMeters, formatArrivalDistance, getCurrentPositionOrNull } from '../../booking/arrivalDistance.ts'
 import {
   approveExtraCostBatch,
   confirmApplicationCompletion,
   getExtraCostSummary,
+  getPlatformFeeObligation,
   markBookingArrived,
   rejectExtraCostBatch,
   reportApplicationDone,
+  requestPlatformFeeObligationCheckoutLink,
   startBookingMoving,
   startBookingWorking,
   submitExtraCostBatch,
   topUpExtraCostEscrow,
   withdrawExtraCostBatch,
 } from '../../../api/tasks.ts'
-import type { BookingStatus, ExtraCostItemInput, ExtraCostMoneySummaryResponse } from '../../../api/tasks.ts'
+import type {
+  BookingStatus,
+  ExtraCostItemInput,
+  ExtraCostMoneySummaryResponse,
+  PlatformFeeObligationSummary,
+} from '../../../api/tasks.ts'
 import {
   acceptRescheduleProposal,
   createRescheduleProposal,
@@ -34,6 +44,7 @@ import {
 } from '../../../api/chat.ts'
 import type { ChatMessageResponse } from '../../../api/chat.ts'
 import { getSystemParameters } from '../../../api/systemParameters.ts'
+import { isRescheduleTooLate, isTooEarlyToStart, startMovingLockedHint, useTaskTimingParams } from '../taskTiming.ts'
 import { ApiError } from '../../../api/client.ts'
 import { useAuthStore } from '../../../stores/useAuthStore.ts'
 import { useToastStore } from '../../../stores/useToastStore.ts'
@@ -43,12 +54,18 @@ import { useBookingStatusSocket } from '../../booking/useBookingStatusSocket.ts'
 import { useExtraCostSocket } from '../../booking/useExtraCostSocket.ts'
 import { useRescheduleProposalSocket } from '../../booking/useRescheduleProposalSocket.ts'
 import { useReviewsSocket } from '../../booking/useReviewsSocket.ts'
+import { formatShortDateTime } from '../../../utils/formatDate.ts'
 import { getReviews, submitReview } from '../../../api/reviews.ts'
 import type { ReviewPairResponse } from '../../../api/reviews.ts'
 import { RescheduleProposalDialog } from '../../chat/components/RescheduleProposalDialog.tsx'
+import { CallButton } from '../../call/CallButton.tsx'
 import { ExtraCostBreakdownCard } from './ExtraCostBreakdownCard.tsx'
 import { ExtraCostDialog } from './ExtraCostDialog.tsx'
 import { LiveTaskerMap } from './LiveTaskerMap.tsx'
+
+// Nguong canh bao MEM khi Tasker bam "Toi da den noi" (2026-11-08, khop ARRIVAL_WARN_METERS cua mobile): xa dia chi
+// lam viec hon nguong nay thi hoi xac nhan lai nhung VAN cho bao.
+const ARRIVAL_WARN_METERS = 100
 
 type Stage = 'booked' | 'working' | 'review' | 'payout' | 'rated'
 // Khop dung 4 gia tri dau cua BookingStatus (truoc AWAITING_CONFIRMATION) - vong doi di
@@ -58,6 +75,11 @@ type TravelStatus = 'CONFIRMED' | 'MOVING' | 'ARRIVED' | 'WORKING'
 
 interface PostAssignmentFlowProps {
   role: 'POSTER' | 'TASKER'
+  // Dung de dieu huong sang ThanhToanTamGiuPage.tsx khi Poster bam "Nap" chi phi phat sinh
+  // (them Checkpoint 10) - chi thuc su dung o nhanh POSTER (ExtraCostBreakdownCard chi hien nut
+  // Nap voi viewerRole POSTER), nhung khai bao bat buoc o ca 2 ben cho don gian (Tasker truyen
+  // application.taskId co san, khong dung toi).
+  taskId: string
   otherName: string
   scheduledAt: string | null
   addressText: string
@@ -98,6 +120,8 @@ export interface PostAssignmentMoney {
   approvedExtraTotal: number
   requiredTotal: number
   heldAmount: number
+  /** true khi booking tra tien mat (FEE_ONLY_ESCROW) - he thong khong giu/giai ngan gi, Tasker tu nop phi nen tang sau. */
+  isCash: boolean
   feeRate: number | null
   fee: number | null
   net: number | null
@@ -119,10 +143,12 @@ function initialTravelStatusFor(bookingStatus: BookingStatus): TravelStatus {
 
 // Khop ErrorCode.INVALID_TRAVEL_STAGE cua BE - goi buoc di chuyen khi booking khong con o buoc lien truoc.
 const INVALID_TRAVEL_STAGE_CODE = 'BKG-409-INVALID_TRAVEL_STAGE'
+// Con RESCHEDULE_PROPOSAL dang cho thi BE chan cung cac buoc di chuyen/lam (ErrorCode.RESCHEDULE_PENDING, 2026-11-16).
+const RESCHEDULE_PENDING_HINT = 'Đang có đề xuất đổi giờ chờ phản hồi. Hãy thu hồi đề xuất hoặc chờ bên kia duyệt trước khi bắt đầu di chuyển.'
 
 // Thu tu vong doi booking (khop 01-domain-glossary.md, chi di toi) - dung de nhan ra trang thai cu ve tre, xem applyStatus().
 const STATUS_RANK: Record<BookingStatus, number> = {
-  PENDING_ESCROW: 0, CONFIRMED: 1, MOVING: 2, ARRIVED: 3, WORKING: 4, AWAITING_CONFIRMATION: 5, COMPLETED: 6,
+  PENDING_ESCROW: 0, CANCELLED: 0, CONFIRMED: 1, MOVING: 2, ARRIVED: 3, WORKING: 4, AWAITING_CONFIRMATION: 5, COMPLETED: 6,
 }
 
 // Tu 2026-11-01 (yeu cau nguoi dung) tracker o header bo buoc "Tam giu", thay bang "Cho xac nhan"
@@ -137,12 +163,31 @@ const STAGE_STEP: Record<Stage, number> = { booked: 2, working: 2, review: 3, pa
 
 const RATE_TAGS: Record<'POSTER' | 'TASKER', string[]> = {
   POSTER: ['Đúng giờ', 'Báo giá rõ trước khi làm', 'Làm việc cẩn thận', 'Dọn dẹp sạch sẽ'],
-  TASKER: ['Mô tả việc đúng thực tế', 'Nghiệm thu nhanh', 'Thanh toán đúng hạn', 'Dễ trao đổi'],
+  TASKER: ['Mô tả việc đúng thực tế', 'Xác nhận nhanh', 'Thanh toán đúng hạn', 'Dễ trao đổi'],
 }
 
 function formatClockTime(iso: string | null) {
   if (!iso) return 'giờ đã hẹn'
   return new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
+}
+
+/** Gio hen co roi vao hom nay (gio dia phuong) khong - quyet dinh nhan "Chuan bi len duong" hay "Lich hen sap toi". */
+function isScheduledToday(iso: string | null) {
+  return iso != null && new Date(iso).toDateString() === new Date().toDateString()
+}
+
+/**
+ * Cum thoi diem hen cho tieu de the (2026-11-16): hom nay chi "lúc 09:00"; ngay mai "lúc 09:00 ngày mai (18/11)";
+ * ngay khac "lúc 09:00 ngày 19/11" - de khong ai nham gio hen cua hom nay voi ngay khac.
+ */
+function formatScheduleWhen(iso: string | null) {
+  const time = `lúc ${formatClockTime(iso)}`
+  if (!iso || isScheduledToday(iso)) return time
+  const date = new Date(iso)
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const dateText = date.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })
+  return date.toDateString() === tomorrow.toDateString() ? `${time} ngày mai (${dateText})` : `${time} ngày ${dateText}`
 }
 
 /** Nhan ngay cho the so sanh gio trong card de xuat doi gio - "Hom nay"/"Ngay mai" neu trung, khong thi "dd/mm". */
@@ -188,7 +233,7 @@ function formatDayLabel(iso: string | null) {
  * tai lai trang moi thay duoc.
  */
 export function PostAssignmentFlow({
-  role, otherName, scheduledAt, addressText, lat, lng, chatHref, winningApplicationId, feeBaseAmount,
+  role, taskId, otherName, scheduledAt, addressText, lat, lng, chatHref, winningApplicationId, feeBaseAmount,
   bookingStatus, onRefresh, onStageChange, onMoneyChange,
 }: PostAssignmentFlowProps) {
   const navigate = useNavigate()
@@ -243,6 +288,17 @@ export function PostAssignmentFlow({
   // nhan truoc. Gate y het BE (BookingFacadeImpl.proposeReschedule: taskStatus == ASSIGNED),
   // chi hien trong sub-stage CONFIRMED (chua di chuyen) - xem JSX ben duoi.
   const [rescheduleDialogOpen, setRescheduleDialogOpen] = useState(false)
+  // Qua moc (gio hen - rescheduleLeadMinutes) thi BE khong cho tao/dong y doi gio nua (RESCHEDULE_NOT_ALLOWED) - vo hieu hoa nut "Doi gio".
+  const { rescheduleLeadMinutes, startMovingLeadMinutes } = useTaskTimingParams()
+  // Con som hon (gio hen - startMovingLeadMinutes) thi Tasker chi xem truoc tuyen duoc, BE cung chan (TOO_EARLY_TO_START).
+  // Cua so cho phep goi thoai o sub-stage CONFIRMED trung moc mo khoa xuat phat (BE: ChatCallService.requireCallWindowOpen);
+  // tu MOVING tro di luon mo.
+  // Chua toi moc thi AN HAN nut Goi, khong hien mo (yeu cau nguoi dung 2026-11-16).
+  const callWindowOpenWhenConfirmed = !isTooEarlyToStart(scheduledAt, startMovingLeadMinutes)
+  const showCallButton = travelStatus !== 'CONFIRMED' || callWindowOpenWhenConfirmed
+  const startMovingLockedReason = scheduledAt && isTooEarlyToStart(scheduledAt, startMovingLeadMinutes)
+    ? startMovingLockedHint(scheduledAt, startMovingLeadMinutes) : undefined
+  const rescheduleTooLate = isRescheduleTooLate(scheduledAt, rescheduleLeadMinutes)
   const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false)
 
   const handleCreateRescheduleProposal = (proposedTimeIso: string, note: string) => {
@@ -343,7 +399,7 @@ export function PostAssignmentFlow({
   // cho Poster/Chat, xem taskerArrived() o TaskApplicationService) roi noi tiep startBookingWorking()
   // ngay trong cung handler - KHONG set travelStatus('ARRIVED') xen giua de UI khong flash qua
   // sub-stage ARRIVED (xem JSX ben duoi, da bo nhanh hien thi ARRIVED rieng cho Tasker).
-  const handleMarkArrived = () => {
+  const doMarkArrived = () => {
     if (!winningApplicationId) return
     setTravelBusy(true)
     markBookingArrived(winningApplicationId)
@@ -351,6 +407,20 @@ export function PostAssignmentFlow({
       .then(() => { applyStatus('WORKING'); onRefresh?.() })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Báo đã đến nơi thất bại, thử lại sau.'))
       .finally(() => setTravelBusy(false))
+  }
+
+  // Canh bao MEM (2026-11-08, khop mobile): vi tri hien tai cach dia chi lam viec hon ARRIVAL_WARN_METERS thi hoi
+  // xac nhan, van cho bao "da den noi"; khong lay duoc vi tri (tu choi quyen/het gio) thi bao luon, khong canh bao.
+  const [arrivalWarnMeters, setArrivalWarnMeters] = useState<number | null>(null)
+  const handleMarkArrived = () => {
+    if (!winningApplicationId) return
+    setTravelBusy(true)
+    getCurrentPositionOrNull().then((here) => {
+      setTravelBusy(false)
+      const meters = here ? distanceMeters(here.lat, here.lng, lat, lng) : null
+      if (meters != null && meters > ARRIVAL_WARN_METERS) setArrivalWarnMeters(meters)
+      else doMarkArrived()
+    })
   }
 
   // Luoi an toan: neu chain tren bi dut giua chung (vd mat mang sau khi markArrived thanh cong
@@ -382,6 +452,34 @@ export function PostAssignmentFlow({
     getExtraCostSummary(winningApplicationId).then(setExtraCostSummary).catch(() => setExtraCostSummary(null))
   }
   useEffect(refreshExtraCostSummary, [winningApplicationId])
+
+  // Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - FEE_ONLY_ESCROW tu day KHONG con giu
+  // gi qua PayOS luc giao viec nua, nen cac doan copy "da tam giu"/"giai ngan" o duoi day deu SAI
+  // cho payment method nay. Suy paymentMethod tu extraCostSummary (co san, khong can prop rieng).
+  const paymentMethod = extraCostSummary?.paymentMethod ?? 'FULL_ESCROW'
+  const isCash = paymentMethod === 'FEE_ONLY_ESCROW'
+
+  // Nghia vu nop phi nen tang (chi Tasker can xem/thanh toan) - tai lai khi vua vao stage
+  // 'payout'/'rated' (nghiem thu xong) va la booking tien mat, cung dieu kien voi reviewPair o
+  // duoi. Poster khong goi (khong phai nguoi tra khoan nay).
+  const [feeObligation, setFeeObligation] = useState<PlatformFeeObligationSummary | null>(null)
+  const [feeObligationBusy, setFeeObligationBusy] = useState(false)
+  useEffect(() => {
+    if (isPoster || !winningApplicationId || !isCash || (stage !== 'payout' && stage !== 'rated')) return
+    getPlatformFeeObligation(winningApplicationId).then(setFeeObligation).catch(() => setFeeObligation(null))
+  }, [isPoster, winningApplicationId, isCash, stage])
+
+  const handlePayPlatformFee = () => {
+    if (!winningApplicationId) return
+    setFeeObligationBusy(true)
+    requestPlatformFeeObligationCheckoutLink(winningApplicationId)
+      .then((obligation) => {
+        setFeeObligation(obligation)
+        if (obligation?.checkoutUrl) window.open(obligation.checkoutUrl, '_blank')
+      })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Không tạo được link thanh toán, thử lại sau.'))
+      .finally(() => setFeeObligationBusy(false))
+  }
 
   // Realtime (2026-10-14, yeu cau nguoi dung) - ben KHONG hanh dong (vd Poster khi Tasker vua
   // dang 1 batch moi, hoac Tasker khi Poster vua duyet/tu choi/nap) thay summary moi ngay, khong
@@ -466,8 +564,8 @@ export function PostAssignmentFlow({
   const heldAmount = extraCostSummary?.heldAmount ?? feeBase
 
   useEffect(() => {
-    onMoneyChange?.({ feeBase, approvedExtraTotal, requiredTotal, heldAmount, feeRate: platformFeeRate, fee, net })
-  }, [feeBase, approvedExtraTotal, requiredTotal, heldAmount, platformFeeRate, fee, net, onMoneyChange])
+    onMoneyChange?.({ feeBase, approvedExtraTotal, requiredTotal, heldAmount, isCash, feeRate: platformFeeRate, fee, net })
+  }, [feeBase, approvedExtraTotal, requiredTotal, heldAmount, isCash, platformFeeRate, fee, net, onMoneyChange])
 
   // Danh gia hai chieu THAT (2026-10-07, module Review toi gian) - tai lai cap danh gia moi khi
   // vao stage 'payout' (hoac da 'rated' tu dau, xem initialStageFor), KHONG con la state cuc bo
@@ -478,6 +576,12 @@ export function PostAssignmentFlow({
   const [text, setText] = useState('')
   const [reviewSubmitting, setReviewSubmitting] = useState(false)
   const rated = reviewPair?.mine != null
+  // Het cua so danh gia (2026-11-09): form danh gia phai BIEN MAT ngay luc het han, ke ca khi trang dang mo san
+  // (khong de nguoi dung bam gui roi moi thay loi). nowMs duoc hen gio cap nhat dung luc windowEndsAt toi, nen
+  // reviewWindowClosed tu doi true ma khong can tai lai du lieu; windowClosed tu server van thang khi tai trang sau han.
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const reviewWindowClosed = reviewPair?.windowClosed === true
+    || (reviewPair?.windowEndsAt != null && nowMs >= new Date(reviewPair.windowEndsAt).getTime())
   const lowScore = score > 0 && score < 3
   const cantRate = score === 0 || (lowScore && !text.trim())
   const otherFirst = otherName.split(' ').pop() ?? otherName
@@ -487,6 +591,17 @@ export function PostAssignmentFlow({
     if (!winningApplicationId || (stage !== 'payout' && stage !== 'rated')) return
     getReviews(winningApplicationId).then(setReviewPair).catch(() => { /* giu null, an phan danh gia khi chua tai duoc */ })
   }, [winningApplicationId, stage])
+
+  // Hen gio dung luc het han de reviewWindowClosed doi true khi trang dang mo. Do tre bi chan o ~24 ngay (gioi han
+  // cua setTimeout, 2^31-1 ms) - neu cua so cau hinh dai hon thi gioi han roi hen lai o lan ke tiep.
+  useEffect(() => {
+    const endsAt = reviewPair?.windowEndsAt
+    if (!endsAt || reviewPair?.windowClosed) return
+    const remaining = new Date(endsAt).getTime() - Date.now()
+    if (remaining <= 0) return
+    const timer = setTimeout(() => setNowMs(Date.now()), Math.min(remaining, 2_147_483_647))
+    return () => clearTimeout(timer)
+  }, [reviewPair, nowMs])
 
   // Nghe tin hieu "danh gia vua doi" qua WebSocket (2026-10-07) - de BEN DA GUI TRUOC DO (dang
   // dung im o the "cho doi phuong") biet ngay khi danh gia duoc CONG KHAI CA HAI, khong can tai
@@ -524,7 +639,14 @@ export function PostAssignmentFlow({
         // sang 'rated' sau khi doi phuong gui, qua tin hieu useReviewsSocket ben duoi.
         if (pair.theirs != null) setStage('rated')
       })
-      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Gửi đánh giá thất bại, thử lại sau.'))
+      .catch((error) => {
+        // Vua het han ngay luc bam gui (dong ho lech nhau): khong bao loi, tai lai de giao dien chuyen sang the "het han".
+        if (error instanceof ApiError && error.code === 'RVW-409-REVIEW_WINDOW_EXPIRED') {
+          getReviews(winningApplicationId).then(setReviewPair).catch(() => { /* giu nguyen */ })
+          return
+        }
+        useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Gửi đánh giá thất bại, thử lại sau.')
+      })
       .finally(() => setReviewSubmitting(false))
   }
 
@@ -627,7 +749,7 @@ export function PostAssignmentFlow({
                 </>
               ) : (
                 <>
-                  {travelStatus === 'CONFIRMED' && 'Chuẩn bị lên đường'}
+                  {travelStatus === 'CONFIRMED' && (isScheduledToday(scheduledAt) ? 'Chuẩn bị lên đường' : 'Lịch hẹn sắp tới')}
                   {travelStatus === 'MOVING' && 'Đang di chuyển'}
                   {travelStatus === 'ARRIVED' && 'Đã đến nơi'}
                 </>
@@ -637,12 +759,14 @@ export function PostAssignmentFlow({
           {isPoster ? (
             <>
               <h2 style={{ fontSize: 'var(--fs-h3)' }}>
-                {travelStatus === 'CONFIRMED' && `${otherName} sẽ đến lúc ${formatClockTime(scheduledAt)}`}
+                {travelStatus === 'CONFIRMED' && `${otherName} sẽ đến ${formatScheduleWhen(scheduledAt)}`}
                 {travelStatus === 'MOVING' && `${otherName} đang di chuyển đến chỗ làm`}
                 {travelStatus === 'ARRIVED' && `${otherName} đã đến nơi`}
               </h2>
               <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                {travelStatus === 'CONFIRMED' && `Tiền ${formatVnd(feeBase)} đã được tạm giữ. Bạn chưa phải làm gì thêm cho đến khi tasker bắt đầu di chuyển — nếu cần đổi giờ, hãy đề xuất đổi lịch bên dưới.`}
+                {travelStatus === 'CONFIRMED' && (isCash
+                  ? `Việc này trả tiền mặt trực tiếp ${formatVnd(feeBase)} cho tasker, hệ thống không giữ khoản này. Bạn chưa phải làm gì thêm cho đến khi tasker bắt đầu di chuyển — nếu cần đổi giờ, hãy đề xuất đổi lịch bên dưới.`
+                  : `Tiền ${formatVnd(feeBase)} đã được lưu trên hệ thống. Bạn chưa phải làm gì thêm cho đến khi tasker bắt đầu di chuyển — nếu cần đổi giờ, hãy đề xuất đổi lịch bên dưới.`)}
                 {travelStatus === 'MOVING' && 'Vị trí cập nhật trực tiếp trên bản đồ bên dưới.'}
                 {travelStatus === 'ARRIVED' && 'Tasker đang kiểm tra tình trạng trước khi bắt đầu làm.'}
               </p>
@@ -650,8 +774,9 @@ export function PostAssignmentFlow({
                 <LiveTaskerMap applicationId={winningApplicationId} destination={{ lat, lng }} />
               )}
               <div className="flex gap-3 flex-wrap items-center">
-                <Button variant="secondary" icon="message-square" onClick={() => navigate(chatHref)}>Nhắn {otherName}</Button>
-                {travelStatus === 'CONFIRMED' && (
+                {showCallButton && <CallButton applicationId={winningApplicationId} peerName={otherName} enabled />}
+                {/* Qua han doi gio (gio hen - rescheduleLeadMinutes) thi an han nut, khong hien ly do (yeu cau nguoi dung 2026-11-16). */}
+                {travelStatus === 'CONFIRMED' && !rescheduleTooLate && (
                   <Button
                     variant="ghost" icon="calendar-clock" disabled={!winningApplicationId || !!pendingReschedule}
                     onClick={() => setRescheduleDialogOpen(true)}
@@ -665,24 +790,29 @@ export function PostAssignmentFlow({
           ) : (
             <>
               <h2 style={{ fontSize: 'var(--fs-h3)' }}>
-                {travelStatus === 'CONFIRMED' && `Đến ${addressText} lúc ${formatClockTime(scheduledAt)}`}
+                {travelStatus === 'CONFIRMED' && `Đến ${addressText} ${formatScheduleWhen(scheduledAt)}`}
                 {travelStatus === 'MOVING' && 'Đang đến chỗ làm'}
                 {/* ARRIVED chi la sub-stage thoang qua/luoi an toan (xem useEffect o tren) - Tasker
                     khong con dung lai man hinh nay, khong can nut rieng nua. */}
                 {travelStatus === 'ARRIVED' && 'Đang bắt đầu làm…'}
               </h2>
               <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                {travelStatus === 'CONFIRMED' && `Bạn đã được chọn và người đăng đã tạm giữ ${formatVnd(feeBase)}. Khi xuất phát, bấm "Chỉ đường" để xem tuyến đường rồi bắt đầu di chuyển.`}
+                {travelStatus === 'CONFIRMED' && (isCash
+                  ? `Bạn đã được chọn. Việc này người đăng trả tiền mặt trực tiếp ${formatVnd(feeBase)} cho bạn, hệ thống không giữ khoản này. Khi xuất phát, bấm "Chỉ đường" để xem tuyến đường rồi bắt đầu di chuyển.`
+                  : `Bạn đã được chọn và người đăng đã lưu ${formatVnd(feeBase)} trên hệ thống. Khi xuất phát, bấm "Chỉ đường" để xem tuyến đường rồi bắt đầu di chuyển.`)}
                 {travelStatus === 'MOVING' && 'Khi đến nơi, bấm "Tôi đã đến nơi" để bắt đầu làm luôn. Thời gian làm việc tính từ lúc này.'}
                 {travelStatus === 'ARRIVED' && 'Đang chuyển sang bước làm việc, vui lòng đợi trong giây lát.'}
               </p>
+              {travelStatus === 'CONFIRMED' && startMovingLockedReason && (
+                <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.6 }}>{startMovingLockedReason}</p>
+              )}
               <div className="flex gap-3 flex-wrap items-center">
                 {travelStatus === 'MOVING' && <Button icon="map-pin-check" disabled={travelBusy} onClick={handleMarkArrived}>Tôi đã đến nơi</Button>}
                 <Button variant="secondary" icon="navigation" onClick={() => setShowDirections(true)}>
-                  {travelStatus === 'CONFIRMED' ? 'Chỉ đường · Bắt đầu di chuyển' : 'Chỉ đường'}
+                  Chỉ đường
                 </Button>
-                <Button variant="secondary" icon="message-square" onClick={() => navigate(chatHref)}>Nhắn người đăng</Button>
-                {travelStatus === 'CONFIRMED' && (
+                {showCallButton && <CallButton applicationId={winningApplicationId} peerName={otherName} enabled />}
+                {travelStatus === 'CONFIRMED' && !rescheduleTooLate && (
                   <Button
                     variant="ghost" icon="calendar-clock" disabled={!winningApplicationId || !!pendingReschedule}
                     onClick={() => setRescheduleDialogOpen(true)}
@@ -709,6 +839,9 @@ export function PostAssignmentFlow({
               ? 'Nếu tasker gửi chi phí phát sinh, khoản đó hiện ở phần dưới — chỉ cộng vào tổng khi bạn đồng ý.'
               : 'Nếu cần thêm vật tư hoặc công ngoài thoả thuận, gửi chi phí phát sinh qua Tin nhắn trước khi tính. Khi xong, bấm "Báo đã xong".'}
           </p>
+          <div className="flex gap-3 flex-wrap items-center">
+            <CallButton applicationId={winningApplicationId} peerName={otherName} enabled />
+          </div>
           {/* Poster + co 1 batch chi phi phat sinh dang PENDING (2026-10-14, yeu cau nguoi dung) -
               thong bao nho NAM BEN TRONG card "Dang lam" (tone brand) co dinh, KHONG thay doi
               tone/headline/mo ta cua ca card. Tu dung div thay vi Alert.jsx (DS, chi doc) tu day
@@ -736,27 +869,24 @@ export function PostAssignmentFlow({
               </Button>
             </div>
           )}
-          <div className="flex gap-3 flex-wrap items-center">
-            <Button variant="secondary" icon="message-square" onClick={() => navigate(chatHref)}>
-              {isPoster ? `Nhắn ${otherName}` : 'Nhắn người đăng'}
-            </Button>
-            {/* Cung dieu kien voi nut "Chi phí phát sinh" trong composer cua InboxPage.tsx: CHI
-                Tasker thay, CHI khi paymentMethod = FULL_ESCROW (FEE_ONLY_ESCROW da thanh toan
-                92% ngoai he thong tu dau), va khong co batch nao dang PENDING cho duyet. */}
-            {!isPoster && extraCostSummary?.paymentMethod === 'FULL_ESCROW' && (
-              <Button
-                variant="secondary" icon="receipt" disabled={!!extraCostSummary.pendingBatch || !winningApplicationId}
-                onClick={() => setExtraCostDialogOpen(true)}
-              >
-                Chi phí phát sinh
-              </Button>
-            )}
-            {!isPoster && (
+          {!isPoster && (
+            <div className="flex gap-3 flex-wrap items-center">
+              {/* Cung dieu kien voi nut "Chi phí phát sinh" trong composer cua InboxPage.tsx: CHI
+                  Tasker thay, CHI khi paymentMethod = FULL_ESCROW (FEE_ONLY_ESCROW da thanh toan
+                  92% ngoai he thong tu dau), va khong co batch nao dang PENDING cho duyet. */}
+              {extraCostSummary?.paymentMethod === 'FULL_ESCROW' && (
+                <Button
+                  variant="secondary" icon="receipt" disabled={!!extraCostSummary.pendingBatch || !winningApplicationId}
+                  onClick={() => setExtraCostDialogOpen(true)}
+                >
+                  Chi phí phát sinh
+                </Button>
+              )}
               <Button icon="check" disabled={completing || !winningApplicationId} onClick={handleReportDone}>
                 Báo đã xong
               </Button>
-            )}
-          </div>
+            </div>
+          )}
         </Card>
       )}
 
@@ -764,57 +894,107 @@ export function PostAssignmentFlow({
         <Card tone="money" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
           <div className="flex items-center gap-3">
             <Icon name="clipboard-check" size={22} />
-            <span className="tc-label">{isPoster ? 'Cần bạn nghiệm thu' : 'Đang chờ nghiệm thu'}</span>
+            <span className="tc-label">{isPoster ? 'Cần bạn xác nhận' : 'Đang chờ xác nhận'}</span>
           </div>
           {isPoster ? (
             <>
-              <h2 style={{ fontSize: 'var(--fs-h3)' }}>{otherName} báo đã xong · kiểm tra và nghiệm thu</h2>
+              <h2 style={{ fontSize: 'var(--fs-h3)' }}>{otherName} báo đã xong · kiểm tra và hoàn tất thanh toán</h2>
               <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                Khi bạn xác nhận, {formatVnd(requiredTotal)} được giải ngân cho tasker. Nếu có vấn đề, hãy nhắn
-                trước khi xác nhận.
+                {isCash
+                  ? `Việc này trả tiền mặt trực tiếp, hệ thống không giữ gì để chuyển về tài khoản ngân hàng của tasker. Khi bạn xác nhận hoàn tất, tasker sẽ tự nộp phí nền tảng cho TaskConnect. Nếu có vấn đề, hãy nhắn trước khi xác nhận.`
+                  : `Khi bạn xác nhận, ${formatVnd(requiredTotal)} được chuyển cho tasker. Nếu có vấn đề, hãy nhắn trước khi xác nhận.`}
               </p>
               <div className="flex gap-3 flex-wrap items-center">
                 <Button icon="check" disabled={completing} onClick={handleConfirmCompletion}>
-                  Xác nhận hoàn tất · trả {formatVnd(requiredTotal)}
+                  {isCash ? 'Xác nhận hoàn tất' : `Xác nhận hoàn tất · trả ${formatVnd(requiredTotal)}`}
                 </Button>
-                <Button variant="secondary" icon="message-square" onClick={() => navigate(chatHref)}>Nhắn {otherName}</Button>
               </div>
             </>
           ) : (
             <>
-              <h2 style={{ fontSize: 'var(--fs-h3)' }}>Chờ người đăng nghiệm thu</h2>
+              <h2 style={{ fontSize: 'var(--fs-h3)' }}>Chờ người đăng xác nhận hoàn tất</h2>
               <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                Bạn đã báo xong, đang chờ người đăng kiểm tra và xác nhận hoàn tất.
+                Bạn đã báo xong, đang chờ người đăng kiểm tra và xác nhận để hoàn tất thanh toán.
               </p>
-              <div className="flex gap-3 flex-wrap items-center">
-                <Button variant="secondary" icon="message-square" onClick={() => navigate(chatHref)}>Nhắn người đăng</Button>
-              </div>
             </>
           )}
         </Card>
       )}
 
-      {(stage === 'payout' || stage === 'rated') && (
+      {(stage === 'payout' || stage === 'rated') && !isCash && (
         <Card tone="money" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
           <div className="flex items-center gap-3 flex-wrap">
             <Icon name="badge-check" size={22} />
-            <span className="tc-label" style={{ flex: 1 }}>Giải ngân</span>
-            <StatusPill status="RELEASED" />
+            <span className="tc-label" style={{ flex: 1 }}>Thanh toán</span>
+            {/* Nhan RELEASED cua StatusPill (DS, chi doc) la "Đã giải ngân" - ghi de bang label (2026-11-08). */}
+            <StatusPill status="RELEASED" label="Đã thanh toán" />
           </div>
           <h2 style={{ fontSize: 'var(--fs-h3)' }}>
-            {isPoster ? `Đã giải ngân cho ${otherName}` : `${net != null ? formatVnd(net) : ''} đã vào ví của bạn`}
+            {isPoster ? `Đã thanh toán cho ${otherName}` : `${net != null ? formatVnd(net) : ''} đang chuyển về ngân hàng của bạn`}
           </h2>
           <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
             {isPoster
               ? `Bạn đã trả đủ ${formatVnd(requiredTotal)}. Việc đã xong về mặt thanh toán.`
-              : 'Vào ví vừa xong. Bạn có thể rút về ngân hàng khi ví hoạt động.'}
+              : 'Tiền công tự chuyển ngay về tài khoản ngân hàng đã liên kết, không cần bấm rút - xem chi tiết ở Thu nhập của tôi.'}
           </p>
           {!isPoster && (
             <div className="flex gap-3 flex-wrap">
-              <Button variant="money" icon="landmark" disabled title="Ví chưa khả dụng">Rút về ngân hàng</Button>
-              <Button variant="secondary" icon="wallet" disabled title="Ví chưa khả dụng">Xem ví</Button>
+              <Button variant="money" icon="hand-coins" onClick={() => navigate('/thu-nhap')}>Xem thu nhập</Button>
             </div>
           )}
+        </Card>
+      )}
+
+      {/* Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - thay cho the "Giai ngan" o tren
+          (khong ap dung vi khong co gi de giai ngan). He thong chi ghi nhan xac nhan, khong biet 2 ben
+          giao dich the nao. 2026-11-08 (yeu cau nguoi dung): tach theo vai tro, moi the 1 badge -
+          Poster: "Bạn đã trả"; Tasker: CHI the "Phí nền tảng" (so tien da nhan da co o the
+          "Bạn đã nhận" ben sidebar TaskerJobDetailPage, khong lap lai). */}
+      {(stage === 'payout' || stage === 'rated') && isCash && isPoster && (
+        <Card tone="money" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+          <div className="flex items-center gap-3 flex-wrap">
+            <Icon name="badge-check" size={22} />
+            <span className="tc-label" style={{ flex: 1 }}>Thanh toán</span>
+            <Chip selected icon="check">Đã trả</Chip>
+          </div>
+          <h2 style={{ fontSize: 'var(--fs-h3)' }}>Bạn đã trả {formatVnd(requiredTotal)} cho {otherName}</h2>
+          <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.6 }}>
+            Hệ thống không giữ khoản tiền này.
+          </p>
+        </Card>
+      )}
+      {(stage === 'payout' || stage === 'rated') && isCash && !isPoster && (
+        <Card tone="money" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+          <div className="flex items-center gap-3 flex-wrap">
+            <Icon name="receipt" size={22} />
+            <span className="tc-label" style={{ flex: 1 }}>Phí nền tảng</span>
+            {feeObligation && <StatusPill status={feeObligation.status === 'PAID' ? 'RELEASED' : feeObligation.status === 'OVERDUE' ? 'FAILED' : 'PENDING'} label={feeObligation.status === 'PAID' ? 'Đã nộp' : feeObligation.status === 'OVERDUE' ? 'Quá hạn' : 'Chờ nộp'} />}
+          </div>
+          {feeObligation && feeObligation.status !== 'PAID' ? (
+            <>
+              <h2 style={{ fontSize: 'var(--fs-h3)' }}>Bạn cần tự nộp {formatVnd(feeObligation.amount)}</h2>
+              <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
+                {feeObligation.status === 'OVERDUE'
+                  ? `Đã quá hạn (${new Date(feeObligation.dueAt).toLocaleString('vi-VN')}) - bạn sẽ không nhận được việc mới cho đến khi nộp xong.`
+                  : `Hạn nộp: ${new Date(feeObligation.dueAt).toLocaleString('vi-VN')}. Hệ thống không giữ khoản tiền công nên bạn tự nộp phần phí nền tảng cho TaskConnect.`}
+              </p>
+              <div className="flex gap-3 flex-wrap">
+                <Button variant="money" icon="credit-card" disabled={feeObligationBusy} onClick={handlePayPlatformFee}>
+                  {feeObligationBusy ? 'Đang tạo link…' : `Thanh toán ${formatVnd(feeObligation.amount)}`}
+                </Button>
+              </div>
+            </>
+          ) : feeObligation?.status === 'PAID' ? (
+            <h2 style={{ fontSize: 'var(--fs-h3)' }}>Đã nộp đủ phí nền tảng {formatVnd(feeObligation.amount)}</h2>
+          ) : (
+            <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-muted)' }}>Đang tải…</p>
+          )}
+          {/* Ghi chu nho (yeu cau nguoi dung 2026-11-08): nhac Tasker nguoi dang da tra, khong dung badge thu 2. */}
+          <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-1) 0 0' }} />
+          <div className="flex items-center gap-2" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+            <Icon name="badge-check" size={15} />
+            <span>Người đăng đã trả {formatVnd(requiredTotal)} trực tiếp cho bạn.</span>
+          </div>
         </Card>
       )}
 
@@ -843,7 +1023,17 @@ export function PostAssignmentFlow({
             topUpBusy={extraCostActionBusyId === 'top-up'}
             actionBusyBatchId={extraCostActionBusyId}
             onViewPendingInChat={() => navigate(chatHref)}
-            onTopUp={() => runExtraCostAction('top-up', topUpExtraCostEscrow(winningApplicationId), 'Thanh toán thất bại, thử lại sau.')}
+            onTopUp={() => {
+              setExtraCostActionBusyId('top-up')
+              topUpExtraCostEscrow(winningApplicationId)
+                // topUpExtraCostEscrow() tao phien PayOS PENDING cho dung phan chenh lech - dieu
+                // huong sang ThanhToanTamGiuPage (cung man voi luc tao booking lan dau, chi doi
+                // copy qua ?topup=1) de Poster thanh toan that, thay vi chi cap nhat summary tai
+                // cho roi khong co cach nao mo checkoutUrl (truoc day bo qua field nay hoan toan).
+                .then(() => navigate(`/viec-cua-toi/${taskId}/thanh-toan/${winningApplicationId}?topup=1`))
+                .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Thanh toán thất bại, thử lại sau.'))
+                .finally(() => setExtraCostActionBusyId(null))
+            }}
             onApprove={(batchId) => runExtraCostAction(batchId, approveExtraCostBatch(winningApplicationId, batchId), 'Thao tác thất bại, thử lại sau.')}
             onReject={(batchId) => runExtraCostAction(batchId, rejectExtraCostBatch(winningApplicationId, batchId), 'Thao tác thất bại, thử lại sau.')}
             onWithdraw={(batchId) => runExtraCostAction(batchId, withdrawExtraCostBatch(winningApplicationId, batchId), 'Thu hồi thất bại, thử lại sau.')}
@@ -851,7 +1041,9 @@ export function PostAssignmentFlow({
         </Card>
       )}
 
-      {stage === 'payout' && !rated && (
+      {/* Chi hien form khi da biet chac cua so con mo: reviewPair != null (tranh form nhay len roi bien mat luc moi
+          vao trang sau han) va chua het han (reviewWindowClosed, tu dong tat dung luc het han). */}
+      {stage === 'payout' && !rated && reviewPair != null && !reviewWindowClosed && (
         <Card padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
           <div className="flex items-center gap-3">
             <Avatar name={otherName} size={44} />
@@ -885,17 +1077,43 @@ export function PostAssignmentFlow({
               rows={3}
               value={text}
               onChange={(e) => setText(e.target.value)}
-              placeholder={isPoster ? 'Tasker đến có đúng giờ không, làm có cẩn thận không' : 'Người đăng mô tả việc có đúng không, nghiệm thu có nhanh không'}
+              placeholder={isPoster ? 'Tasker đến có đúng giờ không, làm có cẩn thận không' : 'Người đăng mô tả việc có đúng không, xác nhận có nhanh không'}
             />
           </Field>
           {lowScore && (
             <Alert tone="warning" title="Đánh giá dưới 3 sao cần nêu lý do">
-              Hãy viết điều chưa ổn để {otherFirst} hiểu và cải thiện. Đánh giá không thay đổi số tiền đã giải ngân.
+              Hãy viết điều chưa ổn để {otherFirst} hiểu và cải thiện. Đánh giá không thay đổi số tiền đã thanh toán.
             </Alert>
           )}
           <div className="flex gap-3 flex-wrap items-center">
             <Button icon="send" disabled={cantRate || reviewSubmitting} onClick={handleSubmitReview}>Gửi đánh giá</Button>
+            {reviewPair?.windowEndsAt && (
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+                Hạn đánh giá: {formatShortDateTime(reviewPair.windowEndsAt)}
+              </span>
+            )}
           </div>
+        </Card>
+      )}
+
+      {/* Het cua so danh gia (14 ngay ke tu luc hoan tat, 2026-11-09) ma minh CHUA gui: khong con form, hien thong bao
+          het han kem danh gia cua doi phuong (neu ho da gui truoc do - ReviewWindowExpiryJob cong khai luc het han). */}
+      {reviewPair != null && reviewWindowClosed && !reviewPair.mine && (stage === 'payout' || stage === 'rated') && (
+        <Card padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+          <div className="flex items-center gap-3" style={{ color: 'var(--text-muted)' }}>
+            <Icon name="clock" size={22} />
+            <h2 style={{ fontSize: 'var(--fs-h3)', color: 'var(--text-title)' }}>Đã hết thời hạn đánh giá</h2>
+          </div>
+          <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
+            Thời hạn gửi đánh giá đã kết thúc{reviewPair.windowEndsAt ? ` lúc ${formatShortDateTime(reviewPair.windowEndsAt)}` : ''}.
+            Công việc và cuộc trò chuyện đã đóng, bạn không thể gửi đánh giá nữa.
+            {reviewPair.theirs ? ` ${otherName} đã đánh giá bạn:` : ` ${otherName} cũng không gửi đánh giá.`}
+          </p>
+          {reviewPair.theirs && (
+            <ReviewRow name={otherName} role={isPoster ? 'đánh giá người đăng việc' : 'đánh giá tasker'} score={reviewPair.theirs.score} date={formatShortDateTime(reviewPair.theirs.createdAt)} tags={reviewPair.theirs.tags}>
+              {reviewPair.theirs.comment || 'Không có nhận xét.'}
+            </ReviewRow>
+          )}
         </Card>
       )}
 
@@ -908,8 +1126,9 @@ export function PostAssignmentFlow({
           {!reviewPair.theirs ? (
             <>
               <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                {otherName} chưa đánh giá bạn. Đánh giá của bạn được giữ kín đến khi họ gửi — khi đó cả hai hiện
-                cùng lúc và không sửa được.
+                {reviewWindowClosed
+                  ? `Đã hết thời hạn đánh giá. ${otherName} không gửi đánh giá, đánh giá của bạn đã được công khai và không sửa được.`
+                  : `${otherName} chưa đánh giá bạn. Đánh giá của bạn được giữ kín đến khi họ gửi${reviewPair.windowEndsAt ? ` hoặc hết hạn đánh giá (${formatShortDateTime(reviewPair.windowEndsAt)})` : ''}, khi đó cả hai hiện cùng lúc và không sửa được.`}
               </p>
               <ReviewRow name="Bạn" role={isPoster ? 'đánh giá tasker' : 'đánh giá người đăng việc'} score={reviewPair.mine.score} date="vừa xong" tags={reviewPair.mine.tags}>
                 {reviewPair.mine.comment || 'Không có nhận xét.'}
@@ -935,11 +1154,31 @@ export function PostAssignmentFlow({
           onClose={() => setShowDirections(false)}
           onStartMoving={!isPoster && travelStatus === 'CONFIRMED' ? handleStartMoving : undefined}
           startMovingBusy={travelBusy}
+          startMovingBlockedReason={pendingReschedule ? RESCHEDULE_PENDING_HINT : startMovingLockedReason}
         />
+      )}
+
+      {arrivalWarnMeters != null && (
+        <DialogViewport>
+          <Dialog
+            title="Bạn chưa ở gần địa chỉ làm việc"
+            subtitle={`Vị trí hiện tại của bạn cách địa chỉ làm việc khoảng ${formatArrivalDistance(arrivalWarnMeters)} (hơn ${ARRIVAL_WARN_METERS} m). Bạn vẫn muốn báo đã đến nơi?`}
+            onClose={() => setArrivalWarnMeters(null)}
+            footer={(
+              <>
+                <Button variant="secondary" style={{ flex: 1 }} onClick={() => setArrivalWarnMeters(null)}>Đóng</Button>
+                <Button variant="primary" style={{ flex: 1 }} onClick={() => { setArrivalWarnMeters(null); doMarkArrived() }}>Vẫn báo đã đến</Button>
+              </>
+            )}
+          >
+            <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{addressText}</p>
+          </Dialog>
+        </DialogViewport>
       )}
 
       {rescheduleDialogOpen && (
         <RescheduleProposalDialog
+          currentScheduledAt={scheduledAt}
           busy={rescheduleSubmitting}
           onClose={() => setRescheduleDialogOpen(false)}
           onSubmit={handleCreateRescheduleProposal}

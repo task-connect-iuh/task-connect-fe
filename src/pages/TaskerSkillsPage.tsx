@@ -38,6 +38,7 @@ import type {
   TaskerSkillResponse,
 } from '../api/users.ts'
 import { ApiError } from '../api/client.ts'
+import { useTaskerSkillsBadgeStore } from '../stores/useTaskerSkillsBadgeStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { uploadFileToPresignedUrl } from '../utils/s3Upload.ts'
 import { formatDate } from '../utils/formatDate.ts'
@@ -538,6 +539,8 @@ export function TaskerSkillsPage() {
       ])
       setCategories(categoryList)
       setSkills(skillList)
+      // Dong bo cham "!" tren tab Ho so (AppShell.tsx) ngay sau khi nop/huy chung chi.
+      useTaskerSkillsBadgeStore.getState().setSkills(skillList)
     } catch (error) {
       setLoadError(error instanceof ApiError ? error.message : 'Không tải được dữ liệu. Kiểm tra mạng rồi thử lại.')
     } finally {
@@ -599,7 +602,7 @@ export function TaskerSkillsPage() {
   })
 
   return (
-    <AppShell navValue="skills" title="Kỹ năng & chứng chỉ" subtitle="Chứng chỉ hành nghề theo nhóm dịch vụ">
+    <AppShell navValue="profile"title="Kỹ năng & chứng chỉ" subtitle="Chứng chỉ hành nghề theo nhóm dịch vụ">
       {loading
         ? null
         : (
@@ -607,7 +610,6 @@ export function TaskerSkillsPage() {
               {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
               <div>
-                <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-3)' }}>Kỹ năng theo nhóm dịch vụ</h2>
                 {!hasSubmittedKyc
                   ? (
                       <EmptyState
@@ -621,10 +623,6 @@ export function TaskerSkillsPage() {
                   : (
                     <div className="tc-cols-main-side" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
                       <div className="flex flex-col gap-4">
-                        <Alert tone="info" title="Xác minh chứng chỉ để nhận việc">
-                          Hãy xác minh chứng chỉ hành nghề bạn có theo từng nhóm dịch vụ trong danh sách bên dưới — chỉ khi chứng chỉ của nhóm nào được duyệt, bạn mới nhận được các công việc thuộc nhóm dịch vụ đó.
-                        </Alert>
-
                         {!kycVerified && (
                           <Alert tone="warning" title="Đang chờ xác thực danh tính">
                             Bạn đã nộp KYC nên khai báo được kỹ năng và nộp chứng chỉ ngay, nhưng hồ sơ chỉ được duyệt sau khi xác thực danh tính (KYC) hoàn tất.
@@ -735,8 +733,8 @@ export function TaskerSkillsPage() {
                           <DataRow label="Đang chờ duyệt" value={pendingCount} numeric />
                           <DataRow label="Bị từ chối" value={rejectedCount} numeric />
                         </Card>
-                        <Alert tone="info" title="Vì sao cần chứng chỉ">
-                          Mỗi nhóm dịch vụ cần một hồ sơ kỹ năng kèm chứng chỉ hành nghề riêng. Chứng chỉ được duyệt thì hồ sơ kỹ năng của nhóm đó mới được xác minh.
+                        <Alert tone="info" title="Xác minh chứng chỉ để nhận việc">
+                          Mỗi nhóm dịch vụ cần một hồ sơ kỹ năng kèm chứng chỉ hành nghề riêng. Chỉ khi chứng chỉ của nhóm nào được duyệt, bạn mới nhận được các công việc thuộc nhóm đó.
                         </Alert>
                       </div>
                     </div>

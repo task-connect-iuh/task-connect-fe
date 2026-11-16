@@ -1,4 +1,4 @@
-import type { MyApplicationResponse, TaskResponse } from '../../api/tasks.ts'
+import type { MyApplicationResponse, MyPlatformFeeObligation, TaskResponse } from '../../api/tasks.ts'
 
 /**
  * Viec nay co dang "can Poster xu ly" hay khong - nguon logic duy nhat, dung chung boi
@@ -20,11 +20,32 @@ export function taskerAcceptedNeedsAction(a: MyApplicationResponse): boolean {
 }
 
 /**
- * So don "can Tasker xu ly" (xac nhan lai gio moi sau khi Poster doi gio, hoac tra loi de xuat doi
- * gio cua Poster tren viec da nhan) - nguon logic duy nhat, dung chung boi TaskerJobsPage.tsx (tab
- * "Cần bạn xử lý") va AppShell.tsx (badge nav "Việc của tôi").
+ * Nghia vu phi nen tang CHUA nop cua viec nay (luong "tra tien mat") - null neu khong co. Noi theo
+ * taskId vi API my-platform-fee-obligations tra ve theo booking/task, khong kem applicationId; chi
+ * tinh don co booking (2026-11-08, yeu cau nguoi dung: viec can nop phi thuoc "Cần bạn xử lý").
  */
-export function taskerNeedsActionCount(applications: MyApplicationResponse[]): number {
+export function taskerFeeObligationOf(a: MyApplicationResponse, obligations: MyPlatformFeeObligation[]): MyPlatformFeeObligation | null {
+  if (!a.hasBooking) return null
+  return obligations.find((o) => o.taskId === a.taskId && o.status !== 'PAID') ?? null
+}
+
+/**
+ * Danh sach don "can Tasker xu ly": xac nhan lai gio moi (chua booking), tra loi de xuat doi gio cua
+ * Poster tren viec da nhan, HOAC con no phi nen tang (luong tra tien mat) - nguon logic duy nhat, dung
+ * chung boi TaskerJobsPage.tsx (tab "Cần bạn xử lý") va AppShell.tsx (badge nav "Việc của tôi").
+ * Moi don chi xuat hien 1 lan du dong thoi vuong nhieu ly do.
+ */
+export function taskerNeedsActionApplications(
+  applications: MyApplicationResponse[],
+  obligations: MyPlatformFeeObligation[] = [],
+): MyApplicationResponse[] {
   const pendingReconfirm = applications.filter((a) => (a.status === 'TIME_CHANGED_NEEDS_RECONFIRM' || a.status === 'NEEDS_RECONFIRM') && a.taskStatus === 'OPEN')
-  return pendingReconfirm.length + applications.filter(taskerAcceptedNeedsAction).length
+  const acceptedNeeds = applications.filter(
+    (a) => (a.status === 'ACCEPTED' || a.hasBooking) && (taskerAcceptedNeedsAction(a) || taskerFeeObligationOf(a, obligations) != null),
+  )
+  return [...pendingReconfirm, ...acceptedNeeds]
+}
+
+export function taskerNeedsActionCount(applications: MyApplicationResponse[], obligations: MyPlatformFeeObligation[] = []): number {
+  return taskerNeedsActionApplications(applications, obligations).length
 }

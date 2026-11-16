@@ -19,6 +19,7 @@ export function ProposalStatusBadge({ status, mine, closed = false }: ProposalSt
   if (status === 'ACCEPTED') return <Badge tone="success" icon="check">Đã đồng ý</Badge>
   if (status === 'WITHDRAWN') return <Badge tone="neutral" icon="undo-2">{mine ? 'Bạn đã thu hồi' : 'Đối phương đã thu hồi'}</Badge>
   if (status === 'REJECTED') return <Badge tone="neutral" icon="x">Không còn hiệu lực</Badge>
+  if (status === 'EXPIRED') return <Badge tone="neutral" icon="clock">Đã hết hạn</Badge>
   if (closed) return <Badge tone="neutral" icon="lock">Hội thoại đã đóng</Badge>
   return <Badge tone="warning" icon="clock">{mine ? 'Đang chờ đối phương' : 'Chờ bạn quyết định'}</Badge>
 }

@@ -53,6 +53,7 @@ export function RegisterPage() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [agree, setAgree] = useState(false)
 
   const [errors, setErrors] = useState<Record<string, string>>({})
@@ -238,8 +239,8 @@ export function RegisterPage() {
               onChange={(e) => setConfirmPassword(e.target.value)}
               error={errors.confirm}
               disabled={busy}
-              show={showPassword}
-              onToggleShow={() => setShowPassword((v) => !v)}
+              show={showConfirmPassword}
+              onToggleShow={() => setShowConfirmPassword((v) => !v)}
             />
           </div>
 

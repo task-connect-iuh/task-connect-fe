@@ -92,9 +92,9 @@ export function formatVnd(amount: number): string {
   return `${Math.round(amount).toLocaleString('vi-VN')} đ`
 }
 
-/** Dong ghi chu ngay cu the cua 1 giao dich: "Tạm giữ 04/10/2026 · Giải ngân 28/10/2026" (chi hien moc nao da co). */
+/** Dong ghi chu ngay cu the cua 1 giao dich: "Lưu trên hệ thống 04/10/2026 · Thanh toán 28/10/2026" (chi hien moc nao da co). */
 export function ledgerDateNote(t: LedgerEntry): string {
-  return [t.heldAt ? `Tạm giữ ${fmtDMY(t.heldAt)}` : '', t.releasedAt ? `Giải ngân ${fmtDMY(t.releasedAt)}` : ''].filter(Boolean).join(' · ')
+  return [t.heldAt ? `Lưu trên hệ thống ${fmtDMY(t.heldAt)}` : '', t.releasedAt ? `Thanh toán ${fmtDMY(t.releasedAt)}` : ''].filter(Boolean).join(' · ')
 }
 
 /** Ngay mac dinh cua o "Tuy chon": ca thang truoc. */
@@ -244,20 +244,20 @@ export function buildStatsCsv(result: StatsResult, opts: {
   category: string | null
   status: StatusFilter
 }): string {
-  const statusLabel: Record<LedgerStatus, string> = { RELEASED: opts.releasedLabel, HELD: 'Chờ giải ngân' }
+  const statusLabel: Record<LedgerStatus, string> = { RELEASED: opts.releasedLabel, HELD: 'Đang lưu trên hệ thống' }
   const rows: (string | number)[][] = [
     ['Giai đoạn', result.rangeText],
     ['Loại việc', opts.category ?? 'Tất cả'],
     ['Trạng thái', opts.status === 'all' ? 'Tất cả' : statusLabel[opts.status]],
     [],
-    ['Ngày tạm giữ', 'Ngày giải ngân', 'Mã việc', 'Công việc', 'Loại việc', 'Trạng thái', 'Số tiền (VND)'],
+    ['Ngày lưu trên hệ thống', 'Ngày thanh toán', 'Mã việc', 'Công việc', 'Loại việc', 'Trạng thái', 'Số tiền (VND)'],
     ...result.rows.map((t) => [
       t.heldAt ? fmtDMY(t.heldAt) : '', t.releasedAt ? fmtDMY(t.releasedAt) : '', t.id, t.title, t.category,
       statusLabel[t.status], Math.round(t.amount),
     ]),
     [],
     [`Tổng theo ${UNIT_LABEL[result.unit]}`],
-    ['Kỳ', `${opts.releasedLabel} (VND)`, 'Chờ giải ngân (VND)'],
+    ['Kỳ', `${opts.releasedLabel} (VND)`, 'Đang lưu trên hệ thống (VND)'],
     ...result.data.map(([done, held], i) => [result.buckets[i].name, Math.round(done), Math.round(held)]),
   ]
   const csv = rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n')

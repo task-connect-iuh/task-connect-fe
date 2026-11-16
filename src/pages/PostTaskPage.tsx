@@ -34,8 +34,9 @@ import { SUPPLIES_STATUS_OPTIONS } from '../utils/suppliesStatus.ts'
 import { uploadFileToPresignedUrl } from '../utils/s3Upload.ts'
 import {
   BUDGET_MAX_THOUSAND, BUDGET_MIN_THOUSAND, BUDGET_RANGE_MESSAGE,
-  buildScheduledAtIso, formatThousandVnd, formatVnd, tomorrowDateString,
+  buildScheduledAtIso, formatThousandVnd, formatVnd, todayDateString,
 } from '../utils/taskForm.ts'
+import { formatLead, isUrgentSchedule, scheduleLeadError, URGENT_SCHEDULE_NOTE, useTaskTimingParams } from '../features/tasks/taskTiming.ts'
 import { useImageLightbox } from '../utils/useImageLightbox.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 
@@ -81,6 +82,7 @@ interface PendingImage {
  */
 export function PostTaskPage() {
   const navigate = useNavigate()
+  const { minLeadMinutes, urgentWindowHours } = useTaskTimingParams()
   const [categories, setCategories] = useState<ServiceCategoryResponse[] | null>(null)
   const [categoriesError, setCategoriesError] = useState('')
   // Id cong viec vua tao xong, dung de hien dialog hoi "xem Tasker gợi ý ngay khong" truoc khi
@@ -413,9 +415,10 @@ export function PostTaskPage() {
     if (!nextErrors.addressText && (!locationLat.trim() || !locationLng.trim())) {
       nextErrors.addressText = 'Chưa xác định được toạ độ — chọn lại từ danh sách gợi ý hoặc chọn vị trí trên bản đồ.'
     }
-    if (scheduledDate && scheduledDate < tomorrowDateString()) {
-      nextErrors.scheduledAt = 'Thời gian mong muốn phải sau hôm nay.'
-    }
+    // Gio hen phai cach hien tai it nhat minLeadMinutes (2026-11-13, khop BE TaskScheduleGuard) - thay rang buoc cu
+    // "phai tu ngay mai" de viec trong ngay van dang duoc neu con du thoi gian cho Tasker.
+    const leadError = scheduleLeadError(scheduledDate, scheduledTime, minLeadMinutes)
+    if (leadError) nextErrors.scheduledAt = leadError
     // Ngan sach van tuy chon - chi kiem bien do khi Poster co nhap (quyet dinh nguoi dung 2026-09-16).
     if (budget.trim()) {
       const budgetInThousand = Number(budget)
@@ -615,7 +618,7 @@ export function PostTaskPage() {
             label="Ngân sách"
             hint="Nhập theo đơn vị nghìn đồng — vd nhập 50 nghĩa là 50.000 đ. Không bắt buộc, để trống hiển thị 'thoả thuận'; đã nhập thì phải trong khoảng 100.000 đ – 50.000.000 đ"
             error={errors.budgetAmount}
-            style={{ maxWidth: 360 }}
+            style={{ width: '66.67%', minWidth: 'min(100%, 320px)' }}
           >
             <Input
               numeric inputMode="numeric"
@@ -763,11 +766,12 @@ export function PostTaskPage() {
             {savedAddressError && <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--danger)' }}>{savedAddressError}</span>}
           </Card>
 
-          <Field label="Thời gian mong muốn" hint="Không bắt buộc" error={errors.scheduledAt}>
+          {/* Gio hen = gio Tasker CO MAT tai noi lam viec, khong phai gio xuat phat (quyet dinh nguoi dung 2026-11-04). */}
+          <Field label="Thời gian mong muốn" hint={`Không bắt buộc · giờ Tasker có mặt tại nơi làm việc · cách hiện tại ít nhất ${formatLead(minLeadMinutes)}`} error={errors.scheduledAt}>
             <div className="flex items-center gap-2 flex-wrap">
               <Input
                 type="date"
-                min={tomorrowDateString()}
+                min={todayDateString()}
                 value={scheduledDate}
                 onChange={(e) => { setScheduledDate(e.target.value); setErrors((prev) => ({ ...prev, scheduledAt: '' })) }}
                 disabled={busy}
@@ -777,13 +781,17 @@ export function PostTaskPage() {
               <TimeSelect value={scheduledTime} onChange={setScheduledTime} disabled={busy || !scheduledDate} />
             </div>
           </Field>
+          {/* Bao truoc viec gap (2026-11-15): gio hen da chon thuoc khoang gap thi viec se duoc gan nhan + bao Tasker. */}
+          {isUrgentSchedule(buildScheduledAtIso(scheduledDate, scheduledTime), urgentWindowHours) && (
+            <Alert tone="info" title="Việc cần làm gấp">{URGENT_SCHEDULE_NOTE}</Alert>
+          )}
 
           <Checkbox
             checked={understandsEscrow}
             onChange={(e) => setUnderstandsEscrow(e.target.checked)}
             disabled={busy}
-            label="Tôi hiểu cách tiền tạm giữ hoạt động"
-            description="Sau khi bạn chọn Tasker, tiền chuyển sang trạng thái tạm giữ và chỉ được giải ngân khi bạn nghiệm thu. Nếu hai bên không thống nhất, hồ sơ chuyển sang khiếu nại."
+            label="Tôi hiểu cách tiền lưu trên hệ thống hoạt động"
+            description="Sau khi bạn chọn Tasker, hai bên thanh toán theo cách bạn đã chọn (tiền mặt trực tiếp hoặc lưu tiền trên hệ thống). Nếu hai bên không thống nhất, hồ sơ chuyển sang khiếu nại."
           />
 
           <Button
@@ -816,7 +824,7 @@ export function PostTaskPage() {
               return (
                 <Card tone="money" padding="var(--sp-5)">
                   <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55 }}>
-                    Nhập ngân sách để xem trước số tiền sẽ tạm giữ khi bạn chọn Tasker.
+                    Nhập ngân sách để xem trước số tiền sẽ lưu trên hệ thống khi bạn chọn Tasker.
                   </p>
                 </Card>
               )
@@ -825,7 +833,7 @@ export function PostTaskPage() {
             const taskerReceives = budgetNumber - feeAmount
             return (
               <Card tone="money" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
-                <MoneyAmount value={budgetNumber} size="lg" tone="money" label="Sẽ tạm giữ khi bạn chọn Tasker" />
+                <MoneyAmount value={budgetNumber} size="lg" tone="money" label="Sẽ lưu trên hệ thống khi bạn chọn Tasker" />
                 <DataRow label="Phí nền tảng (8%)" value={formatVnd(feeAmount)} numeric />
                 <DataRow label="Tasker nhận được" value={formatVnd(taskerReceives)} numeric strong />
                 <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55, margin: 0 }}>

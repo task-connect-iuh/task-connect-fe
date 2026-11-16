@@ -75,7 +75,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
   const [txOpen, setTxOpen] = useState(false)
   const [exported, setExported] = useState('')
 
-  const releasedLabel = 'Đã giải ngân'
+  const releasedLabel = 'Đã thanh toán'
   const entries = useMemo(() => ledger ?? [], [ledger])
   const stats = useMemo(
     () => computeStats(entries, { period, customFrom: customRange.from, customTo: customRange.to, category, status, today }),
@@ -94,7 +94,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
     : 0
 
   const chartHead = (status === 'HELD'
-    ? 'Đang chờ giải ngân'
+    ? 'Đang lưu trên hệ thống'
     : period === 'all'
       ? (isPoster ? 'Đã chi từ khi tham gia' : 'Thu nhập từ khi tham gia')
       : (isPoster ? 'Đã chi qua TaskConnect' : 'Thu nhập thực nhận')) + (category ? ` · ${category}` : '')
@@ -216,7 +216,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
               <Select
                 value={status}
                 onChange={(event) => setStatus(event.target.value as StatusFilter)}
-                options={[{ value: 'all', label: 'Tất cả' }, { value: 'RELEASED', label: releasedLabel }, { value: 'HELD', label: 'Chờ giải ngân' }]}
+                options={[{ value: 'all', label: 'Tất cả' }, { value: 'RELEASED', label: releasedLabel }, { value: 'HELD', label: 'Đang lưu trên hệ thống' }]}
               />
             </div>
           </div>
@@ -232,7 +232,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
             </div>
             <div className="flex gap-4 flex-wrap" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-body)' }}>
               <span className="inline-flex items-center gap-1.5"><span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--teal-500)' }} />{releasedLabel}</span>
-              <span className="inline-flex items-center gap-1.5"><span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--amber-400)' }} />Chờ giải ngân</span>
+              <span className="inline-flex items-center gap-1.5"><span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--amber-400)' }} />Đang lưu trên hệ thống</span>
             </div>
           </div>
 
@@ -245,7 +245,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
             <div className="flex flex-wrap" style={{ gap: 'var(--sp-2) var(--sp-8)' }}>
               {[
                 { label: releasedLabel, color: 'var(--teal-500)', value: selData[0] },
-                { label: 'Chờ giải ngân', color: 'var(--amber-400)', value: selData[1] },
+                { label: 'Đang lưu trên hệ thống', color: 'var(--amber-400)', value: selData[1] },
               ].map((item) => (
                 <div key={item.label} className="flex items-center gap-2" style={{ flex: '1 1 200px', fontSize: 'var(--fs-sm)', color: 'var(--text-body)' }}>
                   <span style={{ width: 12, height: 12, borderRadius: 3, background: item.color, flex: 'none' }} />
@@ -363,7 +363,8 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
                       <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-semibold)', color: 'var(--text-title)' } as CSSProperties}>{t.title}</span>
                       <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{t.category}{ledgerDateNote(t) ? ` · ${ledgerDateNote(t)}` : ''}</span>
                     </div>
-                    <StatusPill status={t.status} size="sm" />
+                    {/* Nhan cua StatusPill (DS, chi doc) la "Đã giải ngân"/"Đang tạm giữ" - ghi de bang label de khop bo loc/chu thich o tren. */}
+                    <StatusPill status={t.status} size="sm" label={t.status === 'RELEASED' ? releasedLabel : 'Đang lưu trên hệ thống'} />
                     <span className="tc-num" style={{ minWidth: 96, textAlign: 'right', fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)', whiteSpace: 'nowrap', color: 'var(--text-title)' } as CSSProperties}>
                       {formatVnd(t.amount)}
                     </span>

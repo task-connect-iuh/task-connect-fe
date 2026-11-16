@@ -46,7 +46,7 @@ export function PriceProposalCard({
   // hoac chinh nguoi de xuat Thu hoi, tach rieng 2 gia tri nay tu 2026-10-12) moi thuc su "khong
   // con hieu luc". Truoc day dung chung dieu kien voi !proposed nen ACCEPTED bi gach ngang/mo
   // giong het REJECTED, gay hieu lam (nguoi dung bao cao 2026-09-21).
-  const active = status !== 'REJECTED' && status !== 'WITHDRAWN'
+  const active = status !== 'REJECTED' && status !== 'WITHDRAWN' && status !== 'EXPIRED'
   const amount = message.priceProposalAmount ?? 0
   const pinned = !!message.pinnedAt
 

@@ -7,6 +7,7 @@ import { PasswordInput } from '../features/auth/PasswordInput.tsx'
 import { resetPassword } from '../api/auth.ts'
 import { ApiError } from '../api/client.ts'
 import { submitOnEnter } from '../features/auth/submitOnEnter.ts'
+import { useAuthStore } from '../stores/useAuthStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 
 interface ResetLocationState {
@@ -58,6 +59,9 @@ export function ResetPasswordPage() {
         newPassword,
         confirmNewPassword: confirmPassword,
       })
+      // Backend thu hoi moi phien khi dat lai mat khau. Khi vao tu Cai dat (dang co session) phai xoa session cuc bo,
+      // neu khong GuestGuard cua /dang-nhap se day nguoi dung nguoc ve /tong-quan. Khach (khong co session) thi no-op.
+      useAuthStore.getState().logout()
       navigate('/dang-nhap', { state: { justReset: true }, replace: true })
     } catch (error) {
       setFormError(error instanceof ApiError ? error.message : 'Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.')

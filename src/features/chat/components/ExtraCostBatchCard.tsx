@@ -31,6 +31,9 @@ const STATUS_BADGE: Record<ExtraCostBatchStatus, { tone: 'warning' | 'success' |
   APPROVED: { tone: 'success', icon: 'check', label: 'Đã đồng ý' },
   REJECTED: { tone: 'danger', icon: 'x', label: 'Đã từ chối' },
   WITHDRAWN: { tone: 'neutral', icon: 'undo-2', label: 'Đã thu hồi' },
+  // Batch APPROVED ma phien "Nap" lien quan het han 15 phut chua thanh toan - he thong tu revert
+  // ve day (coi nhu Poster khong dong y nua, xem TaskExtraCostService.buildSummary() phia BE).
+  EXPIRED: { tone: 'neutral', icon: 'clock-alert', label: 'Hết hạn nạp tiền' },
 }
 
 /**

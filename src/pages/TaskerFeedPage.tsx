@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Badge } from '@ds/components/core/Badge'
+import { UrgentBadge } from '../features/tasks/UrgentBadge.tsx'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { Chip } from '@ds/components/core/Chip'
@@ -19,6 +20,7 @@ import type { TaskFeedItemResponse } from '../api/tasks.ts'
 import { ApiError } from '../api/client.ts'
 import { toKycStatusState, useTaskerEligibility } from '../features/tasker/useTaskerEligibility.ts'
 import { formatDistance } from './TaskerJobsPage.tsx'
+import { CATEGORY_ICON_BY_NAME } from './MyTasksPage.tsx'
 
 type SortMode = 'newest' | 'nearest' | 'pay'
 
@@ -53,8 +55,19 @@ interface FeedJobCardProps {
  * dong meta khong bi rong. KHONG hien so nguoi ung tuyen (yeu cau nguoi dung: tang bao mat,
  * khong lo so luong doi thu canh tranh cho Tasker khac xem). previouslyWithdrawn: don gan nhat
  * cua chinh Tasker cho viec nay dang WITHDRAWN - nhac lai bang Badge tone="info" (cung hang voi
- * badge "Can chung chi"), khong chan ung tuyen lai. */
+ * badge "Can chung chi"), khong chan ung tuyen lai.
+ * Anh hien trang (2026-11-04, yeu cau nguoi dung): viec co anh thi hien anh dau tien thanh 1 KHOI
+ * ANH BIA tren dau the, rong het phan noi dung, cao 144px (+N neu nhieu anh). Da thu 2 phuong an
+ * truoc (o vuong 80px o goc phai, roi cot doc ben phai) - nguoi dung chon lai anh tren dau. Anh
+ * KHONG tran sat vien the (nguoi dung yeu cau giu khoang trong xung quanh): the van padding
+ * --sp-4, khoi anh bo goc --r-md rieng. Anh la ban goc tren S3 (chua co ban thu nho) nen loading="lazy".
+ * Viec KHONG anh / URL hong (2026-11-07, yeu cau nguoi dung - dao nguoc quy tac "giu nguyen the"
+ * truoc do): van dat khoi bia cung chieu cao nhung nen xam + icon nhom dich vu, vi 2 the co/khong
+ * anh nam canh nhau trong luoi 2 cot bi lech chieu cao, de trong 1 khoang lon rat xau. */
 function FeedJobCard({ job, eligible, previouslyWithdrawn, onClick }: FeedJobCardProps) {
+  const [imageFailed, setImageFailed] = useState(false)
+  const coverUrl = !imageFailed ? job.imageUrls[0] : undefined
+  const extraImageCount = job.imageUrls.length - 1
   return (
     <Card
       interactive
@@ -62,24 +75,66 @@ function FeedJobCard({ job, eligible, previouslyWithdrawn, onClick }: FeedJobCar
       onClick={onClick}
       style={{ cursor: 'pointer', display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}
     >
-      <div className="flex items-center justify-between gap-2 flex-wrap">
-        <Badge tone="brand">{job.categoryName}</Badge>
-        {!eligible && <Badge tone="warning" icon="lock">Cần chứng chỉ</Badge>}
+      <div style={{ position: 'relative', width: '100%', height: 'calc(var(--sp-20) + var(--sp-16))', borderRadius: 'var(--r-md)', overflow: 'hidden', background: 'var(--bg-sunken)', flexShrink: 0 }}>
+        {!coverUrl && (
+          <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--text-muted)', opacity: 0.55 }}>
+            <Icon name={CATEGORY_ICON_BY_NAME[job.categoryName] ?? 'wrench'} size={40} />
+          </div>
+        )}
+        {coverUrl && (
+          <img
+            src={coverUrl}
+            alt=""
+            loading="lazy"
+            onError={() => setImageFailed(true)}
+            style={{ position: 'absolute', inset: 0, display: 'block', width: '100%', height: '100%', objectFit: 'cover' }}
+          />
+        )}
+        {coverUrl && extraImageCount > 0 && (
+          <span
+            className="tc-num"
+            aria-label={`Còn ${extraImageCount} ảnh khác`}
+            style={{
+              position: 'absolute', right: 'var(--sp-2)', bottom: 'var(--sp-2)', padding: '0 var(--sp-2)',
+              borderRadius: 'var(--r-pill)', background: 'var(--teal-900)', color: 'var(--on-deep)',
+              fontSize: 'var(--fs-xs)', fontWeight: 'var(--fw-bold)',
+            }}
+          >
+            +{extraImageCount}
+          </span>
+        )}
       </div>
-      <strong style={{ fontSize: 'var(--fs-body-lg)', lineHeight: 1.35, color: 'var(--text-title)' }}>{job.title}</strong>
-      <div className="flex flex-wrap gap-3" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
-        <span className="flex items-center gap-1">
-          <Icon name="map-pin" size={15} />
-          {job.distanceKm != null ? `Cách ${formatDistance(job.distanceKm)}` : job.addressText}
-        </span>
-        <span className="flex items-center gap-1"><Icon name="clock" size={15} />{formatScheduleLabel(job.scheduledAt)}</span>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <Badge tone="brand">{job.categoryName}</Badge>
+          {job.urgent && <UrgentBadge />}
+          {!eligible && <Badge tone="warning" icon="lock">Cần chứng chỉ</Badge>}
+        </div>
+        {/* Toi da 2 dong, qua thi "..." (yeu cau nguoi dung 2026-11-04) - khop numberOfLines={2} o mobile TaskerFeedScreen.tsx.
+            title= de re chuot xem du tieu de. */}
+        <strong
+          title={job.title}
+          style={{
+            fontSize: 'var(--fs-body-lg)', lineHeight: 1.35, color: 'var(--text-title)',
+            display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', overflowWrap: 'anywhere',
+          }}
+        >
+          {job.title}
+        </strong>
+        <div className="flex flex-wrap gap-3" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+          <span className="flex items-center gap-1">
+            <Icon name="map-pin" size={15} />
+            {job.distanceKm != null ? `Cách ${formatDistance(job.distanceKm)}` : job.addressText}
+          </span>
+          <span className="flex items-center gap-1"><Icon name="clock" size={15} />{formatScheduleLabel(job.scheduledAt)}</span>
+        </div>
+        {job.budgetAmount != null
+          ? <MoneyAmount value={job.budgetAmount} size="md" />
+          : <span style={{ fontSize: 'var(--fs-body)', color: 'var(--text-muted)' }}>Ngân sách thoả thuận</span>}
+        {previouslyWithdrawn && (
+          <Badge tone="info" icon="history" style={{ alignSelf: 'flex-start' }}>Bạn từng ứng tuyển việc này</Badge>
+        )}
       </div>
-      {job.budgetAmount != null
-        ? <MoneyAmount value={job.budgetAmount} size="md" />
-        : <span style={{ fontSize: 'var(--fs-body)', color: 'var(--text-muted)' }}>Ngân sách thoả thuận</span>}
-      {previouslyWithdrawn && (
-        <Badge tone="info" icon="history" style={{ alignSelf: 'flex-start' }}>Bạn từng ứng tuyển việc này</Badge>
-      )}
     </Card>
   )
 }

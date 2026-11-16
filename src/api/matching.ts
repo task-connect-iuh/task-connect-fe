@@ -96,3 +96,18 @@ export interface MyInviteResponse {
 export function getMyInvites() {
   return apiFetch<MyInviteResponse[]>('/tasks/invites/mine')
 }
+
+/** Khop TaskerFitResponse.java - do khop cua MOT Tasker voi cong viec (tinh theo luat, khong dung AI); fitPercent null = chua du du lieu. */
+export interface TaskerFit {
+  taskerId: string
+  fitPercent: number | null
+  lowFit: boolean
+  reasons: string[]
+  concerns: string[]
+  distanceKm: number | null
+}
+
+/** GET /tasks/{taskId}/taskers/fit?taskerIds=... - do khop cua nhieu Tasker voi viec cua Poster trong MOT lan goi (thanh "N% khop ky nang" tren the ung vien). */
+export function getTaskerFits(taskId: string, taskerIds: string[]) {
+  return apiFetch<TaskerFit[]>(`/tasks/${taskId}/taskers/fit?taskerIds=${taskerIds.join(',')}`)
+}

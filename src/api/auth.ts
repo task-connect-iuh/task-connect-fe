@@ -39,8 +39,84 @@ export function register(payload: RegisterPayload) {
   return apiFetch<void>('/auth/register', { method: 'POST', body: payload })
 }
 
+/** Tra ve tu /auth/login khi tai khoan bat xac thuc hai lop qua email - chua co token, phai nhap OTP (V109). */
+export interface TwoFactorChallengeResponse {
+  twoFactorRequired: true
+  challengeToken: string
+  maskedEmail: string
+  expiresInSeconds: number
+  resendCooldownSeconds: number
+}
+
+/** Phan biet ket qua login(): co token ngay, hay can buoc 2 nhap OTP email. */
+export function isTwoFactorChallenge(result: TokenResponse | TwoFactorChallengeResponse): result is TwoFactorChallengeResponse {
+  return (result as TwoFactorChallengeResponse).twoFactorRequired === true
+}
+
 export function login(payload: LoginPayload) {
-  return apiFetch<TokenResponse>('/auth/login', { method: 'POST', body: payload })
+  return apiFetch<TokenResponse | TwoFactorChallengeResponse>('/auth/login', { method: 'POST', body: payload })
+}
+
+/** Buoc 2 dang nhap: doi challengeToken + OTP 6 so gui qua email lay token that. */
+export function verifyLoginOtp(challengeToken: string, otp: string) {
+  return apiFetch<TokenResponse>('/auth/login/two-factor', { method: 'POST', body: { challengeToken, otp } })
+}
+
+/** Gui lai OTP dang nhap buoc 2 - backend tu bo qua neu chua het cooldown 60s. */
+export function resendLoginOtp(challengeToken: string) {
+  return apiFetch<TwoFactorChallengeResponse>('/auth/login/two-factor/resend', { method: 'POST', body: { challengeToken } })
+}
+
+/** Khop SecuritySettingsResponse.java - trang thai bao mat cua chinh minh. */
+export interface SecuritySettingsResponse {
+  email: string
+  phone: string | null
+  phoneVerified: boolean
+  hasPassword: boolean
+  googleLinked: boolean
+  twoFactorEnabled: boolean
+  loginAlertEnabled: boolean
+  createdAt: string
+}
+
+export function getSecuritySettings() {
+  return apiFetch<SecuritySettingsResponse>('/auth/me/security')
+}
+
+/** Bat/tat xac thuc hai lop qua email - bat buoc mat khau hien tai. */
+export function updateTwoFactor(enabled: boolean, currentPassword: string) {
+  return apiFetch<SecuritySettingsResponse>('/auth/me/two-factor', { method: 'PATCH', body: { enabled, currentPassword } })
+}
+
+/** Bat/tat email canh bao khi dang nhap tu thiet bi la - khong can mat khau. */
+export function updateLoginAlert(enabled: boolean) {
+  return apiFetch<SecuritySettingsResponse>('/auth/me/login-alert', { method: 'PATCH', body: { enabled } })
+}
+
+/** Khop AuthSessionResponse.java - 1 thiet bi dang dang nhap. */
+export interface AuthSessionResponse {
+  sessionId: string
+  app: 'client' | 'admin' | 'mobile' | null
+  deviceLabel: string
+  deviceType: 'DESKTOP' | 'MOBILE' | 'UNKNOWN'
+  ipAddress: string | null
+  startedAt: string
+  lastActiveAt: string
+  current: boolean
+}
+
+export function listSessions() {
+  return apiFetch<AuthSessionResponse[]>('/auth/sessions')
+}
+
+/** Dang xuat 1 thiet bi khac (khong dung cho chinh thiet bi nay - dung logout()). */
+export function revokeSession(sessionId: string) {
+  return apiFetch<void>(`/auth/sessions/${sessionId}`, { method: 'DELETE' })
+}
+
+/** Dang xuat moi thiet bi khac, tra ve so thiet bi vua dang xuat. */
+export function revokeOtherSessions() {
+  return apiFetch<number>('/auth/sessions/revoke-others', { method: 'POST' })
 }
 
 /** Dang nhap hoac dang ky bang Google (ID token tu @react-oauth/google). Neu email trung mot

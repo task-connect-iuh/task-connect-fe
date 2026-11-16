@@ -15,6 +15,11 @@ interface SelectProps {
   onChange?: (event: SelectChangeEvent) => void
   disabled?: boolean
   error?: boolean
+  /**
+   * 'sm' (them 2026-11-04): ban gon cao 36px, chu --fs-sm, bo pill - cung kich thuoc voi Chip de dat canh
+   * Chip trong 1 hang loc ma khong lech chieu cao (vd hang loc thong bao). Mac dinh 'md' giu nguyen nhu cu.
+   */
+  size?: 'md' | 'sm'
   style?: CSSProperties
   id?: string
   name?: string
@@ -34,7 +39,8 @@ const PANEL_GAP = 6
  * to nen brand-tint + dau tick. Ho tro ban phim: mui ten / Home / End / Enter / Space / Esc / go chu
  * cai dau; dong khi bam ra ngoai, cuon trang hoac doi kich thuoc cua so. Tu lat len tren khi duoi het cho.
  */
-export function Select({ options = [], value, onChange, disabled, error, style, id, name, 'aria-label': ariaLabel }: SelectProps) {
+export function Select({ options = [], value, onChange, disabled, error, size = 'md', style, id, name, 'aria-label': ariaLabel }: SelectProps) {
+  const compact = size === 'sm'
   const items = useMemo<SelectOption[]>(
     () => options.map((o) => (typeof o === 'string' ? { value: o, label: o } : o)),
     [options],
@@ -153,10 +159,12 @@ export function Select({ options = [], value, onChange, disabled, error, style, 
         onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
         className="flex items-center justify-between gap-2"
         style={{
-          width: '100%', minHeight: 'var(--control-h)', padding: '0 14px 0 var(--sp-4)', textAlign: 'left',
-          background: 'var(--surface-card)', border: `var(--bw) solid ${borderColor}`, borderRadius: 'var(--r-md)',
+          width: '100%', minHeight: compact ? 'var(--control-h-sm)' : 'var(--control-h)',
+          padding: compact ? '0 10px 0 14px' : '0 14px 0 var(--sp-4)', textAlign: 'left',
+          background: 'var(--surface-card)', border: `var(--bw) solid ${borderColor}`,
+          borderRadius: compact ? 'var(--r-pill)' : 'var(--r-md)',
           color: selected && selected.value !== '' ? 'var(--text-title)' : 'var(--text-body)',
-          fontSize: 'var(--fs-body)', fontFamily: 'var(--font-core)', fontWeight: 'var(--fw-semibold)',
+          fontSize: compact ? 'var(--fs-sm)' : 'var(--fs-body)', fontFamily: 'var(--font-core)', fontWeight: 'var(--fw-semibold)',
           cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.6 : 1, outline: 'none',
           transition: 'border-color var(--dur-fast) var(--ease)',
         }}
@@ -165,7 +173,7 @@ export function Select({ options = [], value, onChange, disabled, error, style, 
           {selected?.label ?? ''}
         </span>
         <Icon
-          name="chevron-down" size={18}
+          name="chevron-down" size={compact ? 16 : 18}
           style={{
             flexShrink: 0, color: 'var(--text-muted)', transition: 'transform var(--dur-fast) var(--ease)',
             transform: open ? 'rotate(180deg)' : 'none',

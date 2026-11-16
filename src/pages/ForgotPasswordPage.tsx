@@ -54,7 +54,7 @@ export function ForgotPasswordPage() {
             Quên mật khẩu
           </h2>
           <p className="m-0" style={{ color: 'var(--text-muted)' }}>
-            Nhập email của tài khoản. Chúng tôi gửi mã 6 chữ số để bạn đặt lại mật khẩu. Việc đang chạy và tiền đang tạm giữ không bị ảnh hưởng.
+            Nhập email của tài khoản. Chúng tôi gửi mã 6 chữ số để bạn đặt lại mật khẩu. Việc đang chạy và tiền đang lưu trên hệ thống không bị ảnh hưởng.
           </p>
         </div>
 

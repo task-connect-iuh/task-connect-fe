@@ -1,8 +1,11 @@
 import { Navigate, useNavigate } from 'react-router-dom'
 import { AuthLayout } from '../features/auth/AuthLayout.tsx'
 import { PhoneVerificationFlow } from '../features/auth/PhoneVerificationFlow.tsx'
-import { updatePhone } from '../api/auth.ts'
+import { logout as logoutRequest, updatePhone } from '../api/auth.ts'
+import { broadcastLogout } from '../stores/authBroadcast.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
+import { useProfileStore } from '../stores/useProfileStore.ts'
+import { useTaskerSkillsBadgeStore } from '../stores/useTaskerSkillsBadgeStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 
 /**
@@ -32,6 +35,19 @@ export function PhoneVerificationGatePage() {
     navigate('/tong-quan', { replace: true })
   }
 
+  const handleBackToLogin = async () => {
+    try {
+      await logoutRequest()
+    } catch {
+      // Dang xuat la thao tac phia client - loi mang khong ngan nguoi dung thoat.
+    }
+    useAuthStore.getState().logout()
+    useProfileStore.getState().setProfile(null)
+    useTaskerSkillsBadgeStore.getState().setSkills(null)
+    broadcastLogout()
+    navigate('/dang-nhap', { replace: true })
+  }
+
   return (
     <AuthLayout variant="login">
       <div className="flex flex-col gap-6">
@@ -45,6 +61,17 @@ export function PhoneVerificationGatePage() {
         </div>
 
         <PhoneVerificationFlow onVerified={handleVerified} />
+
+        {/* Khong dung <Link to="/dang-nhap"> duoc: con session thi GuestGuard day nguoc ve
+            day. "Quay lai" o cong nay = dang xuat that su, giong handleLogout cua AppShell. */}
+        <button
+          type="button"
+          onClick={() => void handleBackToLogin()}
+          className="cursor-pointer border-0 bg-transparent p-0"
+          style={{ alignSelf: 'center', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', fontWeight: 'var(--fw-bold)' }}
+        >
+          Quay lại đăng nhập
+        </button>
       </div>
     </AuthLayout>
   )

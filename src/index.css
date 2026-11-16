@@ -77,6 +77,32 @@
   text-decoration: underline;
 }
 
+/* Muc trong menu tai khoan (AccountMenu.tsx) - hover/focus nen --bg-sunken giong hang danh sach bam duoc. */
+.tc-menu-item {
+  text-decoration: none;
+  transition: background var(--dur-fast, 120ms) var(--ease-out, ease-out);
+}
+.tc-menu-item:hover,
+.tc-menu-item:focus-visible {
+  background: var(--bg-sunken);
+  outline: none;
+}
+
+/* Thanh tien do "Muc do hoan thien ho so" (ProfilePage.tsx / mobile tuong ung). */
+.tc-progress {
+  height: 8px;
+  border-radius: var(--r-pill);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+.tc-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: var(--r-pill);
+  background: var(--brand);
+  transition: width var(--dur-slow, 300ms) var(--ease-out, ease-out);
+}
+
 /* Header co the dong/mo cua khoi "Ung vien"/"Dang hoi them" (TaskDetailPage.tsx) - bat buoc
    hover ro rang theo 20-design-system.md ("hang danh sach bam duoc: nen --bg-sunken"), khong
    lam duoc qua inline style vi :hover la pseudo-class. */
@@ -86,6 +112,25 @@
 }
 .tc-collapse-header:hover {
   background: var(--bg-sunken);
+}
+
+/* Dialog chi tiet cong viec (TaskDetailDialog/ApplicationDetailDialog): tokens/base.css cua DS dat
+   text-wrap: balance cho h3 nen tieu de dai bi chia deu 2 dong va xuong dong som, de lai khoang trong giua
+   tieu de va nut X. Thu muc DS chi doc nen ghi de o day: xuong dong binh thuong, chay het be rong. */
+.tc-dialog-title-fill h3 {
+  text-wrap: wrap;
+}
+
+/* Tieu de cong viec tren the o rail phai khung chat (InboxPage.tsx): toi da 2 dong, du thi "...". min-width 0
+   de flex item co lai duoc thay vi day nut "Xem chi tiet" ra ngoai the. */
+.tc-clamp-2 {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Dong thong bao dung chung giua NotificationPanel.tsx (flyout) va NotificationsPage.tsx (trang
@@ -411,14 +456,12 @@
 /* ===== Man "Tin nhan" (InboxPage.tsx): danh sach hoi thoai | khung chat | rail thong tin viec =====
    >=1100px: 3 cot (320 | chat | 320). 800-1099px: danh sach + chat, rail xuong duoi chiem het hang.
    <800px: 1 cot kieu ung dung chat - chua chon hoi thoai thi chi hien danh sach; da chon (data-has-selection)
-   thi chi hien khung chat (+ rail xuong duoi) va nut quay lai o dau khung chat. */
+   thi chi hien khung chat (+ rail xuong duoi); quay ve danh sach bang tab "Tin nhan" tren thanh dieu huong. */
 .tc-cols-inbox .tc-inbox-chat { height: min(720px, 85dvh); min-height: 420px; }
-.tc-cols-inbox .tc-inbox-back { display: inline-flex; }
 @media (min-width: 800px) {
   .tc-cols-inbox { grid-template-columns: 320px minmax(0, 1fr); }
   .tc-cols-inbox .tc-inbox-rail { grid-column: 1 / -1; }
   .tc-cols-inbox .tc-inbox-chat { height: 720px; }
-  .tc-cols-inbox .tc-inbox-back { display: none; }
 }
 @media (min-width: 1100px) {
   .tc-cols-inbox { grid-template-columns: 320px minmax(0, 1fr) 320px; }
@@ -428,6 +471,35 @@
   .tc-cols-inbox[data-has-selection='true'] .tc-inbox-list { display: none !important; }
   .tc-cols-inbox[data-has-selection='false'] .tc-inbox-chat,
   .tc-cols-inbox[data-has-selection='false'] .tc-inbox-rail { display: none !important; }
+}
+
+/* Che do chat toan man hinh (InboxPage.tsx, focusMode): AppShell bare (khong nav/header), danh sach + khung chat
+   cao dung 1 khung nhin, khong cuon trang. >=1100px ca rail cung vua khit (tu cuon ben trong); hep hon thi rail
+   xuong duoi nhu che do goc. Dat SAU cac quy tac .tc-cols-inbox o tren de cung do uu tien thi thang. */
+.tc-inbox-focus {
+  --tc-focus-pad: var(--sp-4);
+  box-sizing: border-box;
+  min-height: 100dvh;
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: var(--tc-focus-pad);
+}
+.tc-inbox-focus .tc-inbox-list,
+.tc-inbox-focus .tc-inbox-chat { height: calc(100dvh - 2 * var(--tc-focus-pad)); min-height: 420px; }
+@media (min-width: 800px) {
+  .tc-inbox-focus .tc-cols-inbox { grid-template-columns: 340px minmax(0, 1fr); }
+}
+@media (min-width: 1100px) {
+  /* 2 cot ben rong theo man hinh (25vw, ~384px o man 1536px), khung chat giua hep lai tuong ung (2026-11-09). */
+  .tc-inbox-focus .tc-cols-inbox {
+    grid-template-columns: clamp(320px, 25vw, 420px) minmax(0, 1fr) clamp(320px, 25vw, 420px);
+  }
+  .tc-inbox-focus .tc-inbox-rail { top: var(--tc-focus-pad); max-height: calc(100dvh - 2 * var(--tc-focus-pad)); }
+}
+/* Nut "ve danh sach" o header khung chat - chi can khi man hep (danh sach bi an) VA dang toan man hinh (khong co nav). */
+.tc-inbox-back { display: none; }
+@media (max-width: 799px) {
+  .tc-inbox-focus .tc-inbox-back { display: inline-flex; }
 }
 
 /* Hang Tabs cua DS (Tabs.jsx chi doc, nowrap) khong co overflow rieng - boc trong lop nay de tu cuon ngang
@@ -441,3 +513,432 @@
 .tc-head-title { flex: 1 1 260px; }
 /* Ten doi phuong o header khung chat (InboxPage): basis nho de badge trang thai xuong dong thay vi bop ten. */
 .tc-inbox-name { flex: 1 1 140px; }
+
+/* Nut Google o Dang nhap/Dang ky (features/auth/GoogleAuthButton.tsx): nut vien bo goc giong variant "secondary"
+   cua mobile (nen card, vien --border-brand, chu --brand). Nut Google chinh thuc nam trong suot de len tren
+   de nhan click; hover/focus tren phan tu cha nen dat o day (pseudo-class khong lam duoc qua inline style). */
+.tc-google-btn {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  width: 100%;
+  min-height: var(--control-h-lg);
+  background: var(--surface-card);
+  border: var(--bw-hair) solid var(--border-brand);
+  border-radius: var(--r-lg);
+  color: var(--brand);
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-semibold);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.tc-google-btn:hover { background: var(--surface-card-alt); }
+.tc-google-btn:active { transform: translateY(1px); }
+.tc-google-btn:focus-within { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* ===== Trang chu cong khai (LandingPage.tsx) va trang cho khach (che do khach, 2026-11-12) =====
+   Hover/focus khong lam duoc qua inline style (pseudo-class) nen dat o day, theo 20-design-system.md. */
+
+/* Nut VIEN tren nen teal dam (thanh tren, hero, dai CTA cuoi): Button "secondary" cua DS ve vien --brand-strong
+   tren nen --teal-900 gan nhu vo hinh, nen dung lop rieng voi token on-deep (khong dao mau theo theme). */
+.tc-deep-outline-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  min-height: var(--control-h-lg);
+  padding: 0 var(--sp-6);
+  border: var(--bw) solid var(--on-deep-muted);
+  border-radius: var(--r-lg);
+  color: var(--on-deep);
+  font-size: var(--fs-body-lg);
+  font-weight: var(--fw-bold);
+  text-decoration: none;
+  transition: background var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease), transform var(--dur-fast) var(--ease);
+}
+.tc-deep-outline-btn:hover { background: var(--teal-800); border-color: var(--on-deep); }
+.tc-deep-outline-btn:active { transform: translateY(1px); }
+.tc-deep-outline-btn:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Link chu tren nen teal dam (menu thanh tren, "Dang nhap"). */
+.tc-deep-link {
+  color: var(--on-deep-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease);
+}
+.tc-deep-link:hover { color: var(--on-deep); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px; }
+.tc-deep-link:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--r-sm); }
+
+/* Hang bam duoc trong danh sach (viec vua dang o hero, the "xem viec khong can tai khoan" o man Auth). */
+.tc-row-link {
+  display: flex;
+  text-decoration: none;
+  color: inherit;
+  transition: background var(--dur-fast) var(--ease);
+}
+.tc-row-link:hover { background: var(--bg-sunken); }
+.tc-row-link:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: -3px; }
+
+/* Menu thanh tren trang chu: an duoi 900px (chi con logo + dang nhap/dang ky). */
+.tc-landing-nav { display: none; }
+@media (min-width: 900px) {
+  .tc-landing-nav { display: flex; }
+}
+
+/* Hero: 1 cot; tu 1024px chu ben trai, bang "viec vua dang" ben phai. */
+.tc-landing-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--sp-12);
+  align-items: center;
+}
+@media (min-width: 1024px) {
+  .tc-landing-hero { grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: var(--sp-16); }
+}
+
+/* Luoi tu xep: 5 nhom dich vu, 6 buoc vong doi, cac o an toan. */
+.tc-landing-grid-5 { display: grid; gap: var(--sp-4); grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.tc-landing-grid-3 { display: grid; gap: var(--sp-5); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) {
+  .tc-landing-grid-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (min-width: 1024px) {
+  .tc-landing-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+/* Hai cot can bang (hai vai tro, hai cach thanh toan): 1 cot duoi 900px. */
+.tc-landing-grid-2 { display: grid; gap: var(--sp-6); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 900px) {
+  .tc-landing-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* ===== Header noi, menu, nut ve dau trang, footer trang chu (2026-11-12, tham khao hieu ung pingme.click) =====
+   Doi cho dung DS: khong kinh mo/blur/trong suot, khong animation lap. Chi transition khi doi trang thai (--dur). */
+/* Header trang chu (cap nhat 2026-11-12 theo yeu cau nguoi dung): DINH tren cung khi cuon (sticky) va to sang muc menu theo
+   section nhu pingme.click, nhung la THANH NGANG TRAN MAN HINH chi co vien phan cach o duoi - KHONG bo tron/noi vien thuoc.
+   Cuon qua 24px thi them --shadow-overlay de tach thanh khoi noi dung ben duoi. */
+.tc-landing-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--teal-900);
+  border-bottom: var(--bw) solid var(--teal-700);
+  transition: box-shadow var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+.tc-landing-header.is-scrolled { box-shadow: var(--shadow-overlay); border-bottom-color: var(--teal-600); }
+.tc-landing-header__bar {
+  max-width: var(--container-max);
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+}
+@media (min-width: 768px) {
+  .tc-landing-header__bar { padding: var(--sp-3) var(--sp-8); }
+}
+
+/* Muc menu tren thanh: hover/dang xem = nen vien thuoc teal-800; dang xem them gach chan teal-300. */
+.tc-landing-navlink {
+  padding: var(--sp-2) var(--sp-4);
+  border-radius: var(--r-pill);
+  color: var(--on-deep-muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-bold);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.tc-landing-navlink:hover { background: var(--teal-800); color: var(--on-deep); }
+.tc-landing-navlink.is-active {
+  background: var(--teal-800);
+  color: var(--on-deep);
+  text-decoration: underline;
+  text-decoration-color: var(--teal-300);
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+.tc-landing-navlink:focus-visible,
+.tc-landing-menulink:focus-visible,
+.tc-landing-menu-btn:focus-visible,
+.tc-back-to-top:focus-visible,
+.tc-scroll-cue:focus-visible,
+.tc-footer-link:focus-visible { outline: 3px solid var(--focus-ring); outline-offset: 2px; }
+
+/* Nut mo menu gon - chi duoi 900px (cung moc voi .tc-landing-nav). */
+.tc-landing-menu-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h-sm);
+  height: var(--control-h-sm);
+  border-radius: var(--r-pill);
+  border: var(--bw) solid var(--teal-700);
+  background: transparent;
+  color: var(--on-deep);
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+.tc-landing-menu-btn:hover { background: var(--teal-800); }
+@media (min-width: 900px) {
+  .tc-landing-menu-btn { display: none; }
+}
+/* Menu gon (man hep): dai tran ngang ngay duoi thanh, ngan cach bang vien tren - cung kieu thanh ngang, khong bo tron. */
+.tc-landing-menu {
+  display: flex;
+  flex-direction: column;
+  padding: var(--sp-2) var(--sp-4) var(--sp-4);
+  border-top: var(--bw-hair) solid var(--teal-700);
+  background: var(--teal-900);
+}
+.tc-landing-menulink {
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--r-md);
+  color: var(--on-deep-muted);
+  font-weight: var(--fw-bold);
+  text-decoration: none;
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.tc-landing-menulink:hover,
+.tc-landing-menulink.is-active { background: var(--teal-800); color: var(--on-deep); }
+
+/* Section dich cua menu: chua dung chieu cao header dinh (~80px) khi cuon toi, de header khong che dau section. */
+.tc-anchor { scroll-margin-top: var(--sp-20); }
+
+/* Goi y "keo xuong" duoi hero: nut tron tinh (DS cam nhun lap vo han), hover nen teal-800. */
+.tc-scroll-cue {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sp-10);
+  height: var(--sp-10);
+  border-radius: var(--r-pill);
+  border: var(--bw) solid var(--teal-700);
+  color: var(--on-deep-muted);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease);
+}
+.tc-scroll-cue:hover { background: var(--teal-800); color: var(--on-deep); }
+
+/* Nut ve dau trang: hien/an bang opacity + translateY nho khi doi trang thai. */
+.tc-back-to-top {
+  position: fixed;
+  right: var(--sp-6);
+  bottom: var(--sp-6);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-h);
+  height: var(--control-h);
+  border-radius: var(--r-pill);
+  border: var(--bw) solid var(--border);
+  background: var(--surface-card);
+  color: var(--text-title);
+  box-shadow: var(--shadow-raise);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(var(--sp-2));
+  transition: opacity var(--dur) var(--ease), transform var(--dur) var(--ease), background var(--dur-fast) var(--ease);
+}
+.tc-back-to-top.is-visible { opacity: 1; pointer-events: auto; transform: translateY(0); }
+.tc-back-to-top.is-visible:hover { background: var(--paper-1); }
+.tc-back-to-top.is-visible:active { transform: translateY(1px); }
+
+/* 6 buoc vong doi: icon lon co so thu tu, noi bang net dut giua cac buoc cung hang (tu 1024px, luoi 3 cot). */
+.tc-landing-steps > li { position: relative; }
+@media (min-width: 1024px) {
+  .tc-landing-steps > li:not(:nth-child(3n))::after {
+    content: '';
+    position: absolute;
+    top: var(--sp-8);
+    left: calc(50% + var(--sp-10));
+    right: calc(-50% - var(--sp-5) + var(--sp-10));
+    border-top: var(--bw) dashed var(--border-brand);
+  }
+}
+
+/* Footer: cot thuong hieu rong hon + 3 cot link tu 768px. */
+.tc-footer-grid { display: grid; gap: var(--sp-10); grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 768px) {
+  .tc-footer-grid { grid-template-columns: minmax(0, 1.8fr) repeat(3, minmax(0, 1fr)); }
+}
+.tc-footer-link {
+  color: var(--on-deep-muted);
+  font-size: var(--fs-sm);
+  text-decoration: none;
+  transition: color var(--dur-fast) var(--ease);
+}
+.tc-footer-link:hover { color: var(--on-deep); text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 2px; }
+
+/* ===== Khung "man hinh laptop" boc bang Viec vua dang o hero (2026-11-12, yeu cau nguoi dung: bang dung tro troi, lac que) =====
+   Dung hoan toan bang border/radius/token (khong anh, khong gradient, khong 3D). Than may teal-800 vien teal-600 noi tren nen
+   hero teal-900; man hinh nen --surface-card; de may rong hon man hinh + ranh mo nap. */
+.tc-laptop { position: relative; }
+.tc-laptop__lid {
+  position: relative;
+  padding: var(--sp-6) var(--sp-3) var(--sp-3);
+  background: var(--teal-800);
+  border: var(--bw) solid var(--teal-600);
+  border-bottom: 0;
+  border-radius: var(--r-xl) var(--r-xl) 0 0;
+}
+.tc-laptop__camera {
+  position: absolute;
+  top: var(--sp-2);
+  left: 50%;
+  width: var(--sp-2);
+  height: var(--sp-2);
+  margin-left: calc(var(--sp-1) * -1);
+  border-radius: var(--r-pill);
+  background: var(--teal-600);
+}
+.tc-laptop__screen {
+  background: var(--surface-card);
+  border-radius: var(--r-sm);
+  overflow: hidden;
+}
+.tc-laptop__browserbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--bg-sunken);
+  border-bottom: var(--bw-hair) solid var(--border-subtle);
+}
+.tc-laptop__dot { width: var(--sp-2); height: var(--sp-2); border-radius: var(--r-pill); background: var(--ink-300); }
+.tc-laptop__address {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--r-pill);
+  background: var(--surface-card);
+  border: var(--bw-hair) solid var(--border-subtle);
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tc-laptop__base {
+  position: relative;
+  height: var(--sp-4);
+  margin: 0 calc(var(--sp-3) * -1);
+  background: var(--teal-700);
+  border: var(--bw) solid var(--teal-600);
+  border-radius: var(--r-sm) var(--r-sm) var(--r-xl) var(--r-xl);
+  box-shadow: var(--shadow-overlay);
+}
+@media (min-width: 640px) {
+  .tc-laptop__base { margin: 0 calc(var(--sp-8) * -1); }
+}
+.tc-laptop__notch {
+  position: absolute;
+  top: calc(var(--bw) * -1);
+  left: 50%;
+  width: var(--sp-20);
+  height: var(--sp-2);
+  margin-left: calc(var(--sp-10) * -1);
+  border-radius: 0 0 var(--r-md) var(--r-md);
+  background: var(--teal-800);
+}
+/* Danh sach viec mo dan 1 lan khi du lieu ve (doi trang thai) - --dur-slow ve 0 khi prefers-reduced-motion. */
+.tc-laptop__list { opacity: 0; transition: opacity var(--dur-slow) var(--ease-out); }
+.tc-laptop__list.is-loaded { opacity: 1; }
+/* The noi de len mep may - chi tu 1100px (du cho trong cot/gutter, khong tran ngang). */
+.tc-laptop__chip { display: none; }
+@media (min-width: 1100px) {
+  .tc-laptop__chip {
+    position: absolute;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+    padding: var(--sp-3) var(--sp-4) var(--sp-3) var(--sp-3);
+    background: var(--surface-card);
+    border: var(--bw) solid var(--border);
+    border-radius: var(--r-lg);
+    box-shadow: var(--shadow-overlay);
+  }
+  .tc-laptop__chip--top { top: calc(var(--sp-6) * -1); left: calc(var(--sp-16) * -1); }
+  .tc-laptop__chip--bottom { bottom: calc(var(--sp-8) * -1); right: calc(var(--sp-12) * -1); }
+}
+
+/* Giao dien cuoc goi thoai trong app (features/call/CallHost.tsx, 2026-11-16). Vong song quanh anh dai dien lap lai CHI
+   khi [data-waiting="true"] (dang do chuong / dang goi di / dang ket noi) - cung ngoai le voi LatticeLoader o tren: gan voi
+   vong doi 1 trang thai cho that, noi may xong la dung, khong phai hieu ung trang tri lap vo co (20-design-system.md).
+   Mau doc tu token teal cua DS. prefers-reduced-motion tat han vong song va hieu ung hien vao. */
+@keyframes tc-call-ring {
+  from {
+    transform: scale(1);
+    opacity: 0.5;
+  }
+  to {
+    transform: scale(2);
+    opacity: 0;
+  }
+}
+
+@keyframes tc-call-enter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.tc-call-enter {
+  animation: tc-call-enter var(--dur-slow) var(--ease-out) both;
+}
+
+.tc-call-avatar {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+}
+
+.tc-call-avatar > * {
+  position: relative;
+}
+
+.tc-call-avatar__ring {
+  position: absolute !important;
+  inset: 0;
+  border-radius: 50%;
+  border: 2px solid var(--teal-300);
+  background: var(--teal-300);
+  background: color-mix(in srgb, var(--teal-300) 14%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.tc-call-avatar[data-waiting="true"] .tc-call-avatar__ring {
+  animation: tc-call-ring 2.2s var(--ease-out) infinite;
+}
+
+.tc-call-avatar[data-waiting="true"] .tc-call-avatar__ring:nth-child(2) {
+  animation-delay: 0.73s;
+}
+
+.tc-call-avatar[data-waiting="true"] .tc-call-avatar__ring:nth-child(3) {
+  animation-delay: 1.46s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-call-enter,
+  .tc-call-avatar[data-waiting="true"] .tc-call-avatar__ring {
+    animation: none;
+  }
+}

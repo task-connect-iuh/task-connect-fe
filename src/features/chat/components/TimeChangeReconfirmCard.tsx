@@ -4,6 +4,15 @@ import { formatChatTime } from '../chatFormat.ts'
 
 interface TimeChangeReconfirmCardProps {
   createdAt: string
+  // 'time' = Poster doi gio, 'time-set' = Poster chot gio lan dau (gio cu la "thoa thuan"),
+  // 'price' = Poster tu choi de xuat gia (2026-11-06, cung 1 nut "Van nhan viec").
+  kind?: 'time' | 'time-set' | 'price'
+  // Gia chot da dinh dang neu Tasker tiep tuc (chi dung cho kind='price'), null neu khong co ngan sach.
+  fallbackPriceLabel?: string | null
+  // Ly do THAT SU dang cho Tasker xac nhan (tu don cua Tasker), chi truyen cho tin "can xac nhan" GAN NHAT. Khi co
+  // va the dang pendingResponse thi noi dung the theo day thay vi theo kind: ca gio lan gia -> gop 1 the, 1 ly do da
+  // het thi khong noi sai. null/undefined (Poster, chua tai don) -> dung kind cua tin.
+  reasons?: { time: boolean; price: boolean; timeIsFirstSet: boolean } | null
   newScheduledAtLabel: string | null
   // Con dang cho phan hoi: la tin GAN NHAT khop mau cau nay VA applicationStatus hien tai con
   // la TIME_CHANGED_NEEDS_RECONFIRM (InboxPage.tsx tinh, xem comment tren component).
@@ -28,9 +37,20 @@ interface TimeChangeReconfirmCardProps {
  * LICH SU da duoc xu ly xong tu 1 lan doi gio truoc do.
  */
 export function TimeChangeReconfirmCard({
-  createdAt, newScheduledAtLabel, pendingResponse, canReconfirm, busy, onReconfirm, actionLabel, onAction,
+  createdAt, kind: messageKind = 'time', reasons = null, fallbackPriceLabel = null, newScheduledAtLabel, pendingResponse,
+  canReconfirm, busy, onReconfirm, actionLabel, onAction,
 }: TimeChangeReconfirmCardProps) {
   const showButton = pendingResponse && canReconfirm
+  // Dang cho xac nhan thi theo ly do thuc te cua don; da xu ly xong (lich su) thi theo loai tin goc.
+  let kind: 'time' | 'time-set' | 'price' | 'both' = messageKind
+  if (pendingResponse && reasons) {
+    if (reasons.time && reasons.price) kind = 'both'
+    else if (reasons.time) kind = reasons.timeIsFirstSet ? 'time-set' : 'time'
+    else if (reasons.price) kind = 'price'
+  }
+  const isPrice = kind === 'price'
+  const timeLabel = kind === 'time-set' || (kind === 'both' && reasons?.timeIsFirstSet) ? 'Thời gian làm việc' : 'Thời gian mới'
+  const priceText = <><strong className="tc-num">{fallbackPriceLabel ?? 'theo thoả thuận'}</strong> theo ngân sách đã đăng</>
 
   return (
     <div style={{ display: 'flex', justifyContent: 'center' }}>
@@ -45,13 +65,33 @@ export function TimeChangeReconfirmCard({
         }}
       >
         <div className="flex items-center gap-2" style={{ marginBottom: 'var(--sp-2)' }}>
-          <Icon name="calendar-clock" size={18} style={{ color: 'var(--teal-700)' }} />
-          <span className="tc-label">Poster vừa đổi thời gian mong muốn</span>
+          <Icon name={isPrice ? 'hand-coins' : 'calendar-clock'} size={18} style={{ color: 'var(--teal-700)' }} />
+          <span className="tc-label">
+            {kind === 'both'
+              ? 'Cần bạn xác nhận lại'
+              : isPrice ? 'Người đăng đã từ chối đề xuất giá' : kind === 'time-set' ? 'Người đăng đã chốt thời gian' : 'Người đăng vừa đổi thời gian mong muốn'}
+          </span>
         </div>
-        <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55, margin: 0 }}>
-          Thời gian mới: <strong className="tc-num">{newScheduledAtLabel ?? 'Chưa xác định'}</strong>.
-          {showButton && ' Bấm "Vẫn nhận việc" nếu bạn vẫn làm được, hoặc rút ứng tuyển nếu giờ mới không phù hợp.'}
-        </p>
+        {kind === 'both' ? (
+          <>
+            <ul style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55, margin: 0, paddingLeft: 'var(--sp-5)' }}>
+              <li>{timeLabel}: <strong className="tc-num">{newScheduledAtLabel ?? 'Chưa xác định'}</strong></li>
+              <li>Người đăng đã từ chối đề xuất giá, giá chốt là {priceText}</li>
+            </ul>
+          </>
+        ) : (
+          <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55, margin: 0 }}>
+            {isPrice ? (
+              <>
+                Nếu bạn vẫn nhận việc, giá chốt là {priceText}.
+              </>
+            ) : (
+              <>
+                {timeLabel}: <strong className="tc-num">{newScheduledAtLabel ?? 'Chưa xác định'}</strong>.
+              </>
+            )}
+          </p>
+        )}
         <div className="flex items-center gap-3 flex-wrap" style={{ marginTop: 'var(--sp-3)' }}>
           {showButton && (
             <Button size="sm" icon="check" disabled={busy} onClick={onReconfirm}>

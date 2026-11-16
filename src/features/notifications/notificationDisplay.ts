@@ -30,6 +30,7 @@ export const TYPE_ICON: Record<NotificationType, string> = {
   RESCHEDULE_PROPOSAL_CREATED: 'calendar-clock',
   RESCHEDULE_PROPOSAL_ACCEPTED: 'calendar-check',
   RESCHEDULE_PROPOSAL_REJECTED: 'calendar-x',
+  RESCHEDULE_PROPOSAL_EXPIRED: 'calendar-x',
   BOOKING_TASKER_MOVING: 'navigation',
   BOOKING_TASKER_ARRIVED: 'map-pin',
   KYC_APPROVED: 'shield-check',
@@ -41,6 +42,11 @@ export const TYPE_ICON: Record<NotificationType, string> = {
   TASKER_INVITE_DECLINED: 'user-minus',
   EXTRA_COST_SUBMITTED: 'receipt',
   EXTRA_COST_REJECTED: 'receipt',
+  BOOKING_SCHEDULE_REMINDER: 'alarm-clock',
+  TASK_OVERDUE: 'alarm-clock',
+  TASK_OVERDUE_APPLICANT: 'alarm-clock',
+  TASK_EXPIRED: 'clock',
+  TASK_URGENT_NEW: 'zap',
 }
 
 // Moc tien do cua booking gui cho Poster, mo chi tiet viec thay vi khung chat.
@@ -103,7 +109,8 @@ export function resolveTargetPath(item: NotificationItemResponse): string | null
       ? `/viec-cua-toi/${item.taskId}/ung-vien?applicationId=${item.applicationId}`
       : `/viec-cua-toi/${item.taskId}/ung-vien`
   }
-  if (item.type === 'TASK_CLOSED' || item.type === 'TASK_REJECTED_BY_ADMIN') {
+  // TASK_OVERDUE (2026-11-13): Poster nhan nhac "viec da qua gio hen" -> mo chi tiet viec de doi gio/huy.
+  if (item.type === 'TASK_CLOSED' || item.type === 'TASK_REJECTED_BY_ADMIN' || item.type === 'TASK_OVERDUE') {
     return item.taskId ? `/viec-cua-toi/${item.taskId}` : null
   }
   // 2026-10-31 (yeu cau nguoi dung): moc tien do booking mo chi tiet viec thay vi khung chat.
@@ -116,6 +123,8 @@ export function resolveTargetPath(item: NotificationItemResponse): string | null
     || item.type === 'TASK_APPLICATION_REJECTED_BY_ADMIN'
     || item.type === 'TASK_ASSIGNED'
     || item.type === 'TASK_CANCELLED'
+    || item.type === 'TASK_OVERDUE_APPLICANT'
+    || item.type === 'TASK_URGENT_NEW'
   ) {
     return item.taskId ? `/tim-viec/${item.taskId}` : null
   }
@@ -136,6 +145,10 @@ export function resolveTargetPath(item: NotificationItemResponse): string | null
  * allow=['poster'] nen ep 'poster' cung ly do.
  */
 export function resolveTargetRole(item: NotificationItemResponse): Role | null {
+  // 2026-11-04: BE ghi san vai tro nguoi nhan (recipientRole, V100) - uu tien dung, cac nhanh ben duoi
+  // chi con la duong du phong cho dong khong xac dinh duoc vai tro.
+  const recorded = roleFromRecipient(item)
+  if (recorded) return recorded
   // 2026-10-28: KYC/chung chi/loi moi nhan duoc luon gui cho Tasker; loi moi Tasker da phan hoi luon gui cho Poster.
   if (
     item.type === 'KYC_APPROVED'
@@ -152,9 +165,34 @@ export function resolveTargetRole(item: NotificationItemResponse): Role | null {
     || item.type === 'TASK_APPLICATION_REJECTED_BY_ADMIN'
     || item.type === 'TASK_ASSIGNED'
     || item.type === 'TASK_CANCELLED'
+    || item.type === 'TASK_OVERDUE_APPLICANT'
+    || item.type === 'TASK_URGENT_NEW'
     || item.type === 'BOOKING_COMPLETED'
+    || item.type === 'EXTRA_COST_APPROVED'
+    || item.type === 'EXTRA_COST_REJECTED'
+    || item.type === 'PAYMENT_RELEASED'
   ) return 'tasker'
-  if (item.type === 'TASK_REJECTED_BY_ADMIN' || POSTER_BOOKING_TYPES.has(item.type)) return 'poster'
+  // 2026-11-04 (loi nguoi dung bao: dang o vai tro Tasker bam thong bao cua Poster khong mo duoc):
+  // TASK_APPLICATION_CREATED/TASK_TIME_RECONFIRMED/TASK_APPLICATION_WITHDRAWN dieu huong toi
+  // /viec-cua-toi/:taskId/ung-vien (chi allow=['poster']) nhung truoc day roi xuong null -> khong doi
+  // activeRole -> RoleGuard bat ve /dang-nhap. Chieu Poster -> Tasker khong bi vi moi loai cua Tasker
+  // da duoc ep 'tasker' o tren.
+  if (
+    item.type === 'TASK_REJECTED_BY_ADMIN'
+    || item.type === 'TASK_OVERDUE'
+    || item.type === 'TASK_APPLICATION_CREATED'
+    || item.type === 'TASK_TIME_RECONFIRMED'
+    || item.type === 'TASK_APPLICATION_WITHDRAWN'
+    || item.type === 'EXTRA_COST_SUBMITTED'
+    || POSTER_BOOKING_TYPES.has(item.type)
+  ) return 'poster'
+  return null
+}
+
+/** Doi recipientRole cua BE ('POSTER'/'TASKER') sang Role cua FE, null neu dong khong co vai tro. */
+export function roleFromRecipient(item: NotificationItemResponse): Role | null {
+  if (item.recipientRole === 'POSTER') return 'poster'
+  if (item.recipientRole === 'TASKER') return 'tasker'
   return null
 }
 
@@ -190,9 +228,10 @@ export function resolveTargetState(item: NotificationItemResponse): Record<strin
 
 // Nguoi nhan co the la Poster hoac Tasker nen phai hoi vai tro qua chat status. REVIEW_RECEIVED khong
 // kem taskId (xem NotificationFacadeImpl.notifyReviewReceived) nen taskId cung lay tu day.
+// BOOKING_SCHEDULE_REMINDER (2026-11-04) gui ca 2 ben, mo chi tiet viec cua dung ben nhan.
 const ROLE_LOOKUP_TYPES = new Set<NotificationType>([
-  'RESCHEDULE_PROPOSAL_CREATED', 'RESCHEDULE_PROPOSAL_ACCEPTED', 'RESCHEDULE_PROPOSAL_REJECTED',
-  'REVIEW_INVITED', 'REVIEW_RECEIVED',
+  'RESCHEDULE_PROPOSAL_CREATED', 'RESCHEDULE_PROPOSAL_ACCEPTED', 'RESCHEDULE_PROPOSAL_REJECTED', 'RESCHEDULE_PROPOSAL_EXPIRED',
+  'REVIEW_INVITED', 'REVIEW_RECEIVED', 'BOOKING_SCHEDULE_REMINDER',
 ])
 
 /**
@@ -211,6 +250,15 @@ const ROLE_LOOKUP_TYPES = new Set<NotificationType>([
 export async function resolveNotificationTarget(
   item: NotificationItemResponse,
 ): Promise<{ path: string; state: Record<string, unknown>; role: Role | null } | null> {
+  const recorded = roleFromRecipient(item)
+  // 2026-11-04: da biet vai tro tu BE (recipientRole) va co du taskId thi dieu huong thang, khong goi API.
+  if (ROLE_LOOKUP_TYPES.has(item.type) && recorded && item.taskId) {
+    const path = recorded === 'poster' ? `/viec-cua-toi/${item.taskId}` : `/tim-viec/${item.taskId}`
+    return { path, state: recorded === 'tasker' ? { applicationId: item.applicationId } : {}, role: recorded }
+  }
+  if (item.type === 'TASK_CLOSED' && item.taskId && recorded === 'poster') {
+    return { path: `/viec-cua-toi/${item.taskId}`, state: {}, role: 'poster' }
+  }
   if (ROLE_LOOKUP_TYPES.has(item.type) && item.applicationId) {
     try {
       const status = await getApplicationChatStatus(item.applicationId)
@@ -234,7 +282,15 @@ export async function resolveNotificationTarget(
     } catch {
       // Khong tra cuu duoc - coi la Poster o dong duoi.
     }
+    if (recorded === 'tasker') return { path: `/tim-viec/${item.taskId}`, state: {}, role: 'tasker' }
     return { path: `/viec-cua-toi/${item.taskId}`, state: {}, role: 'poster' }
+  }
+  // TASK_EXPIRED (2026-11-13) gui CA 2 ben nhung khong kem applicationId: dung vai tro BE da ghi san
+  // (recipientRole) de mo dung chi tiet viec cua Poster hoac cua Tasker (don cua Tasker luc nay la CANCELLED).
+  if (item.type === 'TASK_EXPIRED' && item.taskId && recorded) {
+    return recorded === 'poster'
+      ? { path: `/viec-cua-toi/${item.taskId}`, state: {}, role: 'poster' }
+      : { path: `/tim-viec/${item.taskId}`, state: {}, role: 'tasker' }
   }
   const path = resolveTargetPath(item)
   if (!path) return null
