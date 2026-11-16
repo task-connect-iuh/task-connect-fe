@@ -152,6 +152,12 @@ export type BookingStatus =
   | 'IN_REWORK'
   | 'REWORK_FAILED'
 
+// Khop dung vn.taskconnect.payment.api.EscrowHoldStatus. Them 2026-11-14 (bao cao nguoi dung):
+// bookingStatus = 'CANCELLED' MOT MINH khong du de biet nguoi dung co bi tru tien hay khong -
+// FAILED la "het han chuyen khoan, chua bao gio co tien vao" con REFUNDED la "da tra tien that,
+// Poster huy lich hen, tien dang duoc hoan ve". FE truoc day noi "Ban chua bi tru tien" cho ca 2.
+export type EscrowHoldStatus = 'PENDING' | 'HELD' | 'RELEASED' | 'REFUNDED' | 'FAILED'
+
 export interface TaskImageUploadUrlResponse {
   uploadUrl: string
   publicUrl: string
@@ -286,11 +292,15 @@ export function refineClarifyingAnswers(originalDescription: string, answers: An
 // Khop dung TaskApplicationStatus/TaskFeedItemResponse/TaskApplicationResponse/MyApplicationResponse
 // o BE - da mo rong tu 4 len 10 gia tri o Round B0-B6 cua module Chat.
 
-// Khop dung vn.taskconnect.task.api.TaskApplicationStatus - 12 gia tri (ACCEPTED/NEEDS_RECONFIRM
+// Khop dung vn.taskconnect.task.api.TaskApplicationStatus - 13 gia tri (ACCEPTED/NEEDS_RECONFIRM
 // la gia tri CU giu tuong thich nguoc, ACCEPTED van con dung lam nhan rieng cho nut "Tu choi"
 // thu cong (khac REJECTED_AUTO cua UC11 he thong tu dong tu choi), NEEDS_RECONFIRM khong con
 // code path nao set nua - xem Javadoc TaskApplicationStatus.java). CANCELLED/
 // TIME_CHANGED_NEEDS_RECONFIRM them cho UC07 (Poster huy/sua viec da dang).
+// INVITE_REVOKED them 2026-11-16 (hop nhat luong "Poster moi Tasker" ve module Task) - Poster tu
+// thu hoi loi moi Tasker chua phan hoi. KHAC INVITE_EXPIRED (tien trinh nen quet het han) va KHAC
+// DECLINED (Tasker tu choi, chan moi lai vinh vien): INVITE_REVOKED KHONG nam trong
+// BLOCKING_APPLICATION_STATUSES ben BE nen Poster van moi lai duoc chinh nguoi do sau nay.
 export type TaskApplicationStatus =
   | 'PENDING'
   | 'ACCEPTED'
@@ -302,6 +312,7 @@ export type TaskApplicationStatus =
   | 'REJECTED_AUTO'
   | 'DECLINED'
   | 'INVITE_EXPIRED'
+  | 'INVITE_REVOKED'
   | 'CANCELLED'
   | 'TIME_CHANGED_NEEDS_RECONFIRM'
 
@@ -398,6 +409,11 @@ export interface TaskApplicationResponse {
   // nguoi nay" khong doi respondedAt, xem ThanhToanTamGiuPage.tsx) - dung field nay truc tiep de
   // dem nguoc.
   escrowExpiresAt: string | null
+  // Trang thai THAT cua escrow hold (them 2026-11-14, bao cao nguoi dung) - chi khac null khi
+  // bookingStatus la PENDING_ESCROW hoac CANCELLED, va luon null voi FEE_ONLY_ESCROW (luong tra
+  // tien mat khong co hold). Bat buoc phai co de phan biet 2 loai CANCELLED: FAILED (het han
+  // thanh toan, Poster KHONG bi tru dong nao) vs REFUNDED (da tra tien, dang duoc hoan ve).
+  escrowStatus: EscrowHoldStatus | null
   // Lich su cac moc dang chu y cua don nay (2026-10-06, yeu cau nguoi dung) - theo thu tu thoi
   // gian tang dan, dung de suy ra banner thong bao nao dang hien tren the ung vien, xem
   // deriveApplicantBanner() o TaskCandidatesPage.tsx.
@@ -691,6 +707,22 @@ export function declineInvite(taskId: string, applicationId: string) {
     method: 'POST',
   })
 }
+
+/**
+ * Poster tu thu hoi mot loi moi Tasker chua phan hoi (INVITED -> INVITE_REVOKED, them
+ * 2026-11-16) - dong luon kenh chat cua loi moi do. KHONG chan moi lai nguoi nay sau nay
+ * (INVITE_REVOKED khong thuoc BLOCKING_APPLICATION_STATUSES ben BE).
+ */
+export function revokeInvite(taskId: string, applicationId: string) {
+  return apiFetch<TaskApplicationResponse>(`/tasks/${taskId}/invitations/${applicationId}/revoke`, {
+    method: 'POST',
+  })
+}
+
+// Ma loi BE khi Poster moi mot nguoi dang co don/loi moi treo cho chinh task nay
+// (ErrorCode.ALREADY_APPLIED) - SuggestedTaskersPanel.tsx bat rieng ma nay de giu nut o trang
+// thai "Đã mời" thay vi tra ve "Mời" (bam lai chi nhan dung loi nay lan nua).
+export const ALREADY_APPLIED_ERROR_CODE = 'TSK-409-ALREADY_APPLIED'
 
 // Khop dung vn.taskconnect.task.api.ChangeType.
 export type ChangeType = 'INITIAL_AGREEMENT' | 'SCOPE_CHANGE'

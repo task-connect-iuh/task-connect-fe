@@ -8,6 +8,8 @@ import type { SuggestedTaskerResponse } from '../../api/matching.ts'
 import type { TaskResponse } from '../../api/tasks.ts'
 import { DialogViewport } from '../../components/DialogViewport.tsx'
 import { useLockBodyScroll } from '../../utils/useLockBodyScroll.ts'
+import { inviteButtonIcon, inviteButtonLabel } from './inviteState.ts'
+import type { InviteState } from './inviteState.ts'
 
 function formatVnd(amount: number) {
   return `${Math.round(amount).toLocaleString('vi-VN')} đ`
@@ -24,8 +26,6 @@ function formatSchedule(task: TaskResponse) {
 function formatDistance(km: number) {
   return `${km.toFixed(1)} km`
 }
-
-type InviteState = 'idle' | 'inviting' | 'invited'
 
 interface SuggestedTaskerDetailDialogProps {
   task: TaskResponse
@@ -70,12 +70,12 @@ export function SuggestedTaskerDetailDialog({
             <Button
               variant="primary"
               size="md"
-              icon={inviteState === 'invited' ? 'check' : 'send'}
+              icon={inviteButtonIcon(inviteState)}
               disabled={dismissed || inviteState !== 'idle'}
               onClick={onInvite}
               style={{ flex: 2 }}
             >
-              {inviteState === 'invited' ? 'Đã mời' : inviteState === 'inviting' ? 'Đang gửi…' : 'Mời làm việc này'}
+              {inviteButtonLabel(inviteState, true)}
             </Button>
           </>
         }

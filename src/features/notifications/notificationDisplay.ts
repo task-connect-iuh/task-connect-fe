@@ -29,6 +29,15 @@ export const TYPE_ICON: Record<NotificationType, string> = {
   RESCHEDULE_PROPOSAL_CREATED: 'calendar-clock',
   RESCHEDULE_PROPOSAL_ACCEPTED: 'calendar-check',
   RESCHEDULE_PROPOSAL_REJECTED: 'calendar-x',
+  BOOKING_CANCELLED_BY_POSTER: 'calendar-x',
+  ESCROW_PAYMENT_EXPIRED: 'clock',
+  // 5 loai cua luong "Poster moi Tasker nhan viec" (2026-11-16) - dung lai mail/thumbs cua cac
+  // nhom san co de khong bia icon moi ngoai bo Lucide dang dung.
+  TASK_INVITE_RECEIVED: 'mail',
+  TASK_INVITE_ACCEPTED: 'user-check',
+  TASK_INVITE_DECLINED: 'user-x',
+  TASK_INVITE_EXPIRED: 'mail-x',
+  TASK_INVITE_REVOKED: 'mail-x',
 }
 
 /**
@@ -63,12 +72,26 @@ export const TYPE_ICON: Record<NotificationType, string> = {
  * nguoi dung: "bam vao thong bao duoc chon hay viec da giao nguoi khac deu nhay sang chi tiet
  * viec") doi tu /tin-nhan/:applicationId sang CHUNG nhom nay - AppliedJobView tu phat hien
  * hasBooking=true va chuyen sang PostAssignmentFlow, khong can qua khung chat truoc nua.
+ * ESCROW_PAYMENT_EXPIRED (them 2026-11-14) dung chung nhom voi TASK_APPLICATION_CREATED - luon gui
+ * cho POSTER, va sau V113 Poster co the bam "Chon nguoi nay" lai chinh ung vien do, nen phai mo
+ * dung the ung vien trong danh sach (?applicationId=) chu khong phai khung chat.
+ * BOOKING_CANCELLED_BY_POSTER (them cung luc - loai nay da ton tai o BE tu lau nhung FE chua tung
+ * khai bao) luon gui cho TASKER, dung chung nhom voi TASK_ASSIGNED: ve /tim-viec/:taskId de
+ * AppliedJobView hien the ket thuc cua don do.
+ * 5 loai TASK_INVITE_* (them 2026-11-16, hop nhat luong "Poster moi Tasker" ve module Task) chia
+ * doi theo nguoi nhan: RECEIVED/EXPIRED/REVOKED gui cho TASKER nen ve /tim-viec/:taskId (nhom
+ * TASK_ASSIGNED) de xem/tra loi dung don INVITED do; ACCEPTED/DECLINED gui cho POSTER nen ve
+ * danh sach ung vien kem ?applicationId= (nhom TASK_APPLICATION_CREATED) - don vua chap nhan
+ * loi moi la 1 ung vien PENDING Poster con phai bam "Chon nguoi nay", dung cho noi can mo.
  */
 export function resolveTargetPath(item: NotificationItemResponse): string | null {
   if (
     item.type === 'TASK_APPLICATION_CREATED'
     || item.type === 'TASK_TIME_RECONFIRMED'
     || item.type === 'TASK_APPLICATION_WITHDRAWN'
+    || item.type === 'ESCROW_PAYMENT_EXPIRED'
+    || item.type === 'TASK_INVITE_ACCEPTED'
+    || item.type === 'TASK_INVITE_DECLINED'
   ) {
     if (!item.taskId) return null
     // Mo dung 1 the ung vien vua ung tuyen/xac nhan lai (bao cao nguoi dung) thay vi ca danh
@@ -87,6 +110,10 @@ export function resolveTargetPath(item: NotificationItemResponse): string | null
     || item.type === 'TASK_APPLICATION_REJECTED_BY_ADMIN'
     || item.type === 'TASK_ASSIGNED'
     || item.type === 'TASK_CANCELLED'
+    || item.type === 'BOOKING_CANCELLED_BY_POSTER'
+    || item.type === 'TASK_INVITE_RECEIVED'
+    || item.type === 'TASK_INVITE_EXPIRED'
+    || item.type === 'TASK_INVITE_REVOKED'
   ) {
     return item.taskId ? `/tim-viec/${item.taskId}` : null
   }
@@ -104,7 +131,9 @@ export function resolveTargetPath(item: NotificationItemResponse): string | null
  * Mo rong cung ngay: TASK_APPLICATION_REJECTED/TASK_APPLICATION_REJECTED_AUTO/
  * TASK_APPLICATION_REJECTED_BY_ADMIN/TASK_ASSIGNED/TASK_CANCELLED cung luon gui cho Tasker (ep
  * 'tasker') - TASK_REJECTED_BY_ADMIN nguoc lai luon gui cho Poster, /viec-cua-toi/:taskId chi
- * allow=['poster'] nen ep 'poster' cung ly do.
+ * allow=['poster'] nen ep 'poster' cung ly do. Mo rong 2026-11-14:
+ * BOOKING_CANCELLED_BY_POSTER ep 'tasker', ESCROW_PAYMENT_EXPIRED ep 'poster' (route
+ * /viec-cua-toi/:taskId/ung-vien chi allow=['poster']).
  */
 export function resolveTargetRole(item: NotificationItemResponse): Role | null {
   if (
@@ -114,8 +143,17 @@ export function resolveTargetRole(item: NotificationItemResponse): Role | null {
     || item.type === 'TASK_APPLICATION_REJECTED_BY_ADMIN'
     || item.type === 'TASK_ASSIGNED'
     || item.type === 'TASK_CANCELLED'
+    || item.type === 'BOOKING_CANCELLED_BY_POSTER'
+    || item.type === 'TASK_INVITE_RECEIVED'
+    || item.type === 'TASK_INVITE_EXPIRED'
+    || item.type === 'TASK_INVITE_REVOKED'
   ) return 'tasker'
-  if (item.type === 'TASK_REJECTED_BY_ADMIN') return 'poster'
+  if (
+    item.type === 'TASK_REJECTED_BY_ADMIN'
+    || item.type === 'ESCROW_PAYMENT_EXPIRED'
+    || item.type === 'TASK_INVITE_ACCEPTED'
+    || item.type === 'TASK_INVITE_DECLINED'
+  ) return 'poster'
   return null
 }
 
@@ -134,6 +172,13 @@ export function resolveTargetRole(item: NotificationItemResponse): Role | null {
  * -> myApp = null -> trang roi xuong nhanh form ung tuyen, goi getFeedTask() cho 1 task da
  * ASSIGNED (khong con OPEN) -> 404 -> "Khong tim thay viec nay". Truyen thang applicationId buoc
  * trang tim DUNG don do bang .find(), bo qua hoan toan buoc loc trang thai nay.
+ * BOOKING_CANCELLED_BY_POSTER (them 2026-11-14) can { applicationId } cung ly do do - sau khi
+ * booking bi huy, don cua Tasker khong con la don "dang active moi nhat" cua task nua.
+ * ESCROW_PAYMENT_EXPIRED KHONG can key nay: no di duong ?applicationId= tren query string
+ * (/viec-cua-toi/:taskId/ung-vien), xem resolveTargetPath().
+ * TASK_INVITE_RECEIVED/EXPIRED/REVOKED (them 2026-11-16) can { applicationId } cung ly do nhu
+ * nhom tren: don INVITED/INVITE_EXPIRED/INVITE_REVOKED khong phai don "dang active moi nhat" cua
+ * task nen phai chi dinh dung don. ACCEPTED/DECLINED di query string giong ESCROW_PAYMENT_EXPIRED.
  */
 export function resolveTargetState(item: NotificationItemResponse): Record<string, unknown> {
   if (
@@ -142,6 +187,10 @@ export function resolveTargetState(item: NotificationItemResponse): Record<strin
     || item.type === 'TASK_APPLICATION_REJECTED_AUTO'
     || item.type === 'TASK_APPLICATION_REJECTED_BY_ADMIN'
     || item.type === 'TASK_ASSIGNED'
+    || item.type === 'BOOKING_CANCELLED_BY_POSTER'
+    || item.type === 'TASK_INVITE_RECEIVED'
+    || item.type === 'TASK_INVITE_EXPIRED'
+    || item.type === 'TASK_INVITE_REVOKED'
   ) {
     return { applicationId: item.applicationId }
   }

@@ -1,12 +1,12 @@
 import { apiFetch } from './client.ts'
 import type { KycStatus } from './users.ts'
-import type { TaskStatus } from './tasks.ts'
 
-// Khop dung DTO/enum cua module Matching (backend) - vn.taskconnect.matching.api. UC09 mo
-// rong: ngoai viec Tasker tu ung tuyen (task_applications, xem api/tasks.ts), Poster gio con
-// duoc AI goi y va CHU DONG moi mot Tasker cu the (moi loi song song, doc lap voi
-// TaskApplicationStatus). Xem plan kind-zooming-bumblebee.md.
-export type TaskerInviteStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED'
+// Khop dung DTO cua module Matching (backend) - vn.taskconnect.matching.api. Tu 2026-11-16
+// (quyet dinh nguoi dung, hop nhat luong moi) module nay CHI con mot viec duy nhat: AI goi y
+// Tasker cho 1 cong viec. Phan "Poster moi Tasker" truoc day nam o day (matching_tasker_invites,
+// POST /tasks/{id}/invites) da bi xoa het ca FE lan BE - loi moi gio la mot dong
+// task_applications status INVITED, goi qua inviteTasker()/acceptInvite()/declineInvite()/
+// revokeInvite() trong api/tasks.ts. Xem docs/PROGRESS-AI-MATCHING-MODULE.md muc "Hop nhat luong moi".
 
 // Khop SuggestedTaskerResponse.java - toi da 10 Tasker phu hop nhat cho 1 Task, backend DA sap
 // xep tot->kem san. FE PHAI giu nguyen thu tu tra ve, khong tu sap xep lai, khong cat bot con 3.
@@ -29,18 +29,6 @@ export interface SuggestedTaskerResponse {
   completedJobsNearby: number
 }
 
-// Khop TaskerInviteResponse.java - khong co taskId (nguoi goi da biet tu tham so ham), co kem
-// san taskerName/taskerAvatarUrl de hien thi ngay khong can goi them API.
-export interface TaskerInviteResponse {
-  id: string
-  taskerId: string
-  taskerName: string | null
-  taskerAvatarUrl: string | null
-  status: TaskerInviteStatus
-  createdAt: string
-  respondedAt: string | null
-}
-
 /**
  * Poster xem danh sach Tasker AI goi y cho 1 cong viec cua chinh minh (UC09).
  * @param expand true khi Poster bam "Xem thêm" (SuggestedTaskersPanel.tsx) - backend mo rong
@@ -48,51 +36,4 @@ export interface TaskerInviteResponse {
  */
 export function getSuggestedTaskers(taskId: string, expand = false) {
   return apiFetch<SuggestedTaskerResponse[]>(`/tasks/${taskId}/suggested-taskers${expand ? '?expand=true' : ''}`)
-}
-
-/** Poster chu dong moi 1 Tasker cu the lam viec nay - doc lap voi luong Tasker tu ung tuyen (applyToTask). */
-export function createInvite(taskId: string, taskerId: string) {
-  return apiFetch<TaskerInviteResponse>(`/tasks/${taskId}/invites`, { method: 'POST', body: { taskerId } })
-}
-
-/** Toan bo loi moi (moi trang thai) Poster da gui cho 1 cong viec - dung de seed lai trang thai nut "Mời" khi vao lai trang gợi ý (SuggestedTaskersPanel.tsx). */
-export function getTaskInvites(taskId: string) {
-  return apiFetch<TaskerInviteResponse[]>(`/tasks/${taskId}/invites`)
-}
-
-/** Tasker chap nhan 1 loi moi minh nhan duoc. */
-export function acceptInvite(taskId: string, inviteId: string) {
-  return apiFetch<TaskerInviteResponse>(`/tasks/${taskId}/invites/${inviteId}/accept`, { method: 'POST' })
-}
-
-/** Tasker tu choi 1 loi moi minh nhan duoc. */
-export function declineInvite(taskId: string, inviteId: string) {
-  return apiFetch<TaskerInviteResponse>(`/tasks/${taskId}/invites/${inviteId}/decline`, { method: 'POST' })
-}
-
-// Khop MyInviteResponse.java (module Matching) - phong theo MyApplicationResponse (api/tasks.ts)
-// nhung nguon la matching_tasker_invites thay vi task_applications. taskImageUrls luon rong o
-// vong nay (backend chua lo anh Task cho man hinh phu nay, xem Javadoc MyInviteResponse.java).
-export interface MyInviteResponse {
-  inviteId: string
-  status: TaskerInviteStatus
-  createdAt: string
-  respondedAt: string | null
-  taskId: string
-  taskTitle: string
-  taskAddressText: string
-  taskLat: number
-  taskLng: number
-  taskBudgetAmount: number | null
-  taskScheduledAt: string | null
-  taskStatus: TaskStatus
-  categoryId: string
-  categoryName: string
-  posterName: string | null
-  taskImageUrls: string[]
-}
-
-/** Toan bo loi moi (moi trang thai) ma chinh Tasker dang dang nhap da nhan duoc. */
-export function getMyInvites() {
-  return apiFetch<MyInviteResponse[]>('/tasks/invites/mine')
 }

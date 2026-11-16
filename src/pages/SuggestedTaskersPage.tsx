@@ -87,7 +87,7 @@ interface TaskPickerProps {
  * Danh sách việc đang OPEN của Poster để chọn xem gợi ý Tasker - gợi ý AI luôn gắn với 1 Task
  * cụ thể (khoảng cách/giá/lịch rảnh so với đúng việc đó), không có trang "gợi ý chung" cho mọi
  * việc cùng lúc. Chỉ liệt kê OPEN (ASSIGNED đã có Tasker, mời thêm không còn ý nghĩa - cùng
- * điều kiện với nút trong MyTasksPage.tsx và TaskerInviteService.create() ở backend).
+ * điều kiện với nút trong MyTasksPage.tsx và TaskApplicationService.invite() ở backend).
  */
 function TaskPicker({ onPick }: TaskPickerProps) {
   const navigate = useNavigate()

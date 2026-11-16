@@ -36,7 +36,7 @@ export function PlatformFeeObligationBanner() {
         ? `Bạn đang quá hạn nộp phí nền tảng (${formatVnd(totalAmount)})`
         : `Bạn cần nộp phí nền tảng ${formatVnd(totalAmount)} cho ${obligations.length > 1 ? `${obligations.length} việc` : '1 việc'}`}
       action={nearest.taskId && (
-        <Button size="sm" variant="secondary" onClick={() => navigate(`/viec-cua-toi/${nearest.taskId}`)}>
+        <Button size="sm" variant="secondary" onClick={() => navigate(`/tim-viec/${nearest.taskId}`)}>
           Xem và thanh toán
         </Button>
       )}

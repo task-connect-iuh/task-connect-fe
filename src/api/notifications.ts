@@ -10,6 +10,14 @@ export type NotificationType =
   | 'TASK_APPLICATION_REJECTED' | 'TASK_APPLICATION_REJECTED_AUTO' | 'TASK_REJECTED_BY_ADMIN'
   | 'TASK_APPLICATION_REJECTED_BY_ADMIN'
   | 'RESCHEDULE_PROPOSAL_CREATED' | 'RESCHEDULE_PROPOSAL_ACCEPTED' | 'RESCHEDULE_PROPOSAL_REJECTED'
+  // BOOKING_CANCELLED_BY_POSTER da co o BE tu lau nhung FE chua tung khai bao (TYPE_ICON[type] ra
+  // undefined -> Icon khong ve duoc). ESCROW_PAYMENT_EXPIRED moi (2026-11-14) - het han chuyen
+  // khoan giu tien, bao cho Poster.
+  | 'BOOKING_CANCELLED_BY_POSTER' | 'ESCROW_PAYMENT_EXPIRED'
+  // 5 loai cua luong "Poster moi Tasker nhan viec" (hop nhat ve module Task 2026-11-16) -
+  // RECEIVED/EXPIRED/REVOKED bao cho Tasker duoc moi, ACCEPTED/DECLINED bao lai cho Poster.
+  | 'TASK_INVITE_RECEIVED' | 'TASK_INVITE_ACCEPTED' | 'TASK_INVITE_DECLINED'
+  | 'TASK_INVITE_EXPIRED' | 'TASK_INVITE_REVOKED'
 
 // Khop dung vn.taskconnect.notification.dto.response.NotificationItemResponse.
 export interface NotificationItemResponse {

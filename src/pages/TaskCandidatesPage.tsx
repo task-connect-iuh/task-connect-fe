@@ -53,6 +53,9 @@ export const CANDIDATE_STATUS_LABEL: Record<TaskApplicationStatus, string> = {
   REJECTED_AUTO: 'Đã giao người khác',
   DECLINED: 'Đã từ chối lời mời',
   INVITE_EXPIRED: 'Lời mời đã hết hạn',
+  // Them 2026-11-16 (hop nhat luong moi) - chinh Poster thu hoi loi moi, nen nhan noi ro "bạn"
+  // de phan biet voi INVITE_EXPIRED (he thong tu quet het han) o ngay tren.
+  INVITE_REVOKED: 'Bạn đã thu hồi lời mời',
   // Them cho UC07 (Poster huy/sua viec da dang).
   CANCELLED: 'Công việc đã huỷ',
   TIME_CHANGED_NEEDS_RECONFIRM: 'Chờ xác nhận lại giờ mới',
@@ -68,6 +71,7 @@ export const CANDIDATE_STATUS_TONE: Record<TaskApplicationStatus, 'neutral' | 's
   REJECTED_AUTO: 'neutral',
   DECLINED: 'danger',
   INVITE_EXPIRED: 'neutral',
+  INVITE_REVOKED: 'neutral',
   CANCELLED: 'neutral',
   TIME_CHANGED_NEEDS_RECONFIRM: 'warning',
 }
@@ -85,8 +89,14 @@ const PERSISTENT_EVENT_TYPES = new Set<TaskApplicationEventType>(['TIME_RECONFIR
 // (notificationDisplay.ts) da tro CA TASK_TIME_RECONFIRMED/TASK_APPLICATION_WITHDRAWN ve day tu
 // 2026-10-17 som hon trong ngay - thieu 2 loai nay khien Poster phai F5 moi thay the ung vien cap
 // nhat (vd Tasker vua xac nhan lai gio/vua rut ung tuyen).
+// ESCROW_PAYMENT_EXPIRED them 2026-11-14: het han chuyen khoan giu tien thi booking bi huy, the ung
+// vien doi tu "Cho ban thanh toan" ve trang thai chon duoc lai - khong refresh thi Poster ngoi tren
+// trang nay se thay mai badge "Cho ban thanh toan" cua mot booking da chet.
 const REALTIME_REFRESH_TYPES = new Set<NotificationType>([
   'TASK_APPLICATION_CREATED', 'TASK_TIME_RECONFIRMED', 'TASK_APPLICATION_WITHDRAWN',
+  'ESCROW_PAYMENT_EXPIRED',
+  // Tasker vua tra loi loi moi cua chinh Poster (2026-11-16) - don doi INVITED -> PENDING/DECLINED.
+  'TASK_INVITE_ACCEPTED', 'TASK_INVITE_DECLINED',
 ])
 
 /** 1 dong noi dung cho banner thong bao tren the ung vien - xem deriveApplicantBanner(). */
@@ -189,6 +199,27 @@ interface CandidateCardProps {
   onAcceptProposal?: () => void
   onRejectProposal?: () => void
   onProposePrice?: () => void
+  /**
+   * Thu hoi loi moi dang cho Tasker tra loi (status INVITED) - CHI TaskDetailPage.tsx truyen,
+   * cho khoi "Da moi". Co prop nay thi the hien nut "Thu hoi loi moi" thay cho "Tu choi" (BE
+   * reject() bat buoc status=PENDING nen "Tu choi" voi don INVITED chi de bam vao an loi).
+   */
+  onRevokeInvite?: () => void
+}
+
+/**
+ * "còn 2 giờ 15 phút" tu moc expiresAt BE tra ve - null khi khong co han hoac da qua han (nguoi
+ * goi tu quyet dinh hien gi). KHONG tu tinh han tu so gio nao o FE: nguong invite_expiry_hours
+ * nam trong admin.system_parameters, BE da quy ra expires_at tuyet doi roi.
+ */
+export function formatInviteRemaining(expiresAt: string | null): string | null {
+  if (!expiresAt) return null
+  const remainMinutes = Math.floor((new Date(expiresAt).getTime() - Date.now()) / 60000)
+  if (remainMinutes <= 0) return null
+  const hours = Math.floor(remainMinutes / 60)
+  const minutes = remainMinutes % 60
+  if (hours === 0) return `còn ${minutes} phút`
+  return minutes === 0 ? `còn ${hours} giờ` : `còn ${hours} giờ ${minutes} phút`
 }
 
 /**
@@ -209,6 +240,7 @@ interface CandidateCardProps {
 // nguyen the nay khi task.status === 'OPEN', tranh ve lai cung UI lan thu 2.
 export function CandidateCard({
   candidate, task, busy, onConfirm, onReject, onViewHistory, onAcceptProposal, onRejectProposal, onProposePrice,
+  onRevokeInvite,
 }: CandidateCardProps) {
   const navigate = useNavigate()
   const hasAgreedPrice = candidate.agreedPriceAmount != null
@@ -222,14 +254,33 @@ export function CandidateCard({
   // co gi xay ra, bam lai se an ngay loi ESCROW_PAYMENT_IN_PROGRESS tu BE vi da co 1 PENDING_ESCROW
   // cho task roi (bao cao nguoi dung: roi khoi trang thanh toan xong khong co duong quay lai).
   const isPendingEscrow = candidate.bookingStatus === 'PENDING_ESCROW'
+  // Lan chon truoc da bi huy vi khong chuyen khoan kip han (escrowStatus FAILED, khac REFUNDED la
+  // "da tra tien that roi moi huy"). CO Y KHONG dua vao canConfirm/isSelectableStatus: tu V113
+  // (uq_booking_bookings_alive_application thay cho UNIQUE(application_id)) backend cho phep tao
+  // booking MOI tren cung application, nen chon lai chinh ung vien nay la viec lam duoc that -
+  // chi hien them 1 tag de Poster hieu vi sao lan truoc khong thanh, khong chan nut.
+  const isEscrowExpired = candidate.bookingStatus === 'CANCELLED' && candidate.escrowStatus === 'FAILED'
   const canConfirm = feeBase != null && task.scheduledAt != null && candidate.pendingProposalAmount == null
     && candidate.status === 'PENDING' && task.status === 'OPEN' && !candidate.hasBooking && !isPendingEscrow
   // Ung vien THANG cua UC11 "Chon nguoi nay" giu nguyen status=PENDING (khong chuyen ACCEPTED) -
   // hasBooking moi la tin hieu dung "da duoc chon", nen phai loai rieng khoi isSelectableStatus,
   // neu khong nut "Chon nguoi nay"/"Tu choi" van hien cho ung vien da duoc giao viec (bao cao
   // nguoi dung 2026-09-28). isPendingEscrow loai them (bao cao nguoi dung o tren).
-  const isSelectableStatus = (candidate.status === 'PENDING' || candidate.status === 'INVITED')
-    && !candidate.hasBooking && !isPendingEscrow
+  // SUA 2026-11-16 (hop nhat luong "Poster moi Tasker"): BO 'INVITED' khoi day. Loi moi chua
+  // duoc Tasker tra loi thi khong chon ("Chon nguoi nay" doi hoi status=PENDING, xem canConfirm
+  // ngay tren) va cung khong tu choi duoc (BE reject() bat buoc status=PENDING) - 2 nut do hien
+  // ra chi de bam vao an loi. Hanh dong dung cua Poster luc nay la THU HOI loi moi, nam o khoi
+  // "Da moi" rieng cua TaskDetailPage.tsx (revokeInvite).
+  const isSelectableStatus = candidate.status === 'PENDING' && !candidate.hasBooking && !isPendingEscrow
+  // Loi moi Poster da gui, Tasker chua tra loi (them 2026-11-16 cung dot hop nhat): card van ve
+  // DU khoi thuong luong gia (Alert de xuat dang cho, nut "De xuat gia", "Lich su gia") vi gia
+  // thuong luong duoc NGAY TU LUC con la loi moi - khong phai doi Tasker nhan loi moi moi mac ca
+  // (yeu cau nguoi dung: "giong nhu role tasker thay vi chi hien thi o ben chat"). Rieng "Chon
+  // nguoi nay" van hien nhung DISABLED cho den khi Tasker nhan loi moi (canConfirm doi
+  // status=PENDING, khop guard APPLICATION_NOT_PENDING cua BE confirm()) - hien ra de Poster thay
+  // truoc buoc ke tiep thay vi tuong la phai vao cho khac tim.
+  const isOpenInvite = candidate.status === 'INVITED'
+  const inviteRemaining = isOpenInvite ? formatInviteRemaining(candidate.expiresAt) : null
   // Cung nhom "da roi khoi vong doi" duoc lam toi hon o TaskerJobsPage.tsx (ApplicationRow) -
   // rut ung tuyen, bi Poster tu choi, hoac viec da giao cho Tasker khac (yeu cau nguoi dung).
   const isDimmed = candidate.status === 'WITHDRAWN' || candidate.status === 'REJECTED' || candidate.status === 'REJECTED_AUTO'
@@ -273,6 +324,8 @@ export function CandidateCard({
                 chon" that su. isPendingEscrow xen vao giua - da chon nhung chua tra tien xong. */}
             {isPendingEscrow ? (
               <Badge tone="warning" icon="clock">Chờ bạn thanh toán</Badge>
+            ) : isEscrowExpired ? (
+              <Badge tone="neutral" icon="clock">Lần trước chưa thanh toán kịp</Badge>
             ) : (candidate.hasBooking || (candidate.status !== 'PENDING' && candidate.status !== 'INQUIRING')) && (
               <Badge tone={candidate.hasBooking ? 'success' : CANDIDATE_STATUS_TONE[candidate.status]}>
                 {candidate.hasBooking ? 'Đã chọn' : CANDIDATE_STATUS_LABEL[candidate.status]}
@@ -285,8 +338,17 @@ export function CandidateCard({
               truong hop da hoi them roi moi ung tuyen that (apply-from-inquiry). */}
           <div className="flex items-center gap-1" style={{ marginTop: 4, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
             <Icon name="clock" size={13} />
-            {candidate.status === 'INQUIRING' ? 'Hỏi thêm lúc' : 'Ứng tuyển lúc'} {formatDateTime(candidate.createdAt)}
+            {candidate.status === 'INQUIRING' ? 'Hỏi thêm lúc' : isOpenInvite ? 'Đã mời lúc' : 'Ứng tuyển lúc'} {formatDateTime(candidate.createdAt)}
           </div>
+          {/* Han phan hoi chi co nghia khi loi moi con dang cho - het han thi tien trinh nen cua BE
+              se doi status sang INVITE_EXPIRED, nhung trong khoang giua 2 lan quet, don van con
+              INVITED voi expiresAt da qua: noi thang "Da qua han phan hoi" thay vi hien so am. */}
+          {isOpenInvite && (
+            <div className="flex items-center gap-1" style={{ marginTop: 4, fontSize: 'var(--fs-sm)', color: inviteRemaining ? 'var(--text-muted)' : 'var(--clay-500)' }}>
+              <Icon name="hourglass" size={13} />
+              {inviteRemaining ? `Hạn phản hồi ${inviteRemaining}` : 'Đã quá hạn phản hồi'}
+            </div>
+          )}
         </div>
         <div style={{ flex: '0 0 auto', textAlign: 'right' }}>
           {hasAgreedPrice ? (
@@ -403,18 +465,23 @@ export function CandidateCard({
             </span>
           </div>
         )}
-        {isSelectableStatus && (
+        {(isSelectableStatus || isOpenInvite) && (
           <div className="flex gap-3 flex-wrap items-center">
             <Button icon="user-round-check" disabled={!canConfirm || busy} onClick={onConfirm}>
               {busy ? 'Đang xử lý…' : 'Chọn người này'}
             </Button>
             {!canConfirm && (
               <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                {candidate.pendingProposalAmount != null
-                  ? 'Đang có một đề xuất giá chờ xử lý.'
-                  : task.scheduledAt == null
-                    ? 'Công việc chưa có thời gian mong muốn — sửa công việc để thêm trước khi chọn.'
-                    : 'Chưa có mức nào được hai bên đồng ý.'}
+                {/* Loi moi chua duoc tra loi phai xet TRUOC cac ly do con lai: don INVITED thuong
+                    cung chua co gia nao duoc hai ben dong y, neu de nhanh cuoi tra loi se noi sai
+                    thanh "chua thoa thuan gia" trong khi viec can doi that su la Tasker nhan loi moi. */}
+                {isOpenInvite
+                  ? `${candidate.taskerName ?? 'Tasker'} chưa nhận lời mời — chọn được ngay sau khi họ nhận.`
+                  : candidate.pendingProposalAmount != null
+                    ? 'Đang có một đề xuất giá chờ xử lý.'
+                    : task.scheduledAt == null
+                      ? 'Công việc chưa có thời gian mong muốn — sửa công việc để thêm trước khi chọn.'
+                      : 'Chưa có mức nào được hai bên đồng ý.'}
               </span>
             )}
           </div>
@@ -453,6 +520,14 @@ export function CandidateCard({
           {isSelectableStatus && (
             /* variant danger: vien + chu clay theo dung quy uoc "loi va tu choi" cua DS, dong bo voi nut Tu choi trong khung chat (InboxPage) */
             <Button variant="danger" icon="x" disabled={busy} onClick={onReject} style={{ marginLeft: 'auto' }}>Từ chối</Button>
+          )}
+          {/* Thay cho "Tu choi" o nhanh loi moi: BE reject() bat buoc status=PENDING nen "Tu choi"
+              mot don INVITED chi an loi - hanh dong dung cua Poster luc nay la thu hoi loi moi
+              (revokeInvite, khong chan moi lai nguoi nay sau do). */}
+          {isOpenInvite && onRevokeInvite && (
+            <Button variant="danger" icon="undo-2" disabled={busy} onClick={onRevokeInvite} style={{ marginLeft: 'auto' }}>
+              Thu hồi lời mời
+            </Button>
           )}
         </div>
       </div>
