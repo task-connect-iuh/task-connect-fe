@@ -53,6 +53,11 @@ export const TYPE_ICON: Record<NotificationType, string> = {
   TASK_OVERDUE_APPLICANT: 'alarm-clock',
   TASK_EXPIRED: 'clock',
   TASK_URGENT_NEW: 'zap',
+  // 4 loai cua module Khieu nai (2026-11-17).
+  COMPLAINT_FILED: 'alert-triangle',
+  COMPLAINT_PROPOSAL_RECEIVED: 'handshake',
+  COMPLAINT_PROPOSAL_REJECTED: 'thumbs-down',
+  COMPLAINT_VERDICT_GIVEN: 'gavel',
 }
 
 // Moc tien do cua booking gui cho Poster, mo chi tiet viec thay vi khung chat.
@@ -104,6 +109,16 @@ const POSTER_BOOKING_TYPES = new Set<NotificationType>([
  * loi moi la 1 ung vien PENDING Poster con phai bam "Chon nguoi nay", dung cho noi can mo.
  */
 export function resolveTargetPath(item: NotificationItemResponse): string | null {
+  // 4 loai COMPLAINT_* (2026-11-17) deu kem complaintId - route /khieu-nai/:complaintId allow ca
+  // Poster lan Tasker (xem App.tsx) nen khong can ep vai tro rieng.
+  if (
+    item.type === 'COMPLAINT_FILED'
+    || item.type === 'COMPLAINT_PROPOSAL_RECEIVED'
+    || item.type === 'COMPLAINT_PROPOSAL_REJECTED'
+    || item.type === 'COMPLAINT_VERDICT_GIVEN'
+  ) {
+    return item.complaintId ? `/khieu-nai/${item.complaintId}` : null
+  }
   // 2026-10-28: KYC/chung chi - khong gan voi 1 khung chat nen khong roi xuong duong mac dinh
   // /tin-nhan/:applicationId, quay ve dung man hinh cua Tasker.
   if (item.type === 'KYC_APPROVED' || item.type === 'KYC_REJECTED') return '/xac-thuc-danh-tinh'

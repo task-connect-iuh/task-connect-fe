@@ -26,6 +26,9 @@ export type NotificationType =
   | 'TASK_OVERDUE' | 'TASK_OVERDUE_APPLICANT' | 'TASK_EXPIRED'
   // Co viec gap moi phu hop nang luc, gui Tasker dang bat "Nhan viec gap" (2026-11-15).
   | 'TASK_URGENT_NEW'
+  // 4 loai cua module Khieu nai (2026-11-17): FILED bao Tasker bi khieu nai, PROPOSAL_RECEIVED/
+  // PROPOSAL_REJECTED bao trong luc thuong luong, VERDICT_GIVEN bao ca 2 ben khi Admin ket luan.
+  | 'COMPLAINT_FILED' | 'COMPLAINT_PROPOSAL_RECEIVED' | 'COMPLAINT_PROPOSAL_REJECTED' | 'COMPLAINT_VERDICT_GIVEN'
 
 // Khop dung vn.taskconnect.notification.api.NotificationRecipientRole - vai tro cua nguoi nhan trong giao dich.
 export type NotificationRecipientRole = 'POSTER' | 'TASKER'
@@ -42,6 +45,8 @@ export interface NotificationItemResponse {
   applicationId: string | null
   // Chi khac null cho 3 loai PRICE_PROPOSAL_* - dung de cuon thang toi dung card trong khung chat.
   chatMessageId: string | null
+  // Chi khac null cho 4 loai COMPLAINT_* - dung de dieu huong thang toi /khieu-nai/{id}.
+  complaintId: string | null
   moneyRelated: boolean
   read: boolean
   createdAt: string
