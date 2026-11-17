@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import type { NotificationType } from '../api/notifications.ts'
+import { useNotificationRefresh } from '../features/notifications/useNotificationRefresh.ts'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Avatar } from '@ds/components/core/Avatar'
 import { Badge } from '@ds/components/core/Badge'
@@ -11,14 +13,14 @@ import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
-import { Select } from '@ds/components/forms/Select'
+import { Select } from '../components/Select.tsx'
 import { KycStatus } from '@ds/components/marketplace/KycStatus'
 import { LifecycleTracker } from '@ds/components/marketplace/LifecycleTracker'
 import type { LifecycleStep } from '@ds/components/marketplace/LifecycleTracker'
 import { AppShell } from '../components/AppShell.tsx'
 import { FileDropzone } from '../components/FileDropzone.tsx'
 import { cancelMyKyc, createKycUploadUrl, getMyLatestKyc, getMyLatestKycDetail, submitKyc } from '../api/users.ts'
-import type { Gender, KycDetailResponse, KycStatusResponse } from '../api/users.ts'
+import type { Gender, KycDetailResponse, KycStatus as KycStatusValue, KycStatusResponse } from '../api/users.ts'
 import { ApiError } from '../api/client.ts'
 import { useProfileStore } from '../stores/useProfileStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
@@ -84,11 +86,15 @@ function toKycStatusState(status: KycStatusResponse['status'] | null): 'unverifi
 /**
  * Xac thuc danh tinh (KYC) - UC05, trang rieng. Truoc day gop chung vao dau TaskerSkillsPage
  * (mot muc nav duy nhat) roi tach lai thanh trang/route rieng theo yeu cau tach giao dien -
- * xem AppShell.tsx (nav "kyc") va App.tsx (route "/xac-thuc-danh-tinh"). Logic gate giu dung
+ * xem App.tsx (route "/xac-thuc-danh-tinh") - khong con tab nav rieng, vao tu ProfilePage.tsx
+ * (navValue="profile", xem AppShell.tsx). Logic gate giu dung
  * nhu ban gop truoc do: canSubmit = chua tung nop HOAC REJECTED HOAC CANCELLED (chinh chu tu
  * huy) - khop KycVerificationService o BE. VERIFYING cho huy (cancelMyKyc, khoa pessimistic o
  * BE tranh dua voi Admin duyet/tu choi cung luc). Chi Tasker vao duoc (RoleGuard o App.tsx).
  */
+// Loai push khien trang thai KYC thay doi trong luc Tasker dang mo san man hinh nay (xem useNotificationRefresh).
+const KYC_REFRESH_TYPES = new Set<NotificationType>(['KYC_APPROVED', 'KYC_REJECTED'])
+
 export function KycPage() {
   const profile = useProfileStore((state) => state.profile)
   const [loading, setLoading] = useState(true)
@@ -133,13 +139,26 @@ export function KycPage() {
   const [viewerZoom, setViewerZoom] = useState(1)
   const [viewerRotation, setViewerRotation] = useState(0)
 
-  const refresh = () => {
-    setLoading(true)
+  // Dong bo kycStatus trong useProfileStore sau moi lan doc trang thai (vua nop/huy/duoc duyet) -
+  // AppShell dua vao do de hien cham canh bao tren tab "Hồ sơ", ma store chi tai 1 lan moi phien.
+  const syncProfileKycStatus = (status: KycStatusValue) => {
+    const current = useProfileStore.getState().profile
+    if (current && current.kycStatus !== status) useProfileStore.getState().setProfile({ ...current, kycStatus: status })
+  }
+
+  // silent=true (push realtime khi Admin vua duyet/tu choi) KHONG bat co loading - tranh nhay man hinh
+  // ve trang thai cho va khong dong dialog/form nguoi dung dang mo.
+  const refresh = (silent = false) => {
+    if (!silent) setLoading(true)
     getMyLatestKyc()
-      .then((response) => setLatest(response))
+      .then((response) => {
+        setLatest(response)
+        syncProfileKycStatus(response.status)
+      })
       .catch((error) => {
         if (error instanceof ApiError && error.code === 'USR-404-KYC_NOT_FOUND') {
           setLatest(null)
+          syncProfileKycStatus('NOT_SUBMITTED')
         } else {
           setLoadError(error instanceof ApiError ? error.message : 'Không tải được trạng thái xác thực. Kiểm tra mạng rồi thử lại.')
         }
@@ -148,6 +167,10 @@ export function KycPage() {
   }
 
   useEffect(refresh, [])
+
+  // Admin vua duyet/tu choi KYC luc Tasker dang mo san man hinh nay (WebSocket, xem
+  // useAppShellSocket.ts) - tu lam moi trang thai, khong bat Tasker F5 (2026-10-28).
+  useNotificationRefresh(KYC_REFRESH_TYPES, () => refresh(true))
 
   useEffect(() => {
     if (latest?.status !== 'VERIFIED') return
@@ -281,11 +304,11 @@ export function KycPage() {
   }
 
   return (
-    <AppShell navValue="kyc" title="Xác thực danh tính" subtitle="Bắt buộc trước khi khai báo kỹ năng và nhận việc">
+    <AppShell navValue="profile"title="Xác thực danh tính" subtitle="Bắt buộc trước khi khai báo kỹ năng và nhận việc">
       {loading
         ? null
         : (
-            <div style={{ display: 'grid', gridTemplateColumns: '2.3fr 1fr', gap: 'var(--sp-6)', alignItems: 'start' }}>
+            <div className="tc-cols-main-side" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
               <div className="flex flex-col gap-4">
                 {loadError && <Alert tone="danger" title="Không tải được trạng thái">{loadError}</Alert>}
 
@@ -327,7 +350,7 @@ export function KycPage() {
                     </div>
 
                     <Field label="Ảnh CCCD" hint="Hai mặt, chụp đủ sáng, không loá. Chỉ dùng để xác minh và xử lý khiếu nại.">
-                      <div className="grid gap-4" style={{ gridTemplateColumns: '1fr 1fr' }}>
+                      <div className="tc-cols-2 gap-4">
                         <FileDropzone
                           label="Mặt trước"
                           hint="Kéo ảnh vào đây hoặc bấm để chọn"

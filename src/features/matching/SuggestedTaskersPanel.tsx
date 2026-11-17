@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Alert } from '@ds/components/feedback/Alert'
 import { AISuggestion } from '@ds/components/marketplace/AISuggestion'
-import { Avatar } from '@ds/components/core/Avatar'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { DataRow } from '@ds/components/marketplace/DataRow'
@@ -18,6 +17,7 @@ import {
   BLOCKED_FOR_NEW_INVITE_STATUSES, inviteButtonIcon, inviteButtonLabel,
 } from './inviteState.ts'
 import type { InviteState } from './inviteState.ts'
+import { CounterpartAvatarButton } from '../profile/CounterpartProfileDialog.tsx'
 import { SuggestionsLoading } from './SuggestionsLoading.tsx'
 import { InviteTaskerDialog } from './InviteTaskerDialog.tsx'
 import { SuggestedTaskerDetailDialog } from './SuggestedTaskerDetailDialog.tsx'
@@ -71,7 +71,7 @@ function FeaturedTaskerCard({ tasker, inviteState, onOpenDetail, onInvite, onTog
   return (
     <Card padding="var(--sp-5)" style={{ border: 'var(--bw) solid var(--brand)', display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
       <div className="flex items-start gap-4">
-        <Avatar name={tasker.fullName} src={tasker.avatarUrl ?? undefined} size={56} verified={verified} />
+        <CounterpartAvatarButton accountId={tasker.taskerId} viewerRole="POSTER" name={tasker.fullName} src={tasker.avatarUrl ?? undefined} size={56} verified={verified} />
         <div className="flex-1" style={{ minWidth: 0 }}>
           <strong style={{ fontSize: 'var(--fs-body-lg)', display: 'block' }}>{tasker.fullName}</strong>
           <div className="flex gap-4 flex-wrap" style={{ marginTop: 6, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
@@ -158,7 +158,10 @@ function CompactTaskerCard({ tasker, inviteState, onOpenDetail, onInvite }: Comp
       style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)', cursor: 'pointer' }}
     >
       <div className="flex items-start gap-3">
-        <Avatar name={tasker.fullName} src={tasker.avatarUrl ?? undefined} size={44} verified={verified} />
+        {/* stopPropagation: tranh click avatar (va click ben trong hop thoai ho so, bubble qua React tree) mo them SuggestedTaskerDetailDialog cua the. */}
+        <span style={{ display: 'flex', flex: '0 0 auto' }} onClick={(e) => e.stopPropagation()}>
+          <CounterpartAvatarButton accountId={tasker.taskerId} viewerRole="POSTER" name={tasker.fullName} src={tasker.avatarUrl ?? undefined} size={44} verified={verified} />
+        </span>
         <div className="flex-1" style={{ minWidth: 0 }}>
           <strong style={{ fontSize: 'var(--fs-body)', display: 'block' }}>{tasker.fullName}</strong>
           <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{verifiedLabel(tasker)}</span>

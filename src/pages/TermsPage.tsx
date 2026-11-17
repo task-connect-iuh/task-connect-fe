@@ -11,23 +11,23 @@ const SECTIONS = [
   },
   {
     title: '3. Đặt việc và thanh toán',
-    body: 'Khi Task Poster xác nhận một Tasker, tiền công việc được tạm giữ (escrow) ngay tại thời điểm đặt việc. Số tiền tạm giữ chỉ được giải ngân cho Tasker sau khi Task Poster nghiệm thu, hoặc tự động sau 48 giờ kể từ khi công việc hoàn tất nếu không có khiếu nại. Nền tảng thu phí dịch vụ 8% trên khoản giải ngân cho Tasker.',
+    body: 'Khi Task Poster xác nhận một Tasker, Task Poster chọn một trong hai cách thanh toán. Với cách giữ toàn bộ qua hệ thống, tiền công việc được lưu trên hệ thống (escrow) ngay tại thời điểm đặt việc và chỉ được chuyển cho Tasker sau khi Task Poster xác nhận hoàn tất, hoặc tự động sau 48 giờ kể từ khi công việc hoàn tất nếu không có khiếu nại; nền tảng thu phí dịch vụ 8% trên khoản chuyển cho Tasker. Với cách trả tiền mặt, hai bên tự thanh toán trực tiếp và hệ thống không giữ khoản tiền này; sau khi Task Poster xác nhận hoàn tất, Tasker tự nộp phí dịch vụ cho TaskConnect trong vòng 3 ngày.',
   },
   {
     title: '4. Huỷ việc, khiếu nại và hoàn tiền',
-    body: 'Task Poster có thể huỷ công việc khi chưa được giao cho Tasker. Sau khi công việc hoàn tất, mỗi bên có 48 giờ để gửi khiếu nại trước khi tiền được giải ngân tự động. Quyết định hoàn tiền hoặc giải ngân theo kết quả xử lý khiếu nại của đội ngũ vận hành.',
+    body: 'Task Poster có thể huỷ công việc khi chưa được giao cho Tasker. Sau khi công việc hoàn tất, mỗi bên có 48 giờ để gửi khiếu nại trước khi khoản tiền lưu trên hệ thống được tự động chuyển cho Tasker. Quyết định hoàn tiền hoặc chuyển tiền theo kết quả xử lý khiếu nại của đội ngũ vận hành.',
   },
   {
     title: '5. Xác minh danh tính',
-    body: 'Tasker cần xác minh danh tính bằng CCCD trước khi nhận việc hoặc rút tiền từ ví. Một số nhóm dịch vụ đặc thù (điện lạnh, điện công nghiệp quy mô nhỏ) có thể yêu cầu thêm chứng chỉ chuyên ngành.',
+    body: 'Tasker cần xác minh danh tính bằng CCCD trước khi nhận việc hoặc nhận tiền về tài khoản ngân hàng. Một số nhóm dịch vụ đặc thù (điện lạnh, điện công nghiệp quy mô nhỏ) có thể yêu cầu thêm chứng chỉ chuyên ngành.',
   },
   {
     title: '6. Đánh giá',
-    body: 'Sau khi công việc hoàn tất, hai bên đánh giá lẫn nhau. Đánh giá được công khai khi cả hai bên đã gửi, hoặc tự động công khai sau 14 ngày kể từ lượt gửi đầu tiên.',
+    body: 'Sau khi công việc hoàn tất, hai bên đánh giá lẫn nhau. Đánh giá được công khai khi cả hai bên đã gửi, hoặc khi hết 14 ngày kể từ lúc công việc hoàn tất. Hết thời hạn này, cuộc trò chuyện và công việc được đóng và không thể gửi đánh giá nữa.',
   },
   {
     title: '7. Hành vi bị cấm',
-    body: 'Nghiêm cấm khai báo thông tin sai sự thật, giả mạo hồ sơ hoặc chứng chỉ, thoả thuận thanh toán ngoài nền tảng để né phí dịch vụ, quấy rối hoặc có hành vi không phù hợp với bên còn lại.',
+    body: 'Nghiêm cấm khai báo thông tin sai sự thật, giả mạo hồ sơ hoặc chứng chỉ, thoả thuận thanh toán ngoài nền tảng để né phí dịch vụ (việc chọn cách trả tiền mặt ngay trong nền tảng và nộp phí đúng hạn không thuộc hành vi này), quấy rối hoặc có hành vi không phù hợp với bên còn lại.',
   },
   {
     title: '8. Đình chỉ tài khoản',

@@ -7,9 +7,11 @@ import { Textarea } from '@ds/components/forms/Textarea'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { TimeSelect } from '../../../components/TimeSelect.tsx'
 import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
-import { buildScheduledAtIso, splitScheduledAt, tomorrowDateString } from '../../../utils/taskForm.ts'
+import { buildScheduledAtIso, defaultRescheduleSchedule, isSameMinute, todayDateString } from '../../../utils/taskForm.ts'
 
 interface RescheduleProposalDialogProps {
+  /** Lich hen hien tai cua viec (ISO) - dung de dien san ngay/gio va chan gui khi giu nguyen. */
+  currentScheduledAt?: string | null
   busy: boolean
   onClose: () => void
   onSubmit: (proposedTimeIso: string, note: string) => void
@@ -19,14 +21,16 @@ interface RescheduleProposalDialogProps {
  * Modal "Đề xuất đổi lịch" (UC16 muc 9, chi hien khi task da ASSIGNED - ca 2 phia deu de xuat
  * duoc, khac UC07 Tang 3 chi Poster sua truoc khi ASSIGNED). Dung chung cap ngay/gio +
  * splitScheduledAt/buildScheduledAtIso voi EditTaskDialog.tsx de khong lech quy uoc dinh dang.
- * proposedTime phai o tuong lai (khop @Future tren CreateRescheduleProposalRequest). Tach ra
+ * proposedTime phai o tuong lai (khop @Future tren CreateRescheduleProposalRequest) va phai KHAC
+ * lich hen hien tai (2026-11-13, yeu cau nguoi dung) - ngay/gio mac dinh la lich hen hien tai. Tach ra
  * day tu InboxPage.tsx (2026-10-11) de dung chung duoc o PostAssignmentFlow.tsx (nut "Doi gio"
  * canh nut chat sau khi giao viec) - ca 2 noi deu goi createRescheduleProposal() giong nhau.
  */
-export function RescheduleProposalDialog({ busy, onClose, onSubmit }: RescheduleProposalDialogProps) {
+export function RescheduleProposalDialog({ currentScheduledAt, busy, onClose, onSubmit }: RescheduleProposalDialogProps) {
   useLockBodyScroll(true)
-  const [date, setDate] = useState('')
-  const [time, setTime] = useState(splitScheduledAt(undefined).time)
+  const [initial] = useState(() => defaultRescheduleSchedule(currentScheduledAt))
+  const [date, setDate] = useState(initial.date)
+  const [time, setTime] = useState(initial.time)
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
 
@@ -36,7 +40,12 @@ export function RescheduleProposalDialog({ busy, onClose, onSubmit }: Reschedule
       return
     }
     const iso = buildScheduledAtIso(date, time)
-    if (!iso || new Date(iso).getTime() <= Date.now()) {
+    if (!iso) return
+    if (currentScheduledAt && isSameMinute(iso, currentScheduledAt)) {
+      setError('Bạn đang giữ nguyên giờ hiện tại. Hãy chọn ngày hoặc giờ khác để đề xuất.')
+      return
+    }
+    if (new Date(iso).getTime() <= Date.now()) {
       setError('Thời gian mới phải ở tương lai.')
       return
     }
@@ -51,14 +60,14 @@ export function RescheduleProposalDialog({ busy, onClose, onSubmit }: Reschedule
             <div className="flex items-center gap-2 flex-wrap">
               <Input
                 type="date"
-                min={tomorrowDateString()}
+                min={todayDateString()}
                 value={date}
                 onChange={(e) => { setDate(e.target.value); setError('') }}
                 disabled={busy}
                 error={!!error}
                 style={{ maxWidth: 200 }}
               />
-              <TimeSelect value={time} onChange={setTime} disabled={busy || !date} />
+              <TimeSelect value={time} onChange={(v) => { setTime(v); setError('') }} disabled={busy || !date} />
             </div>
           </Field>
           <Field label="Lời nhắn" hint="Giải thích lý do đổi lịch, đối phương sẽ thấy ngay trong hội thoại.">

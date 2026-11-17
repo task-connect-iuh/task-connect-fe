@@ -27,6 +27,8 @@ interface ExtraCostBatchCardProps {
   onReact: (emoji: string) => void
   onPin: () => void
   onUnpin: () => void
+  // Hoi thoai da dong: chi xem, an het nut Dong y/Tu choi/Thu hoi va cum icon tuong tac.
+  readOnly?: boolean
 }
 
 const STATUS_BADGE: Record<ExtraCostBatchStatus, { tone: 'warning' | 'success' | 'neutral' | 'danger' | 'money'; icon: string; label: string }> = {
@@ -67,7 +69,7 @@ function formatCountdown(deadlineIso: string, now: number): string | null {
  */
 export function ExtraCostBatchCard({
   message, viewerAccountId, busy, onApprove, onReject, onWithdraw, onOpenConfirmPrice, onOpenWithdrawReason,
-  messageActionsBusy, onReply, onReact, onPin, onUnpin,
+  messageActionsBusy, onReply, onReact, onPin, onUnpin, readOnly = false,
 }: ExtraCostBatchCardProps) {
   const [lightbox, setLightbox] = useState<{ gallery: 'photo' | 'receipt'; index: number } | null>(null)
   const [now, setNow] = useState(() => Date.now())
@@ -99,7 +101,7 @@ export function ExtraCostBatchCard({
   const totalMax = batch.items.reduce((s, it) => s + it.maxAmount, 0)
   const confirmedTotal = confirmed ? batch.totalAmount ?? 0 : null
 
-  const quickActions = (
+  const quickActions = readOnly ? null : (
     <MessageActionsRow
       canRecall={false} pinned={pinned} busy={messageActionsBusy}
       onReply={onReply} onRecall={() => {}} onReact={onReact} onPin={onPin} onUnpin={onUnpin}
@@ -207,7 +209,7 @@ export function ExtraCostBatchCard({
             )}
           </div>
         )}
-        {pending && (
+        {pending && !readOnly && (
           <div className="flex gap-2 flex-wrap" style={{ marginTop: 'var(--sp-3)' }}>
             {!mine && (
               <>
@@ -252,7 +254,7 @@ export function ExtraCostBatchCard({
       {!mine && quickActions}
     </div>
     <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start' }}>
-      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} />
+      <ReactionsBar reactions={message.reactions} viewerAccountId={viewerAccountId} onToggle={onReact} readOnly={readOnly} />
     </div>
       {lightbox && (
         <ImageLightbox

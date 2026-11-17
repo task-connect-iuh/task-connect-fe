@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Avatar } from '@ds/components/core/Avatar'
+import { CounterpartAvatarButton } from '../features/profile/CounterpartProfileDialog.tsx'
+import { useTaskerFits } from '../features/profile/useTaskerFits.ts'
 import { Badge } from '@ds/components/core/Badge'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
@@ -11,13 +13,14 @@ import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
-import { LifecycleTracker } from '@ds/components/marketplace/LifecycleTracker'
+import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
+import { JobLifecycleTracker } from '../features/tasks/components/JobLifecycleTracker.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
 import { ImageLightbox } from '../components/ImageLightbox.tsx'
 import {
-  confirmApplication, getExtraCostSummary, getTask, getTaskApplicants, markApplicantsViewed, markTaskViewed,
+  checkCandidateSelectable, confirmApplication, getExtraCostSummary, getTask, getTaskApplicants, markApplicantsViewed, markTaskViewed,
   rejectApplication, revokeInvite,
 } from '../api/tasks.ts'
 import type {
@@ -42,13 +45,15 @@ import { PriceHistoryPanel } from '../features/chat/components/PriceHistoryPanel
 import { CancelTaskDialog } from '../features/tasks/components/CancelTaskDialog.tsx'
 import { EditTaskDialog } from '../features/tasks/components/EditTaskDialog.tsx'
 import { PostAssignmentFlow } from '../features/tasks/components/PostAssignmentFlow.tsx'
+import { isTaskOverdue, overdueNoticeText, useTaskTimingParams } from '../features/tasks/taskTiming.ts'
+import { UrgentBadge } from '../features/tasks/UrgentBadge.tsx'
 import {
   CATEGORY_ICON_BY_NAME, formatBudget, formatDateTime, formatWeekdayTime, isPosterEditable, lifecycleStepFor,
   TASK_STATUS_LABEL, TASK_STATUS_TONE,
 } from './MyTasksPage.tsx'
 import {
   ApplicantNotificationBanner, applicantAttentionTier, CANDIDATE_STATUS_LABEL, CANDIDATE_STATUS_TONE,
-  CandidateCard, ConfirmDialog,
+  CandidateCard, ConfirmDialog, isCandidateEnded,
 } from './TaskCandidatesPage.tsx'
 
 /**
@@ -127,6 +132,7 @@ function ProposePriceDialog({ taskerName, busy, onClose, onSubmit }: ProposePric
               disabled={busy}
               error={!!error}
             />
+            <QuickAmountChips value={amountThousand} onChange={setAmountThousand} disabled={busy} />
           </Field>
           <Field label="Lời nhắn" hint="Giải thích lý do mức giá này, Tasker sẽ thấy ngay.">
             <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} />
@@ -208,9 +214,12 @@ function ClosedInviteRow({ invite }: { invite: TaskApplicationResponse }) {
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>()
   const navigate = useNavigate()
+  const { graceHours } = useTaskTimingParams()
   const lightbox = useImageLightbox()
   const [task, setTask] = useState<TaskResponse | null>(null)
   const [candidates, setCandidates] = useState<TaskApplicationResponse[] | null>(null)
+  // Do khop ky nang cua tung ung vien voi viec nay (1 lan goi), hien o thanh "N% khop ky nang" tren the ung vien.
+  const fits = useTaskerFits(taskId, candidates?.map((c) => c.taskerId))
   const [loadError, setLoadError] = useState('')
   const [processingId, setProcessingId] = useState<string | null>(null)
   const [confirmTarget, setConfirmTarget] = useState<TaskApplicationResponse | null>(null)
@@ -404,6 +413,16 @@ export function TaskDetailPage() {
     'Đã từ chối đề xuất.',
   )
 
+  // Kiem tra trung gio TRUOC khi mo dialog chon phuong thuc: bao toast ngay, khong mo dialog (2026-11-08).
+  const handleSelectCandidate = (candidate: TaskApplicationResponse) => {
+    if (!taskId) return
+    setProcessingId(candidate.id)
+    checkCandidateSelectable(taskId, candidate.id)
+      .then(() => setConfirmTarget(candidate))
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Không kiểm tra được ứng viên này, thử lại sau.'))
+      .finally(() => setProcessingId(null))
+  }
+
   const handleConfirmed = (paymentMethod: PaymentMethod) => {
     if (!taskId || !confirmTarget) return
     const applicationId = confirmTarget.id
@@ -419,9 +438,11 @@ export function TaskDetailPage() {
 
   // "De nghi thap nhat/cao nhat" o the ngan sach (sidebar OPEN) - gia HIEN TAI cua tung ung vien
   // (da chot neu co, khong thi lay de xuat dang cho phan hoi), KHONG tinh ung vien chua co gia
-  // nao (ca agreedPriceAmount lan pendingProposalAmount deu null).
+  // nao (ca agreedPriceAmount lan pendingProposalAmount deu null) va ung vien da roi khoi vong doi
+  // (rut/bi tu choi/het han - xem isCandidateEnded).
   const offerAmounts = useMemo(
     () => (candidates ?? [])
+      .filter((c) => !isCandidateEnded(c))
       .map((c) => c.agreedPriceAmount ?? c.pendingProposalAmount)
       .filter((amount): amount is number => amount != null),
     [candidates],
@@ -493,9 +514,9 @@ export function TaskDetailPage() {
   // doc thang tu pendingProposalAmount/pendingProposalProposedBy da co san, khong can du lieu BE
   // moi. Dung o banner header khoi "Ung vien".
   const pendingTaskerProposalCount = applicants
-    ?.filter((c) => c.pendingProposalAmount != null && c.pendingProposalProposedBy === 'TASKER').length ?? 0
+    ?.filter((c) => !isCandidateEnded(c) && c.pendingProposalAmount != null && c.pendingProposalProposedBy === 'TASKER').length ?? 0
   const winner = candidates?.find((c) => c.hasBooking) ?? null
-  const step = task ? (mockStep ?? lifecycleStepFor(task.status)) : null
+  const step = task ? (mockStep ?? lifecycleStepFor(task.status, task.awaitingCompletionConfirm)) : null
 
   // "Nguoi tung quan tam" (man CANCELLED/REJECTED, them 2026-10-11, yeu cau nguoi dung) - TOAN
   // BO don (ca INQUIRING), khac applicants/inquiries o tren (da tach rieng cho man OPEN). Task
@@ -557,21 +578,38 @@ export function TaskDetailPage() {
 
       {task && (
         <>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-4)', alignItems: 'start' }}>
-            <div className="flex flex-col items-start gap-2" style={{ minWidth: 0 }}>
-              <Badge tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Badge>
-              <h1 style={{ fontSize: 'var(--fs-h2)' }}>{task.title}</h1>
+          <div className="flex flex-wrap items-start justify-between" style={{ gap: 'var(--sp-4)' }}>
+            <div className="tc-head-title flex flex-col items-start gap-2" style={{ minWidth: 0 }}>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Badge tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Badge>
+                {task.status === 'OPEN' && task.urgent && <UrgentBadge />}
+              </div>
+              <h1 style={{ fontSize: 'var(--fs-h2)', textWrap: 'wrap' }}>{task.title}</h1>
             </div>
-            <div className="flex gap-2 justify-end" style={{ flexShrink: 0 }}>
+            <div className="flex flex-wrap gap-2 justify-end" style={{ flexShrink: 0 }}>
               {isPosterEditable(task.status) && (
                 <>
-                  <Button variant="secondary" size="sm" icon="pencil" onClick={() => setEditOpen(true)}>Chỉnh sửa</Button>
-                  <Button variant="danger" size="sm" icon="trash-2" onClick={() => setCancelOpen(true)}>Huỷ việc</Button>
+                  <Button variant="secondary" icon="pencil" onClick={() => setEditOpen(true)}>Chỉnh sửa</Button>
+                  <Button variant="danger" icon="trash-2" onClick={() => setCancelOpen(true)}>Huỷ việc</Button>
                 </>
               )}
-              <Button variant="secondary" size="sm" icon="eye" onClick={() => setInfoOpen(true)}>Xem chi tiết</Button>
+              {/* Sau khi giao viec (2026-11-08, yeu cau nguoi dung): nut nhan tin Tasker nam ke "Xem chi tiet",
+                  khong lap lai o tung stage trong PostAssignmentFlow nua. */}
+              {winner && (task.status === 'ASSIGNED' || task.status === 'COMPLETED' || task.status === 'CLOSED') && (
+                <Button variant="secondary" icon="message-square" onClick={() => navigate(`/tin-nhan/${winner.id}`)}>
+                  Nhắn {winner.taskerName ?? 'Tasker'}
+                </Button>
+              )}
+              <Button variant="secondary" icon="eye" onClick={() => setInfoOpen(true)}>Xem chi tiết</Button>
             </div>
           </div>
+
+          {/* Viec OPEN da qua gio hen (2026-11-13): chua chon duoc Tasker theo gio cu, phai sua gio hen hoac huy truoc khi het an han. */}
+          {task.scheduledAt && isTaskOverdue(task) && (
+            <Alert tone="warning" title="Công việc đã quá giờ hẹn">
+              {overdueNoticeText({ ...task, scheduledAt: task.scheduledAt }, graceHours)}
+            </Alert>
+          )}
 
           <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
             <span className="flex items-center gap-1"><Icon name={CATEGORY_ICON_BY_NAME[task.categoryName] ?? 'wrench'} size={15} />{task.categoryName}</span>
@@ -601,7 +639,7 @@ export function TaskDetailPage() {
 
           {step != null && (
             <div style={{ overflowX: 'auto' }}>
-              <LifecycleTracker current={step} style={{ minWidth: 480 }} />
+              <JobLifecycleTracker current={step} style={{ minWidth: 480 }} />
             </div>
           )}
         </>
@@ -616,7 +654,7 @@ export function TaskDetailPage() {
 
       {task && (
         <div className="flex flex-col gap-5">
-          <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 340px', gap: 'var(--sp-6)', alignItems: 'start' }}>
+          <div className="tc-cols-rail" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
             <div className="flex flex-col gap-5" style={{ minWidth: 0 }}>
               {task.status === 'OPEN' && (
                 <>
@@ -665,9 +703,10 @@ export function TaskDetailPage() {
                             <ApplicantNotificationBanner candidate={candidate} />
                             <CandidateCard
                               candidate={candidate}
+                              fit={fits.get(candidate.taskerId)}
                               task={task}
                               busy={processingId === candidate.id}
-                              onConfirm={() => setConfirmTarget(candidate)}
+                              onConfirm={() => handleSelectCandidate(candidate)}
                               onReject={() => handleReject(candidate)}
                               onViewHistory={() => setHistoryApplicationId(candidate.id)}
                               onAcceptProposal={() => handleAcceptProposal(candidate)}
@@ -740,9 +779,10 @@ export function TaskDetailPage() {
                           <ApplicantNotificationBanner candidate={candidate} />
                           <CandidateCard
                             candidate={candidate}
+                            fit={fits.get(candidate.taskerId)}
                             task={task}
                             busy={processingId === candidate.id}
-                            onConfirm={() => setConfirmTarget(candidate)}
+                            onConfirm={() => handleSelectCandidate(candidate)}
                             onReject={() => handleReject(candidate)}
                             onViewHistory={() => setHistoryApplicationId(candidate.id)}
                             onAcceptProposal={() => handleAcceptProposal(candidate)}
@@ -771,9 +811,10 @@ export function TaskDetailPage() {
                           <ApplicantNotificationBanner candidate={candidate} />
                           <CandidateCard
                             candidate={candidate}
+                            fit={fits.get(candidate.taskerId)}
                             task={task}
                             busy={processingId === candidate.id}
-                            onConfirm={() => setConfirmTarget(candidate)}
+                            onConfirm={() => handleSelectCandidate(candidate)}
                             onReject={() => handleReject(candidate)}
                             onViewHistory={() => setHistoryApplicationId(candidate.id)}
                             onAcceptProposal={() => handleAcceptProposal(candidate)}
@@ -809,7 +850,7 @@ export function TaskDetailPage() {
                       <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-4)' }}>Tasker nhận việc</h2>
                       <div className="flex items-start justify-between gap-4 flex-wrap">
                         <div className="flex items-center gap-3">
-                          <Avatar name={winner.taskerName ?? 'Tasker'} src={winnerProfile?.avatarUrl ?? winner.taskerAvatarUrl ?? undefined} size={56} />
+                          <CounterpartAvatarButton accountId={winner.taskerId} viewerRole="POSTER" name={winner.taskerName ?? 'Tasker'} src={winnerProfile?.avatarUrl ?? winner.taskerAvatarUrl ?? undefined} size={56} />
                           <span style={{ fontSize: 'var(--fs-body)', fontWeight: 'var(--fw-bold)' }}>{winner.taskerName ?? 'Tasker'}</span>
                         </div>
                         {winnerProfile?.phone && (
@@ -860,6 +901,26 @@ export function TaskDetailPage() {
                   do don le truoc day, gom ca ly do + 1 dong thoi gian ngan (dung createdAt/
                   updatedAt that co san, KHONG bia them lich su trang thai chi tiet hon - UC08
                   "theo doi vong doi" day du van de dot sau, xem comment dau file). */}
+              {task.status === 'EXPIRED' && (
+                <Card tone="sunken" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-3)' }}>
+                  <div className="flex items-center gap-2 tc-label">
+                    <Icon name="clock" size={15} />
+                    Việc đã hết hạn
+                  </div>
+                  <strong style={{ fontSize: 'var(--fs-h3)' }}>
+                    Việc tự đóng{task.scheduledAt ? ` vì đã quá giờ hẹn (${formatWeekdayTime(task.scheduledAt)})` : ''} mà chưa chọn người làm
+                  </strong>
+                  <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                    {interestedAppliedCount > 0
+                      ? `${interestedAppliedCount} ứng viên đã được báo việc không còn nhận người, các cuộc trò chuyện chỉ còn để xem lại.`
+                      : 'Chưa có ai ứng tuyển.'} Bạn có thể đăng lại việc này với giờ hẹn mới.
+                  </p>
+                  <Button variant="secondary" icon="file-plus-2" onClick={() => navigate('/dang-viec')} style={{ alignSelf: 'flex-start' }}>
+                    Đăng việc mới
+                  </Button>
+                </Card>
+              )}
+
               {task.status === 'CANCELLED' && (
                 <Card tone="sunken" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
                   <div className="flex items-center gap-2 tc-label">
@@ -870,8 +931,8 @@ export function TaskDetailPage() {
                     <strong style={{ fontSize: 'var(--fs-h3)' }}>Bạn đã huỷ việc lúc {formatDateTime(task.updatedAt)}</strong>
                     <p style={{ margin: 'var(--sp-2) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
                       {interestedAppliedCount > 0
-                        ? `Bạn huỷ khi chưa chọn tasker nên chưa có tiền nào bị tạm giữ. ${interestedAppliedCount} ứng viên đã được báo việc không còn nhận người.`
-                        : 'Bạn huỷ khi chưa chọn tasker nên chưa có tiền nào bị tạm giữ và chưa có ai ứng tuyển.'}
+                        ? `Bạn huỷ khi chưa chọn tasker nên chưa có tiền nào được lưu trên hệ thống. ${interestedAppliedCount} ứng viên đã được báo việc không còn nhận người.`
+                        : 'Bạn huỷ khi chưa chọn tasker nên chưa có tiền nào được lưu trên hệ thống và chưa có ai ứng tuyển.'}
                     </p>
                   </div>
                   {task.cancelReason && <Alert tone="info" title="Lý do huỷ">{task.cancelReason}</Alert>}
@@ -939,7 +1000,7 @@ export function TaskDetailPage() {
                     {formatBudget(task.budgetAmount)}
                   </div>
                   <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                    Ngân sách bạn đưa ra. Ví chưa bị trừ gì — tiền chỉ được tạm giữ khi bạn chọn tasker và chốt giá.
+                    Ngân sách bạn đưa ra. Bạn chưa bị trừ tiền — tiền chỉ được lưu trên hệ thống khi bạn chọn tasker và chốt giá.
                   </p>
                   <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
                   <DataRow label="Đề nghị thấp nhất" value={lowestOffer != null ? formatBudget(lowestOffer) : 'Chưa có'} numeric />
@@ -953,29 +1014,47 @@ export function TaskDetailPage() {
               )}
               {task.status === 'OPEN' && (
                 <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  Phí nền tảng 8% do người nhận việc chịu, trừ khi giải ngân. Bạn trả đúng số tiền đã chốt cộng các khoản phát sinh bạn đồng ý.
+                  Phí nền tảng 8% do người nhận việc chịu, tính trên giá đã chốt. Bạn trả đúng số tiền đã chốt cộng các khoản phát sinh bạn đồng ý.
                 </p>
               )}
 
               {(task.status === 'ASSIGNED' || task.status === 'COMPLETED' || task.status === 'CLOSED') && extraCostSummary && (
                 <>
-                  <Card tone="money" padding="var(--sp-5)">
-                    <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
-                      <Icon name="lock" size={15} />
-                      Tổng bạn phải trả
-                    </div>
-                    <div style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-black)', marginBottom: 'var(--sp-3)' }}>
-                      {formatVnd(extraCostSummary.requiredTotal)}
-                    </div>
-                    <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                      Tiền được giữ đến khi bạn nghiệm thu. Không khoản nào bị trừ trước khi bạn xác nhận hoàn tất.
-                    </p>
-                    <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
-                    <DataRow label="Giá đã chốt · đã tạm giữ" value={formatVnd(extraCostSummary.feeBaseAmount)} numeric />
-                    <DataRow label="Phát sinh đã xác nhận" value={`+${formatVnd(extraCostSummary.confirmedExtraTotal)}`} numeric />
-                    <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', margin: 'var(--sp-3) 0' }} />
-                    <DataRow label="Còn phải trả thêm" value={formatVnd(extraCostSummary.deltaNeeded)} numeric strong />
-                  </Card>
+                  {/* Don tra tien mat (FEE_ONLY_ESCROW) khong giu gi qua he thong - hien the rieng, tranh "da tam giu"/"con phai tra them" sai. */}
+                  {extraCostSummary.paymentMethod === 'FEE_ONLY_ESCROW' ? (
+                    <Card tone="money" padding="var(--sp-5)">
+                      <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
+                        <Icon name="hand-coins" size={15} />
+                        {task.status === 'ASSIGNED' ? 'Bạn sẽ trả' : 'Bạn đã trả'}
+                      </div>
+                      <div style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-black)', marginBottom: 'var(--sp-3)' }}>
+                        {formatVnd(extraCostSummary.requiredTotal)}
+                      </div>
+                      <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        Bạn trả trực tiếp cho tasker khi xong việc, hệ thống không giữ khoản này.
+                      </p>
+                      <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
+                      <DataRow label="Giá đã chốt" value={formatVnd(extraCostSummary.feeBaseAmount)} numeric strong />
+                    </Card>
+                  ) : (
+                    <Card tone="money" padding="var(--sp-5)">
+                      <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
+                        <Icon name="lock" size={15} />
+                        Tổng bạn phải trả
+                      </div>
+                      <div style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-black)', marginBottom: 'var(--sp-3)' }}>
+                        {formatVnd(extraCostSummary.requiredTotal)}
+                      </div>
+                      <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                        Tiền được giữ trên hệ thống đến khi bạn xác nhận hoàn tất. Không khoản nào bị trừ trước đó.
+                      </p>
+                      <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
+                      <DataRow label="Giá đã chốt · đã lưu trên hệ thống" value={formatVnd(extraCostSummary.feeBaseAmount)} numeric />
+                      <DataRow label="Phát sinh đã đồng ý" value={`+${formatVnd(extraCostSummary.confirmedExtraTotal)}`} numeric />
+                      <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', margin: 'var(--sp-3) 0' }} />
+                      <DataRow label="Còn phải trả thêm" value={formatVnd(extraCostSummary.deltaNeeded)} numeric strong />
+                    </Card>
+                  )}
                   <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                     Bạn không trả phí nền tảng. Mọi thay đổi giá đều qua đề xuất trong tin nhắn và cần bạn bấm Đồng ý.
                   </p>
@@ -986,7 +1065,7 @@ export function TaskDetailPage() {
                   duoc truoc khi chon tasker (isPosterEditable: OPEN/PENDING_REVIEW, xem dau file)
                   nen escrow CHAC CHAN chua tung giu dong nao - so lieu 0 o day la that, khong
                   phai placeholder cho tinh toan chua lam. */}
-              {(task.status === 'CANCELLED' || task.status === 'REJECTED') && (
+              {(task.status === 'CANCELLED' || task.status === 'REJECTED' || task.status === 'EXPIRED') && (
                 <Card tone="money" padding="var(--sp-5)">
                   <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
                     <Icon name="wallet" size={15} />
@@ -997,13 +1076,15 @@ export function TaskDetailPage() {
                   </div>
                   <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
                     {task.status === 'CANCELLED'
-                      ? 'Bạn huỷ khi chưa chọn tasker nên ví chưa bị trừ gì.'
-                      : 'Bài chưa được duyệt nên ví chưa bị trừ gì.'}
+                      ? 'Bạn huỷ khi chưa chọn tasker nên chưa bị trừ tiền.'
+                      : task.status === 'EXPIRED'
+                        ? 'Việc hết hạn khi chưa chọn tasker nên chưa bị trừ tiền.'
+                        : 'Bài chưa được duyệt nên chưa bị trừ tiền.'}
                   </p>
                   <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
-                  <DataRow label="Đã tạm giữ" value="0 đ" numeric />
+                  <DataRow label="Đã lưu trên hệ thống" value="0 đ" numeric />
                   {task.status === 'CANCELLED' && <DataRow label="Phí huỷ" value="0 đ" numeric />}
-                  <DataRow label="Hoàn về ví" value="0 đ" numeric strong />
+                  <DataRow label="Hoàn lại" value="0 đ" numeric strong />
                 </Card>
               )}
             </div>
@@ -1016,7 +1097,7 @@ export function TaskDetailPage() {
               dai dien, trang thai, gia de xuat neu co, thoi gian ung tuyen/hoi them) - KHONG goi
               them getPublicProfile cho tung nguoi de lay diem/khoang cach (yeu cau nguoi dung:
               dung du lieu san co, tranh N loi goi API moi lan mo trang). */}
-          {(task.status === 'CANCELLED' || task.status === 'REJECTED') && interestedCandidates.length > 0 && (
+          {(task.status === 'CANCELLED' || task.status === 'REJECTED' || task.status === 'EXPIRED') && interestedCandidates.length > 0 && (
             <div className="flex flex-col gap-4">
               <CandidateSectionHeader
                 title="Người từng quan tâm"
@@ -1046,7 +1127,7 @@ export function TaskDetailPage() {
                           className="flex items-center gap-3"
                           style={{ padding: 'var(--sp-3) 0', borderBottom: 'var(--bw-hair) solid var(--border-subtle)' }}
                         >
-                          <Avatar name={candidate.taskerName ?? 'Tasker'} src={candidate.taskerAvatarUrl ?? undefined} size={40} />
+                          <CounterpartAvatarButton accountId={candidate.taskerId} viewerRole="POSTER" name={candidate.taskerName ?? 'Tasker'} src={candidate.taskerAvatarUrl ?? undefined} size={40} />
                           <div className="flex-1" style={{ minWidth: 0 }}>
                             <div className="flex items-center gap-2 flex-wrap">
                               <strong style={{ fontSize: 'var(--fs-body)' }}>{candidate.taskerName ?? 'Tasker'}</strong>

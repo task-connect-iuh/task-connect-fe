@@ -13,6 +13,7 @@ import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
+import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
@@ -20,6 +21,9 @@ import { Tooltip } from '../components/Tooltip.tsx'
 import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
+import { CounterpartAvatarButton } from '../features/profile/CounterpartProfileDialog.tsx'
+import { BANK_MISSING_HINT, useBankLinked } from '../features/tasker/useBankLinked.ts'
+import { useScheduleConflictGuard } from '../features/tasker/useScheduleConflictGuard.tsx'
 import { ApiError } from '../api/client.ts'
 import {
   acceptPriceProposal,
@@ -29,6 +33,7 @@ import {
   getApplicationChatStatus,
   getInbox,
   getMessages,
+  getPrivateNote,
   markChannelRead,
   pinMessage,
   reactToMessage,
@@ -45,6 +50,7 @@ import type { ChatApplicationStatusResponse, ChatInboxItemResponse, ChatMessageR
 import {
   applyFromInquiry,
   approveExtraCostBatch,
+  checkCandidateSelectable,
   confirmApplication,
   confirmExtraCostPrice,
   getExtraCostSummary,
@@ -85,22 +91,22 @@ import { ExtraCostBatchCard } from '../features/chat/components/ExtraCostBatchCa
 import { PinnedMessagesBar } from '../features/chat/components/PinnedMessagesBar.tsx'
 import { PriceHistoryPanel } from '../features/chat/components/PriceHistoryPanel.tsx'
 import { PriceProposalCard } from '../features/chat/components/PriceProposalCard.tsx'
+import { PrivateNoteCard } from '../features/chat/components/PrivateNoteCard.tsx'
 import { ReplyComposerBar } from '../features/chat/components/ReplyComposerBar.tsx'
 import { RescheduleProposalCard } from '../features/chat/components/RescheduleProposalCard.tsx'
 import { RescheduleProposalDialog } from '../features/chat/components/RescheduleProposalDialog.tsx'
 import { SystemMessageRow } from '../features/chat/components/SystemMessageRow.tsx'
 import { TaskEditDiffDialog } from '../features/tasks/components/TaskEditDiffDialog.tsx'
+import { formatLead, isRescheduleTooLate, isScheduleTooSoon, useTaskTimingParams } from '../features/tasks/taskTiming.ts'
 import { TimeChangeReconfirmCard } from '../features/chat/components/TimeChangeReconfirmCard.tsx'
+import { reconfirmKindOfSystemBody } from '../features/chat/reconfirmMessages.ts'
 import { VoiceRecorderButton } from '../features/chat/components/VoiceRecorderButton.tsx'
 import { useChatSocket } from '../features/chat/useChatSocket.ts'
 import { useExtraCostSocket } from '../features/booking/useExtraCostSocket.ts'
 import { useChatInboxStore } from '../stores/useChatInboxStore.ts'
 
-// LAP LAI dung ChatSystemMessages.TASK_TIME_CHANGED_NEEDS_RECONFIRM (BE) - dung de nhan dien
-// dung SYSTEM message nao can nang cap thanh TimeChangeReconfirmCard thay vi SystemMessageRow
-// phang (khong dua vao refTaskEditId don thuan vi TASK_UPDATED_BY_POSTER cung mang field nay).
-// Sua dong bo neu doi copy o backend, cung nguyen tac voi CLOSED_REASON_LABEL o duoi.
-const TIME_CHANGE_RECONFIRM_BODY = 'Poster vừa đổi thời gian mong muốn. Hãy xác nhận lại nếu bạn vẫn nhận việc này.'
+// Nhan dien SYSTEM message "can Tasker xac nhan lai" (doi gio / chot gio / tu choi gia) de nang cap thanh
+// TimeChangeReconfirmCard thay vi SystemMessageRow phang - khop theo phan dau cau, xem reconfirmMessages.ts.
 
 // Mac dinh khi chua tai xong /system-parameters (hoac loi mang) - khop dung gia tri seed cua
 // "chat_voice_max_duration_seconds" trong V42, chi dung tam thoi de VoiceRecorderButton co
@@ -108,12 +114,25 @@ const TIME_CHANGE_RECONFIRM_BODY = 'Poster vừa đổi thời gian mong muốn.
 // van doc tu API, day chi la fallback hien thi).
 const DEFAULT_VOICE_MAX_DURATION_SECONDS = 300
 
+// Che do chat toan man hinh (2026-11-09, thay nut chevron thu gon header) - nho lua chon qua cac lan vao trang.
+const FOCUS_MODE_STORAGE_KEY = 'tc-inbox-focus-mode'
+
+function readFocusModePreference(): boolean {
+  try {
+    return localStorage.getItem(FOCUS_MODE_STORAGE_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
 // 4 tab dung dinh nghia InboxTab.java (Round B2) - nhan tieng Viet chinh thuc.
-const TAB_CONFIG: { value: InboxTab; label: string }[] = [
+// shortLabel: chi dung o thanh phan doan (segmented) cua che do toan man hinh - cot danh sach hep, 4 nhan day du
+// khong vua 1 hang (2026-11-09); nhan day du van hien qua title/aria-label.
+const TAB_CONFIG: { value: InboxTab; label: string; shortLabel?: string }[] = [
   { value: 'ALL', label: 'Tất cả' },
   { value: 'NEEDS_RESPONSE', label: 'Cần phản hồi' },
   // Nhan dung nguyen tu Javadoc InboxTab.java: "Tat ca / Can phan hoi / Dang thuc hien / Da dong".
-  { value: 'IN_PROGRESS', label: 'Đang thực hiện' },
+  { value: 'IN_PROGRESS', label: 'Đang thực hiện', shortLabel: 'Đang làm' },
   { value: 'CLOSED', label: 'Đã đóng' },
 ]
 
@@ -153,6 +172,8 @@ function closedReasonLabel(applicationStatus: TaskApplicationStatus, taskStatus?
   // dung nguyen chu day du) - badge cha (ThreadListItem/header) khong du rong cho ca cau,
   // bi tran/che mat chu (bao cao nguoi dung 2026-09-22).
   if (taskStatus === 'REJECTED') return 'QTV đã từ chối công việc này'
+  // 2026-11-08: kenh dong khi ca hai ben da danh gia (task CLOSED, ReviewFacadeImpl.submit() - BE).
+  if (taskStatus === 'CLOSED') return 'Công việc đã hoàn tất'
   return CLOSED_REASON_LABEL[applicationStatus] ?? 'Đã đóng'
 }
 
@@ -291,6 +312,7 @@ function PriceProposalDialog({ busy, onClose, onSubmit }: PriceProposalDialogPro
               disabled={busy}
               error={!!error}
             />
+            <QuickAmountChips value={amountThousand} onChange={setAmountThousand} disabled={busy} />
           </Field>
           <Field label="Lời nhắn" hint="Giải thích lý do mức giá này, đối phương sẽ thấy ngay trong hội thoại.">
             <Textarea rows={3} value={note} onChange={(e) => setNote(e.target.value)} disabled={busy} />
@@ -340,7 +362,7 @@ function ThreadListItem({ item, active, onSelect }: ThreadListItemProps) {
             )}
           </div>
           <span className="tc-num" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{formatChatTime(item.lastMessageAt)}</span>
-          {!active && item.unreadCount > 0 && (
+          {!active && item.status !== 'CLOSED' && item.unreadCount > 0 && (
             <span
               className="tc-num"
               style={{
@@ -354,7 +376,15 @@ function ThreadListItem({ item, active, onSelect }: ThreadListItemProps) {
             </span>
           )}
         </div>
-        <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--teal-700)', fontWeight: 'var(--fw-semibold)', display: 'block' }}>
+        {/* Tieu de cong viec toi da 2 dong, qua thi "..." (yeu cau nguoi dung 2026-11-04, giong the viec o TaskerFeedPage.tsx);
+            title= de re chuot xem du. */}
+        <span
+          title={item.taskTitle}
+          style={{
+            fontSize: 'var(--fs-xs)', color: 'var(--teal-700)', fontWeight: 'var(--fw-semibold)',
+            display: '-webkit-box', WebkitBoxOrient: 'vertical', WebkitLineClamp: 2, overflow: 'hidden', overflowWrap: 'anywhere',
+          }}
+        >
           {item.taskTitle}
         </span>
         {item.lastMessagePreview && (
@@ -394,6 +424,11 @@ function ThreadListItem({ item, active, onSelect }: ThreadListItemProps) {
  * polling. UC16.
  */
 export function InboxPage() {
+  // Gio hen toi thieu cach hien tai de chon duoc Tasker (2026-11-13, khop BE TaskScheduleGuard).
+  const { minLeadMinutes, rescheduleLeadMinutes } = useTaskTimingParams()
+  // Ung tuyen tu don hoi them bi BE chan khi chua co ngan hang VERIFIED - chan truoc o day (khung chat chat hep nen chi toast huong dan).
+  const { bankMissing } = useBankLinked()
+  const { guard: guardScheduleConflict, dialog: scheduleConflictDialog } = useScheduleConflictGuard()
   const navigate = useNavigate()
   const location = useLocation()
   const { applicationId: selectedApplicationId } = useParams<{ applicationId?: string }>()
@@ -402,6 +437,14 @@ export function InboxPage() {
 
   const [tab, setTab] = useState<InboxTab>('ALL')
   const [search, setSearch] = useState('')
+  // Toan man hinh: an thanh dieu huong/page header cua AppShell, 3 cot vua khit 1 khung nhin, tab hop thu
+  // thu gon vao dau cot danh sach (giong Messenger) - xem .tc-inbox-focus trong index.css.
+  const [focusMode, setFocusMode] = useState(readFocusModePreference)
+  useEffect(() => {
+    try {
+      localStorage.setItem(FOCUS_MODE_STORAGE_KEY, focusMode ? '1' : '0')
+    } catch { /* trinh duyet chan storage - chi mat phan ghi nho, che do van chay */ }
+  }, [focusMode])
   const [items, setItems] = useState<ChatInboxItemResponse[] | null>(null)
   const [loadError, setLoadError] = useState('')
 
@@ -422,6 +465,9 @@ export function InboxPage() {
   const [proposalBusyId, setProposalBusyId] = useState<string | null>(null)
   const [proposalDialogOpen, setProposalDialogOpen] = useState(false)
   const [historyOpen, setHistoryOpen] = useState(false)
+  // Ghi chu rieng (2026-11-09): nut o hang icon composer mo hop thoai; hasNote chi de hien cham tren nut.
+  const [noteOpen, setNoteOpen] = useState(false)
+  const [hasNote, setHasNote] = useState(false)
   const [proposalSubmitting, setProposalSubmitting] = useState(false)
   const [rescheduleDialogOpen, setRescheduleDialogOpen] = useState(false)
   const [rescheduleSubmitting, setRescheduleSubmitting] = useState(false)
@@ -530,6 +576,18 @@ export function InboxPage() {
       markRead(selectedApplicationId)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedApplicationId])
+
+  // Doi hoi thoai: dong hop thoai ghi chu cu, doc lai co ghi chu hay khong de nut co cham ngay khi chua mo hop thoai.
+  useEffect(() => {
+    setNoteOpen(false)
+    setHasNote(false)
+    if (!selectedApplicationId) return
+    let live = true
+    getPrivateNote(selectedApplicationId)
+      .then((note) => { if (live) setHasNote(note.content.length > 0) })
+      .catch(() => { /* khong cham duoc thi thoi, mo hop thoai se bao loi tai ghi chu */ })
+    return () => { live = false }
   }, [selectedApplicationId])
 
   // Tu mo PriceProposalDialog khi duoc dieu huong toi voi state.openProposalDialog (xem
@@ -647,7 +705,16 @@ export function InboxPage() {
         refreshExtraCostSummary()
       }
     },
-    onInboxPing: refreshInbox,
+    onInboxPing: (ping) => {
+      refreshInbox()
+      // Tin SYSTEM dinh huong rieng cho minh khong di qua topic chung cua kenh (tranh lo cho ben kia) nen
+      // chi bao qua ping - kenh dang mo thi tai lai tin nhan + ngu canh nhu khi nhan 1 SYSTEM message thuong.
+      if (ping.refreshMessages && selectedApplicationId && ping.applicationId === selectedApplicationId) {
+        refreshMessages(selectedApplicationId)
+        refreshTaskContext()
+        refreshExtraCostSummary()
+      }
+    },
   })
 
   const filtered = useMemo(() => {
@@ -664,11 +731,14 @@ export function InboxPage() {
     )
   }, [items, tab, search])
 
-  const tabCounts = useMemo(() => {
+  // So TIN NHAN CHUA DOC cua tung tab (hien o goc tren phai chip, an khi = 0). Hoi thoai CLOSED chi de xem lai
+  // nen khong tinh chua doc - dong bo voi BE ChatService.countUnread va badge trong danh sach.
+  const tabUnreadCounts = useMemo(() => {
     const counts: Record<InboxTab, number> = { ALL: 0, NEEDS_RESPONSE: 0, IN_PROGRESS: 0, CLOSED: 0 }
     for (const item of items ?? []) {
+      if (item.status === 'CLOSED') continue
       for (const config of TAB_CONFIG) {
-        if (matchesTab(config.value, item)) counts[config.value] += 1
+        if (matchesTab(config.value, item)) counts[config.value] += item.unreadCount
       }
     }
     return counts
@@ -684,8 +754,18 @@ export function InboxPage() {
   // hien nut "Van nhan viec" tren TimeChangeReconfirmCard, tranh hien lai nut tren 1 lan doi gio
   // CU da duoc Tasker xac nhan xong tu truoc (xem Javadoc TimeChangeReconfirmCard.tsx).
   const lastTimeChangeReconfirmMessageId = messages
-    ?.filter((m) => m.messageType === 'SYSTEM' && m.body === TIME_CHANGE_RECONFIRM_BODY)
+    ?.filter((m) => {
+      // Chi Tasker thay cac the nay nen Poster khong co "tin gan nhat" nao.
+      return selectedItem?.viewerRole === 'TASKER' && m.messageType === 'SYSTEM' && reconfirmKindOfSystemBody(m.body) != null
+    })
     .at(-1)?.id ?? null
+  // Ly do THAT SU dang cho Tasker xac nhan (doc tu don cua Tasker, lam moi cung taskContext moi khi co SYSTEM
+  // message): the cho nut "Van nhan viec" hien theo day, khong theo loai tin - de khi vua doi gio vua bi tu choi gia
+  // thi gop 1 the, va khi 1 ly do da het (vd 2 ben dong y gia moi) the khong noi sai. null neu la Poster/chua tai.
+  const taskerApplication = taskDetailSource?.role === 'TASKER' ? taskDetailSource.application : null
+  const pendingReconfirmReasons = taskerApplication
+    ? { time: taskerApplication.timeChangePending, price: taskerApplication.priceRejectionPending, timeIsFirstSet: taskerApplication.previousScheduledAt == null }
+    : null
   const channelClosed = selectedItem?.status === 'CLOSED'
   // Hoi thoai CHUA TUNG co kenh (selectedItem null) nhung don/task da o trang thai khong con chat
   // duoc nua - vd task vua bi Admin tu choi hau kiem truoc khi ai gui tin nhan dau tien, hoac 1
@@ -933,20 +1013,32 @@ export function InboxPage() {
   // Cung 1 API voi nut cung ten tren TaskerJobsPage.tsx, chi khac diem goi (tu trong chat).
   const handleReconfirm = () => {
     if (!selectedItem) return
-    runApplicationAction(
-      reconfirmApplication(selectedItem.taskId, selectedItem.applicationId),
-      'Đã xác nhận lại, bạn vẫn nhận việc này.',
-      'Xác nhận thất bại, thử lại sau.',
-    )
+    const { taskId, applicationId } = selectedItem
+    // Canh bao mem neu gio MOI (sau khi Poster doi) trung voi viec da nhan (xem useScheduleConflictGuard).
+    guardScheduleConflict(taskId, () => {
+      runApplicationAction(
+        reconfirmApplication(taskId, applicationId),
+        'Đã xác nhận lại, bạn vẫn nhận việc này.',
+        'Xác nhận thất bại, thử lại sau.',
+      )
+    }, 'reconfirm')
   }
 
   const handleApplyFromInquiry = () => {
     if (!selectedItem) return
-    runApplicationAction(
-      applyFromInquiry(selectedItem.taskId, selectedItem.applicationId),
-      'Đã gửi ứng tuyển.',
-      'Gửi ứng tuyển thất bại, thử lại sau.',
-    )
+    if (bankMissing) {
+      useToastStore.getState().pushToast('danger', 'Bạn cần liên kết tài khoản ngân hàng ở mục Thu nhập trước khi ứng tuyển.')
+      return
+    }
+    const { taskId, applicationId } = selectedItem
+    // Canh bao mem trung gio truoc khi chuyen don INQUIRING -> PENDING (xem useScheduleConflictGuard).
+    guardScheduleConflict(taskId, () => {
+      runApplicationAction(
+        applyFromInquiry(taskId, applicationId),
+        'Đã gửi ứng tuyển.',
+        'Gửi ứng tuyển thất bại, thử lại sau.',
+      )
+    })
   }
 
   const handleRejectCandidate = () => {
@@ -964,14 +1056,22 @@ export function InboxPage() {
   // vao khi dang bi chan se bao toast dung ly do thay vi khong lam gi.
   const handlePosterSelectClick = () => {
     if (canConfirmFromChat) {
-      setPosterConfirmOpen(true)
+      // Kiem tra trung gio TRUOC khi mo dialog chon phuong thuc: bao toast ngay, khong mo dialog (2026-11-08).
+      if (!selectedItem) return
+      setComposerActionBusy(true)
+      checkCandidateSelectable(selectedItem.taskId, selectedItem.applicationId)
+        .then(() => setPosterConfirmOpen(true))
+        .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Không kiểm tra được ứng viên này, thử lại sau.'))
+        .finally(() => setComposerActionBusy(false))
       return
     }
     const message = posterFeeBase == null
       ? 'Chưa có mức giá nào được chốt — thương lượng qua chat trước khi chọn người này.'
       : taskContext?.scheduledAt == null
         ? 'Công việc chưa có thời gian mong muốn — bổ sung trước khi chọn người này.'
-        : 'Đang có một đề xuất giá chờ trả lời — xử lý đề xuất đó trước khi chọn người này.'
+        : scheduleTooSoon
+          ? `Giờ hẹn đã qua hoặc còn chưa tới ${formatLead(minLeadMinutes)} — sửa giờ hẹn của công việc rồi chọn người này.`
+          : 'Đang có một đề xuất giá chờ trả lời — xử lý đề xuất đó trước khi chọn người này.'
     useToastStore.getState().pushToast('danger', message)
   }
 
@@ -1076,7 +1176,7 @@ export function InboxPage() {
   }
 
   /**
-   * Poster bam "Nạp" - KHONG dung runExtraCostAction() (chi toast "thanh cong" roi dung yen) vi
+   * Poster bam "Thanh toán" - KHONG dung runExtraCostAction() (chi toast "thanh cong" roi dung yen) vi
    * topUpExtraCostEscrow() chi tao phien PENDING + lay checkoutUrl, CHUA thu duoc tien that -
    * phai dieu huong sang ThanhToanTamGiuPage.tsx de Poster thanh toan qua PayOS, giong cach
    * PostAssignmentFlow.tsx dang lam (xem docs/PROGRESS-PAYMENT-MODULE.md Checkpoint 10).
@@ -1087,7 +1187,7 @@ export function InboxPage() {
     setExtraCostActionBusyId('top-up')
     topUpExtraCostEscrow(selectedApplicationId)
       .then(() => navigate(`/viec-cua-toi/${taskId}/thanh-toan/${selectedApplicationId}?topup=1`))
-      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Nạp thêm thất bại, thử lại sau.'))
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Thanh toán thất bại, thử lại sau.'))
       .finally(() => setExtraCostActionBusyId(null))
   }
 
@@ -1108,6 +1208,11 @@ export function InboxPage() {
   const platformFeeRate = attachmentLimitParams?.platformFeeRate ?? null
   const isPosterSelectable = selectedItem?.viewerRole === 'POSTER' && !selectedItem.hasBooking
     && (selectedItem.applicationStatus === 'PENDING' || selectedItem.applicationStatus === 'INVITED')
+  // De xuat gia chi con khi viec dang OPEN va chua ai duoc chon (2026-11-08, yeu cau nguoi dung) - sau khi
+  // nhan viec/hoan tat/dong thi khong con thuong luong gia (BE cung chan, xem TaskPriceNegotiationService).
+  // Chua co kenh (noChannelStatus) thi chac chan chua co booking.
+  const chatTaskStatus = selectedItem?.taskStatus ?? noChannelStatus?.taskStatus ?? null
+  const canProposePrice = chatTaskStatus === 'OPEN' && !selectedItem?.hasBooking
   // Badge "Ứng viên" o header chat (yeu cau nguoi dung 2026-10-16) - chi hien cho Poster (Tasker
   // dang chat voi NGUOI DANG VIEC, khong phai ung vien), chi khi task con OPEN (chua ASSIGNED,
   // dung chu "chua assign" cua nguoi dung) va don ung tuyen con dang "mo", chua gan booking nao.
@@ -1122,37 +1227,145 @@ export function InboxPage() {
       || selectedItem.applicationStatus === 'INQUIRING')
   // Yeu cau nguoi dung 2026-09-30: "Chon nguoi nay" bat buoc task phai co scheduledAt - khop
   // dung guard MISSING_SCHEDULED_AT moi them o TaskApplicationService.confirm() (BE).
+  const scheduleTooSoon = isScheduleTooSoon(taskContext?.scheduledAt, minLeadMinutes)
   const canConfirmFromChat = isPosterSelectable && posterFeeBase != null
-    && taskContext?.scheduledAt != null && !pendingPriceProposal
+    && taskContext?.scheduledAt != null && !scheduleTooSoon && !pendingPriceProposal
 
-  return (
-    <AppShell
-      navValue="chat"
-      title="Tin nhắn & chốt giá"
-      subtitle="Hỏi rõ trước, chốt giá sau — mọi lần đổi giá đều là một hành động có ghi nhận"
-      collapsibleHeader
+  // Hang tab cua che do goc (hang rieng tren cung).
+  const tabChips = TAB_CONFIG.map((config) => {
+    const unread = tabUnreadCounts[config.value]
+    return (
+      <span key={config.value} style={{ position: 'relative', display: 'inline-flex' }}>
+        <Chip selected={tab === config.value} onClick={() => setTab(config.value)}>
+          {config.label}
+        </Chip>
+        {unread > 0 && (
+          <span
+            className="tc-num" aria-label={`${unread} tin nhắn chưa đọc`}
+            style={{
+              position: 'absolute', top: -6, right: -6, minWidth: 18, height: 18, padding: '0 5px',
+              borderRadius: 'var(--r-pill)', background: 'var(--brand)', color: 'var(--text-on-brand)',
+              fontSize: 'var(--fs-xs)', fontWeight: 'var(--fw-semibold)', display: 'inline-flex',
+              alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+            }}
+          >
+            {unread > 9 ? '9+' : unread}
+          </span>
+        )}
+      </span>
+    )
+  })
+
+  // Nut "Ghi chu cua ban" (2026-11-09) - dat o hang icon composer, va ca o thanh "hoi thoai da dong" de hoi thoai
+  // da dong van doc/ghi duoc ghi chu. Cham xanh = da co ghi chu.
+  const noteButton = (
+    <span style={{ position: 'relative', display: 'inline-flex' }}>
+      <IconButton
+        icon="notebook-pen" size="sm" variant="ghost"
+        label={hasNote ? 'Ghi chú của bạn (đã có ghi chú)' : 'Ghi chú của bạn'}
+        title="Ghi chú riêng, chỉ mình bạn thấy"
+        onClick={() => setNoteOpen(true)}
+      />
+      {hasNote && (
+        <span
+          aria-hidden="true"
+          style={{
+            position: 'absolute', top: 4, right: 4, width: 7, height: 7, borderRadius: 'var(--r-pill)',
+            background: 'var(--brand)', pointerEvents: 'none',
+          }}
+        />
+      )}
+    </span>
+  )
+
+  // Che do toan man hinh: thanh phan doan 4 o deu nhau tren 1 hang (thay cho hang Chip bi rot 1 tab xuong dong).
+  const tabSegmented = (
+    <div
+      role="tablist" aria-label="Lọc hộp thư"
+      style={{
+        display: 'flex', gap: 2, padding: 3, borderRadius: 'var(--r-md)',
+        background: 'var(--surface-card)', border: 'var(--bw) solid var(--border)',
+      }}
     >
+      {TAB_CONFIG.map((config) => {
+        const selected = tab === config.value
+        const unread = tabUnreadCounts[config.value]
+        return (
+          <button
+            key={config.value}
+            type="button" role="tab" aria-selected={selected}
+            title={config.label} aria-label={unread > 0 ? `${config.label}, ${unread} tin nhắn chưa đọc` : config.label}
+            onClick={() => setTab(config.value)}
+            style={{
+              position: 'relative', flex: '1 1 auto', minWidth: 0, padding: '6px var(--sp-2)',
+              borderRadius: 'var(--r-sm)', border: 'none', cursor: 'pointer', whiteSpace: 'nowrap',
+              fontFamily: 'inherit', fontSize: 'var(--fs-sm)',
+              fontWeight: selected ? 'var(--fw-semibold)' : 'var(--fw-medium)',
+              background: selected ? 'var(--brand-tint-strong)' : 'transparent',
+              color: selected ? 'var(--teal-700)' : 'var(--text-muted)',
+              transition: 'background 120ms ease, color 120ms ease',
+            }}
+          >
+            {config.shortLabel ?? config.label}
+            {unread > 0 && (
+              <span
+                className="tc-num" aria-hidden="true"
+                style={{
+                  position: 'absolute', top: -7, right: -3, minWidth: 16, height: 16, padding: '0 4px',
+                  borderRadius: 'var(--r-pill)', background: 'var(--brand)', color: 'var(--text-on-brand)',
+                  fontSize: 10, fontWeight: 'var(--fw-semibold)', display: 'inline-flex',
+                  alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+                }}
+              >
+                {unread > 9 ? '9+' : unread}
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+
+  const inboxContent = (
+    <>
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
-      <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
-        <span className="tc-label" style={{ marginRight: 'var(--sp-2)' }}>Hộp thư</span>
-        {TAB_CONFIG.map((config) => (
-          <Chip
-            key={config.value}
-            selected={tab === config.value}
-            onClick={() => setTab(config.value)}
-          >
-            {config.label} <span className="tc-num">{tabCounts[config.value]}</span>
-          </Chip>
-        ))}
-      </div>
+      {!focusMode && (
+        <div className="flex flex-wrap items-center gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
+          <span className="tc-label" style={{ marginRight: 'var(--sp-2)' }}>Hộp thư</span>
+          {tabChips}
+        </div>
+      )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '320px minmax(0,1fr) 320px', gap: 'var(--sp-5)', alignItems: 'start' }}>
-        <Card padding="0" style={{ overflow: 'hidden' }}>
-          <div style={{ padding: 'var(--sp-4)', borderBottom: 'var(--bw) solid var(--border)', background: 'var(--bg-sunken)' }}>
+      <div
+        className="tc-cols-inbox"
+        data-has-selection={selectedApplicationId ? 'true' : 'false'}
+        style={{ gap: focusMode ? 'var(--sp-4)' : 'var(--sp-5)', alignItems: 'start' }}
+      >
+        <Card
+          className="tc-inbox-list" padding="0"
+          style={focusMode ? { overflow: 'hidden', display: 'flex', flexDirection: 'column' } : { overflow: 'hidden' }}
+        >
+          <div
+            className="flex flex-col gap-3"
+            style={{ padding: 'var(--sp-4)', borderBottom: 'var(--bw) solid var(--border)', background: 'var(--bg-sunken)' }}
+          >
+            {focusMode && (
+              <div className="flex items-center gap-2">
+                <strong className="flex-1" style={{ fontSize: 'var(--fs-h3)', color: 'var(--text-title)' }}>Tin nhắn</strong>
+                <Tooltip label="Về giao diện gốc" align="end">
+                  <IconButton
+                    icon="minimize-2" label="Thoát toàn màn hình, về giao diện gốc" size="sm" variant="outline"
+                    onClick={() => setFocusMode(false)}
+                  />
+                </Tooltip>
+              </div>
+            )}
             <Input icon="search" placeholder="Tìm theo tên hoặc công việc" value={search} onChange={(e) => setSearch(e.target.value)} />
+            {/* Tab hop thu thu gon vao day thay vi 1 hang rieng tren cung - khong chiem chieu cao khung chat. */}
+            {focusMode && tabSegmented}
           </div>
-          <div style={{ maxHeight: 640, overflowY: 'auto' }}>
+          <div style={focusMode ? { flex: 1, minHeight: 0, overflowY: 'auto' } : { maxHeight: 640, overflowY: 'auto' }}>
             {items == null && !loadError && (
               <p style={{ margin: 0, padding: 'var(--sp-5)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Đang tải…</p>
             )}
@@ -1174,7 +1387,7 @@ export function InboxPage() {
           </div>
         </Card>
 
-        <Card padding="0" style={{ display: 'flex', flexDirection: 'column', height: 720, overflow: 'hidden', minWidth: 0 }}>
+        <Card className="tc-inbox-chat" padding="0" style={{ display: 'flex', flexDirection: 'column', overflow: 'hidden', minWidth: 0 }}>
           {!selectedApplicationId && (
             <div className="flex-1 flex items-center justify-center" style={{ padding: 'var(--sp-8)' }}>
               <EmptyState icon="message-square" title="Chọn một hội thoại để bắt đầu">
@@ -1185,17 +1398,31 @@ export function InboxPage() {
 
           {selectedApplicationId && (
             <div className="flex flex-col flex-1" style={{ minHeight: 0 }}>
-              <div className="flex items-center gap-3" style={{ padding: 'var(--sp-4) var(--sp-5)', borderBottom: 'var(--bw) solid var(--border)', background: 'var(--bg-sunken)' }}>
-                <Avatar
+              <div className="flex flex-wrap items-center gap-3" style={{ padding: 'var(--sp-4) var(--sp-5)', borderBottom: 'var(--bw) solid var(--border)', background: 'var(--bg-sunken)' }}>
+                {/* Khong con nut "quay lai danh sach" o header (yeu cau nguoi dung 2026-11-07) - man hep
+                    (<800px) quay ve danh sach bang tab "Tin nhan" tren thanh dieu huong. Ngoai le: o che do
+                    toan man hinh thanh dieu huong bi an, nen man hep can nut nay (CSS .tc-inbox-back chi
+                    hien <800px trong .tc-inbox-focus). */}
+                {focusMode && (
+                  <span className="tc-inbox-back">
+                    <IconButton icon="arrow-left" label="Về danh sách hội thoại" size="sm" variant="ghost" onClick={() => navigate('/tin-nhan')} />
+                  </span>
+                )}
+                <CounterpartAvatarButton
+                  accountId={selectedItem?.counterpartAccountId ?? noChannelStatus?.counterpartAccountId}
+                  viewerRole={selectedItem?.viewerRole ?? noChannelStatus?.viewerRole}
                   name={selectedItem?.counterpartName ?? noChannelStatus?.counterpartName ?? contactHint?.counterpartName ?? 'Người dùng'}
                   src={(selectedItem?.counterpartAvatarUrl ?? noChannelStatus?.counterpartAvatarUrl ?? contactHint?.counterpartAvatarUrl) ?? undefined}
                   size={36}
                 />
-                <div className="flex-1 flex items-center gap-2" style={{ minWidth: 0 }}>
+                <div className="tc-inbox-name flex flex-wrap items-center gap-x-2" style={{ minWidth: 0 }}>
                   <strong style={{ fontSize: 'var(--fs-body)' }}>
                     {selectedItem?.counterpartName ?? noChannelStatus?.counterpartName ?? contactHint?.counterpartName ?? 'Cuộc trò chuyện mới'}
                   </strong>
-                  {isActiveCandidateChat && <Badge tone="info" icon="user">Ứng viên</Badge>}
+                  {isActiveCandidateChat && (selectedItem?.applicationStatus === 'INQUIRING'
+                    // Moi nhan tin hoi them, chua ung tuyen -> chua phai "Ung vien" (2026-11-08).
+                    ? <Badge tone="neutral" icon="message-circle">Đang hỏi thêm</Badge>
+                    : <Badge tone="info" icon="user">Ứng viên</Badge>)}
                 </div>
                 {chatBlocked && blockedReasonLabel && <Badge tone="neutral" icon="lock">{blockedReasonLabel}</Badge>}
                 {/* Icon-only de header chat khong bi chat khi ten doi phuong dai - cong dung
@@ -1221,7 +1448,7 @@ export function InboxPage() {
               </div>
 
               {messages && (
-                <PinnedMessagesBar messages={messages} busyMessageId={messageActionBusyId} onUnpin={handleUnpinMessage} />
+                <PinnedMessagesBar messages={messages} busyMessageId={messageActionBusyId} onUnpin={handleUnpinMessage} readOnly={chatBlocked} />
               )}
               <div className="flex flex-col gap-3" style={{ flex: 1, overflowY: 'auto', padding: 'var(--sp-5)', background: 'var(--surface-card-alt)' }}>
                 {messagesError && <Alert tone="danger" title="Không tải được dữ liệu">{messagesError}</Alert>}
@@ -1243,14 +1470,22 @@ export function InboxPage() {
                   </p>
                 )}
                 {messages?.map((message) => {
-                  if (message.messageType === 'SYSTEM' && message.body === TIME_CHANGE_RECONFIRM_BODY) {
+                  const reconfirmKind = message.messageType === 'SYSTEM' ? reconfirmKindOfSystemBody(message.body) : null
+                  if (reconfirmKind) {
+                    // Poster khong can cac the nay (la viec chinh ho vua lam; tu choi gia da co dong "X đã từ chối đề xuất giá."
+                    // ngay tren, xac nhan xong co dong "X đã xác nhận vẫn nhận công việc này.") - chi Tasker thay
+                    // (yeu cau nguoi dung 2026-11-08).
+                    if (selectedItem?.viewerRole !== 'TASKER') return null
                     return (
                       <TimeChangeReconfirmCard
                         key={message.id}
                         createdAt={message.createdAt}
+                        kind={reconfirmKind}
+                        reasons={message.id === lastTimeChangeReconfirmMessageId ? pendingReconfirmReasons : null}
+                        fallbackPriceLabel={taskContext?.budgetAmount != null ? `${taskContext.budgetAmount.toLocaleString('vi-VN')} ₫` : null}
                         newScheduledAtLabel={taskContext?.scheduledAt ? formatWeekdayTime(taskContext.scheduledAt) : null}
                         pendingResponse={message.id === lastTimeChangeReconfirmMessageId && selectedItem?.applicationStatus === 'TIME_CHANGED_NEEDS_RECONFIRM'}
-                        canReconfirm={selectedItem?.viewerRole === 'TASKER'}
+                        canReconfirm={selectedItem?.viewerRole === 'TASKER' && !chatBlocked}
                         busy={composerActionBusy}
                         onReconfirm={handleReconfirm}
                         actionLabel={message.refTaskEditId ? 'Xem chi tiết thay đổi' : undefined}
@@ -1285,6 +1520,7 @@ export function InboxPage() {
                         onReact={(emoji) => handleReactToMessage(message.id, emoji)}
                         onPin={() => handlePinMessage(message.id)}
                         onUnpin={() => handleUnpinMessage(message.id)}
+                        readOnly={chatBlocked}
                       />
                     )
                   }
@@ -1303,6 +1539,7 @@ export function InboxPage() {
                         onReact={(emoji) => handleReactToMessage(message.id, emoji)}
                         onPin={() => handlePinMessage(message.id)}
                         onUnpin={() => handleUnpinMessage(message.id)}
+                        readOnly={chatBlocked}
                       />
                     )
                   }
@@ -1324,6 +1561,7 @@ export function InboxPage() {
                         onReact={(emoji) => handleReactToMessage(message.id, emoji)}
                         onPin={() => handlePinMessage(message.id)}
                         onUnpin={() => handleUnpinMessage(message.id)}
+                        readOnly={chatBlocked}
                       />
                     )
                   }
@@ -1339,6 +1577,7 @@ export function InboxPage() {
                       onReact={handleReactToMessage}
                       onPin={handlePinMessage}
                       onUnpin={handleUnpinMessage}
+                      readOnly={chatBlocked}
                     />
                   )
                 })}
@@ -1365,7 +1604,7 @@ export function InboxPage() {
                 {pendingExtraCostMessage && !chatBlocked && selectedItem?.viewerRole === 'TASKER' && (
                   <div className="flex items-center gap-3" style={{ padding: 'var(--sp-3) var(--sp-5)', background: 'var(--money-tint)', borderBottom: 'var(--bw-hair) solid var(--amber-200)' }}>
                     <span className="flex-1" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.5 }}>
-                      Đang có một khoản chi phí phát sinh chờ Poster duyệt. Chỉ được đăng khoản mới sau khi khoản này được xử lý xong.
+                      Đang có một khoản chi phí phát sinh chờ người đăng duyệt. Chỉ được đăng khoản mới sau khi khoản này được xử lý xong.
                     </span>
                     <IconButton
                       icon="more-horizontal" label="Xem chi phí phát sinh đang chờ" title="Xem chi phí phát sinh đang chờ" size="sm" variant="ghost"
@@ -1375,9 +1614,10 @@ export function InboxPage() {
                 )}
                 {chatBlocked ? (
                   <div className="flex items-center gap-3" style={{ padding: 'var(--sp-4) var(--sp-5)', background: 'var(--bg-sunken)' }}>
-                    <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+                    <span className="flex-1" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
                       {channelClosed ? 'Hội thoại đã đóng — không gửi được tin nhắn.' : 'Không thể bắt đầu hội thoại — không gửi được tin nhắn.'}
                     </span>
+                    {noteButton}
                   </div>
                 ) : (
                   <>
@@ -1406,6 +1646,7 @@ export function InboxPage() {
                           maxDurationSeconds={voiceMaxDurationSeconds}
                           onRecorded={(file) => handleAttachmentFilesSelected('VOICE', [file])}
                         />
+                        {noteButton}
                       </div>
 
                       <div className="flex items-center gap-2">
@@ -1427,7 +1668,7 @@ export function InboxPage() {
                         {selectedItem?.viewerRole === 'TASKER' && selectedItem.applicationStatus === 'INQUIRING' && (
                           <IconButton
                             icon="send" label={composerActionBusy ? 'Đang gửi…' : 'Ứng tuyển'}
-                            title={composerActionBusy ? 'Đang gửi…' : 'Ứng tuyển'}
+                            title={composerActionBusy ? 'Đang gửi…' : bankMissing ? BANK_MISSING_HINT : 'Ứng tuyển'}
                             size="sm" variant="outline" disabled={composerActionBusy} onClick={handleApplyFromInquiry}
                             style={{ color: 'var(--brand-strong)', border: 'var(--bw) solid var(--brand-strong)' }}
                           />
@@ -1453,7 +1694,7 @@ export function InboxPage() {
                             CHI Tasker thay. Tu 2026-10-15 (quyet dinh nguoi dung) dung duoc cho CA
                             FULL_ESCROW lan FEE_ONLY_ESCROW (luong "tra tien mat") - batch duyet xong
                             cong thang vao tong tien mat, khong can "Nap" (xem TaskExtraCostService). */}
-                        {selectedItem?.taskStatus !== 'ASSIGNED' && (
+                        {canProposePrice && (
                           <IconButton
                             icon="hand-coins" label="Đề xuất giá" title="Đề xuất giá" size="sm" variant="outline"
                             disabled={!!pendingPriceProposal} onClick={() => setProposalDialogOpen(true)}
@@ -1470,7 +1711,8 @@ export function InboxPage() {
                         {/* Doi lich 2 chieu, CHI sau khi ASSIGNED (co booking that) - khac UC07 Tang 3
                             (chi Poster sua truoc ASSIGNED, khong co nut nay). Gate y het BE
                             (BookingFacadeImpl.proposeReschedule: taskStatus == ASSIGNED). */}
-                        {selectedItem?.taskStatus === 'ASSIGNED' && (
+                        {/* Qua han doi gio (gio hen - rescheduleLeadMinutes) thi an han nut (yeu cau nguoi dung 2026-11-16). */}
+                        {selectedItem?.taskStatus === 'ASSIGNED' && !isRescheduleTooLate(taskContext?.scheduledAt, rescheduleLeadMinutes) && (
                           <IconButton
                             icon="calendar-clock" label="Đề xuất đổi lịch" title="Đề xuất đổi lịch" size="sm" variant="outline"
                             disabled={!!pendingRescheduleProposal} onClick={() => setRescheduleDialogOpen(true)}
@@ -1522,7 +1764,7 @@ export function InboxPage() {
           )}
         </Card>
 
-        <div className="flex flex-col gap-5" style={{ position: 'sticky', top: 'var(--sp-5)', maxHeight: 720, overflowY: 'auto' }}>
+        <div className="tc-inbox-rail flex flex-col gap-5">
           {selectedApplicationId && taskContext && (
             <>
               <Card tone="money" padding="var(--sp-5)" >
@@ -1533,7 +1775,7 @@ export function InboxPage() {
                       <>
                         Chi phí chốt ban đầu
                         <span style={{ display: 'block', marginTop: 'var(--sp-1)' }}>
-                          <Badge tone="money" icon="lock">Đã tạm giữ</Badge>
+                          <Badge tone="money" icon="lock">Đã lưu trên hệ thống</Badge>
                         </span>
                       </>
                     ) : agreedPriceAmount != null ? 'Giá đã chốt' : 'Ngân sách ban đầu'
@@ -1559,6 +1801,11 @@ export function InboxPage() {
                       value={formatVnd(posterFeeBase * (1 - platformFeeRate))}
                       numeric strong
                     />
+                    {selectedItem?.paymentMethod === 'FEE_ONLY_ESCROW' && (
+                      <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.55, marginTop: 'var(--sp-1)' }}>
+                        Việc này trả tiền mặt trực tiếp — hệ thống không giữ đồng nào. Sau khi người đăng xác nhận hoàn tất, tasker tự nộp phí nền tảng cho TaskConnect (tính trên giá chốt + chi phí phát sinh đã đồng ý, nếu có).
+                      </p>
+                    )}
                   </>
                 )}
                 {/* Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - ExtraCostBreakdownCard
@@ -1574,16 +1821,28 @@ export function InboxPage() {
                     onViewPendingInChat={pendingExtraCostMessage
                       ? () => document.getElementById(`chat-message-${pendingExtraCostMessage.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
                       : undefined}
+                    readOnly={chatBlocked}
                     onTopUp={handleTopUpExtraCost}
                     onApprove={handleApproveExtraCost}
                     onReject={handleRejectExtraCost}
                     onWithdraw={handleWithdrawExtraCost}
                   />
                 )}
+                {canProposePrice && (
+                  <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-body)', lineHeight: 1.55, marginTop: 'var(--sp-3)' }}>
+                    Số trong chat chỉ là lời nói. Giá chốt chỉ đổi khi một đề xuất được bấm Đồng ý.
+                  </p>
+                )}
               </Card>
               <Card padding="var(--sp-5)">
                 <div className="flex items-center justify-between gap-2" style={{ marginBottom: 'var(--sp-3)' }}>
-                  <strong style={{ fontSize: 'var(--fs-body)', color: 'var(--text-title)', lineHeight: 1.35 }}>{taskContext.title}</strong>
+                  <strong
+                    className="tc-clamp-2"
+                    title={taskContext.title}
+                    style={{ fontSize: 'var(--fs-body)', color: 'var(--text-title)', lineHeight: 1.35 }}
+                  >
+                    {taskContext.title}
+                  </strong>
                   {taskDetailSource && (
                     <IconButton
                       icon="eye" label="Xem chi tiết công việc" variant="outline" size="sm"
@@ -1606,6 +1865,22 @@ export function InboxPage() {
           </Alert>
         </div>
       </div>
+    </>
+  )
+
+  return (
+    <AppShell
+      navValue="chat"
+      title="Tin nhắn & chốt giá"
+      subtitle="Hỏi rõ trước, chốt giá sau — mọi lần đổi giá đều là một hành động có ghi nhận"
+      bare={focusMode}
+      actions={(
+        <Button variant="secondary" size="sm" icon="maximize-2" onClick={() => setFocusMode(true)}>
+          Toàn màn hình
+        </Button>
+      )}
+    >
+      {focusMode ? <div className="tc-inbox-focus">{inboxContent}</div> : inboxContent}
 
       {proposalDialogOpen && (
         <PriceProposalDialog
@@ -1617,6 +1892,7 @@ export function InboxPage() {
 
       {rescheduleDialogOpen && (
         <RescheduleProposalDialog
+          currentScheduledAt={taskContext?.scheduledAt}
           busy={rescheduleSubmitting}
           onClose={() => setRescheduleDialogOpen(false)}
           onSubmit={handleCreateRescheduleProposal}
@@ -1651,6 +1927,8 @@ export function InboxPage() {
         />
       )}
 
+      {scheduleConflictDialog}
+
       {posterConfirmOpen && selectedItem && posterFeeBase != null && (
         <ConfirmDialog
           taskerName={selectedItem.counterpartName}
@@ -1675,6 +1953,14 @@ export function InboxPage() {
               </>
             )}
           />
+        </DialogViewport>
+      )}
+
+      {noteOpen && selectedApplicationId && (
+        <DialogViewport>
+          <Dialog title="Ghi chú của bạn" subtitle={selectedItem?.taskTitle} onClose={() => setNoteOpen(false)}>
+            <PrivateNoteCard applicationId={selectedApplicationId} embedded onHasNoteChange={setHasNote} />
+          </Dialog>
         </DialogViewport>
       )}
 

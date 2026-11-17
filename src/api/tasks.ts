@@ -6,7 +6,8 @@ import type { LocationType } from './users.ts'
 // "Cong viec"). Dot nay (dang viec toi gian) chi tao Task o thang OPEN ngay - cac gia tri con
 // lai giu du de khop CHECK constraint DB va khong phai sua lai khi dot sau them chuyen trang thai
 // (sua/huy UC07, AI/Admin duyet PENDING_REVIEW).
-export type TaskStatus = 'PENDING_REVIEW' | 'OPEN' | 'ASSIGNED' | 'COMPLETED' | 'CLOSED' | 'CANCELLED' | 'REJECTED'
+// EXPIRED (V114, 2026-11-13): viec OPEN qua gio hen ma chua giao ai thi tu het han (xem TaskExpiryService).
+export type TaskStatus = 'PENDING_REVIEW' | 'OPEN' | 'ASSIGNED' | 'COMPLETED' | 'CLOSED' | 'CANCELLED' | 'REJECTED' | 'EXPIRED'
 
 // Khop dung vn.taskconnect.task.api.SuppliesStatus - bat buoc chon luc dang viec, khong co gia
 // tri mac dinh o FE (xem PostTaskPage.tsx).
@@ -111,6 +112,18 @@ export interface TaskResponse {
   // task con OPEN o BE). Dung o the cong viec trong "Viec cua toi" (TaskRow.tsx) de gop vao dong
   // thong bao "can xu ly" cung pendingApplicantCount - xem Javadoc TaskResponse.java ben BE.
   pendingPriceProposalCount: number
+  // 3 ly do CU THE tao nen needsPosterAction (2026-10-27, yeu cau nguoi dung: the viec ghi ro dang
+  // cho Poster lam gi) - Tasker da bao xong cho nghiem thu / tong tien cac batch chi phi phat sinh
+  // dang cho duyet (null neu khong co) / gio lam viec moi do TASKER de xuat chua tra loi (null neu
+  // khong co). Luon false/null neu task chua ASSIGNED - xem Javadoc TaskResponse.java ben BE.
+  awaitingCompletionConfirm: boolean
+  pendingExtraCostTotal: number | null
+  pendingRescheduleProposedTime: string | null
+  // Ngay tien that (2026-10-28, khoi Thong ke o Tong quan): luc tam giu / luc giai ngan - null khi chua co booking / chua giai ngan. Khop BookingSummary.heldAt/releasedAt (BE).
+  escrowHeldAt: string | null
+  escrowReleasedAt: string | null
+  // Viec gap (2026-11-15, V115): tu suy ra tu gio hen luc dang/sua gio, chi la nhan - phi y nhu viec thuong.
+  urgent: boolean
 }
 
 // Khop vn.taskconnect.task.dto.response.TimeChangeSummaryResponse.java.
@@ -362,6 +375,8 @@ export interface TaskFeedItemResponse {
   posterAvatarUrl: string | null
   createdAt: string
   distanceKm: number | null
+  // Viec gap (2026-11-15, V115) - xem TaskResponse.urgent; feed uu tien viec gap len dau.
+  urgent: boolean
 }
 
 // proposedPrice/priceReason them 2026-09-30 (yeu cau nguoi dung) cho lua chon "De nghi mot muc
@@ -502,6 +517,8 @@ export interface MyApplicationResponse {
   categoryId: string
   categoryName: string
   posterName: string | null
+  // Ma tai khoan Poster - de Tasker bam avatar mo ho so cong khai cua Poster.
+  posterId: string
   taskImageUrls: string[]
   // Gia THAT da chot qua chat (doc trong task_price_history ben BE, khong phai field luu thang
   // tren don ung tuyen) - null neu chua co de xuat nao duoc Dong y, dung fallback taskBudgetAmount.
@@ -557,6 +574,20 @@ export interface MyApplicationResponse {
   reworkSubmittedAt: string | null
   reworkReviewDueAt: string | null
   reworkCount: number
+  // pendingRescheduleProposedTime them (2026-10-27, yeu cau nguoi dung) - gio lam viec moi do POSTER
+  // de xuat va Tasker chua tra loi; null neu khong co (hoac de xuat do chinh Tasker tao). Xem Javadoc
+  // MyApplicationResponse.java ben BE.
+  pendingRescheduleProposedTime: string | null
+  // Ngay tien that (2026-10-28, khoi Thong ke o Tong quan): luc tam giu / luc giai ngan, null khi chua co booking / chua giai ngan - khop web/BE.
+  escrowHeldAt: string | null
+  escrowReleasedAt: string | null
+  // Ly do don dang TIME_CHANGED_NEEDS_RECONFIRM (2026-11-06, gop xac nhan gio va gia thanh 1 nut "Van nhan viec"):
+  // timeChangePending = Poster da doi gio ma chua xac nhan; priceRejectionPending = Poster da tu choi de xuat gia
+  // ma chua co gia moi duoc dong y / chua xac nhan. previousScheduledAt/timeChangedAt chi co gia tri khi timeChangePending.
+  timeChangePending: boolean
+  priceRejectionPending: boolean
+  // Viec gap (2026-11-15, V115) - xem TaskResponse.urgent; de the viec cua Tasker hien nhan "Việc cần gấp".
+  taskUrgent: boolean
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */
@@ -571,6 +602,22 @@ export function browseOpenTasks(params: { categoryId?: string; keyword?: string 
 /** Chi tiet 1 cong viec dang mo - dung khi Tasker vao thang URL /tim-viec/:id. */
 export function getFeedTask(taskId: string) {
   return apiFetch<TaskFeedItemResponse>(`/tasks/${taskId}/browse`)
+}
+
+/**
+ * 1 viec Tasker da duoc chon (da thanh toan, chua xong) co gio hen trung voi viec dang xem - khop
+ * ScheduleConflictResponse o BE. "Trung" = gio hen cach nhau it hon tham so he thong
+ * booking_conflict_window_minutes (FE khong biet con so nay, chi nhan ket qua da loc).
+ */
+export interface ScheduleConflict {
+  taskId: string
+  taskTitle: string
+  scheduledAt: string
+}
+
+/** Cac viec Tasker da nhan trung gio voi viec nay - rong = khong trung. Chi tham khao, khong chan ung tuyen. */
+export function getScheduleConflicts(taskId: string) {
+  return apiFetch<ScheduleConflict[]>(`/tasks/${taskId}/schedule-conflicts`)
 }
 
 /** Tasker gui don ung tuyen 1 cong viec. */
@@ -636,6 +683,14 @@ export function markApplicantsViewed(taskId: string) {
  */
 export function markTaskViewed(taskId: string) {
   return apiFetch<void>(`/tasks/${taskId}/mark-viewed`, { method: 'POST' })
+}
+
+/**
+ * Kiem tra nhanh truoc khi mo dialog chon phuong thuc thanh toan (2026-11-08): resolve neu ung vien chon duoc, reject
+ * ApiError 409 TASKER_SCHEDULE_CONFLICT (message san de toast) neu Tasker da nhan viec khac trung gio.
+ */
+export function checkCandidateSelectable(taskId: string, applicationId: string) {
+  return apiFetch<null>(`/tasks/${taskId}/applications/${applicationId}/selectable`)
 }
 
 /**
@@ -1136,4 +1191,19 @@ export function rejectRework(applicationId: string, reason: string) {
     method: 'POST',
     body: { reason },
   })
+}
+
+/** Khop ApplicationActivityStatsResponse.java - chi so ung tuyen cho man "Hieu qua ho so" (Tasker: ty le nhan viec; Poster: ung tuyen/viec). */
+export interface ApplicationActivityStats {
+  taskerDecidedCount: number
+  taskerAcceptedCount: number
+  taskerSuccessRatePercent: number | null
+  posterPublishedTaskCount: number
+  posterApplicationCount: number
+  posterAvgApplicationsPerTask: number | null
+}
+
+/** GET /tasks/applications/my-activity-stats - chi so ung tuyen cua chinh minh o ca hai vai. */
+export function getMyActivityStats() {
+  return apiFetch<ApplicationActivityStats>('/tasks/applications/my-activity-stats')
 }

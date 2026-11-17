@@ -3,6 +3,8 @@ import { useScrollReveal } from '../hooks/useScrollReveal.ts'
 
 interface RevealSectionProps {
   children: ReactNode
+  /** id cua section - dung lam dich cuon/scroll-spy (vd menu trang chu LandingHeader.tsx). */
+  id?: string
   className?: string
   style?: CSSProperties
 }
@@ -12,12 +14,13 @@ interface RevealSectionProps {
  * cho moi section chinh theo 20-design-system.md (opacity 0->1, translateY 10px->0, chay
  * dung mot lan). useScrollReveal da tu xu ly prefers-reduced-motion.
  */
-export function RevealSection({ children, className, style }: RevealSectionProps) {
+export function RevealSection({ children, id, className, style }: RevealSectionProps) {
   const { ref, revealed } = useScrollReveal<HTMLDivElement>()
 
   return (
     <div
       ref={ref}
+      id={id}
       className={className}
       style={{
         opacity: revealed ? 1 : 0,

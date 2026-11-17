@@ -7,6 +7,8 @@ interface PinnedMessagesBarProps {
   messages: ChatMessageResponse[]
   busyMessageId: string | null
   onUnpin: (messageId: string) => void
+  /** Hoi thoai da dong: chi xem, an nut bo ghim. */
+  readOnly?: boolean
 }
 
 /** Doan tom tat 1 tin nhan de hien trong thanh ghim. */
@@ -27,7 +29,7 @@ function pinnedSnippet(message: ChatMessageResponse): string {
  * tin/kenh (gioi han thuc thi o BE), ca hai ben deu bo ghim duoc bat ky tin nao trong day. Bam
  * vao 1 dong se cuon toi dung tin nhan do trong lich su.
  */
-export function PinnedMessagesBar({ messages, busyMessageId, onUnpin }: PinnedMessagesBarProps) {
+export function PinnedMessagesBar({ messages, busyMessageId, onUnpin, readOnly = false }: PinnedMessagesBarProps) {
   const pinned = messages
     .filter((m) => !!m.pinnedAt)
     .sort((a, b) => new Date(a.pinnedAt ?? 0).getTime() - new Date(b.pinnedAt ?? 0).getTime())
@@ -55,11 +57,13 @@ export function PinnedMessagesBar({ messages, busyMessageId, onUnpin }: PinnedMe
           >
             {pinnedSnippet(message)}
           </button>
-          <IconButton
-            icon="pin-off" label="Bỏ ghim" size="sm" variant="ghost"
-            disabled={busyMessageId === message.id}
-            onClick={() => onUnpin(message.id)}
-          />
+          {!readOnly && (
+            <IconButton
+              icon="pin-off" label="Bỏ ghim" size="sm" variant="ghost"
+              disabled={busyMessageId === message.id}
+              onClick={() => onUnpin(message.id)}
+            />
+          )}
         </div>
       ))}
     </div>

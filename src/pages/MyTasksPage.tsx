@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import { NoticeList } from '../components/NoticeList.tsx'
+import type { NoticeRow } from '../components/NoticeList.tsx'
+import type { NotificationType } from '../api/notifications.ts'
+import { useNotificationRefresh } from '../features/notifications/useNotificationRefresh.ts'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Badge } from '@ds/components/core/Badge'
@@ -9,7 +13,7 @@ import { Dialog } from '@ds/components/feedback/Dialog'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
-import { LifecycleTracker } from '@ds/components/marketplace/LifecycleTracker'
+import { JobLifecycleTracker } from '../features/tasks/components/JobLifecycleTracker.tsx'
 import { DataRow } from '@ds/components/marketplace/DataRow'
 import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
 import { Tabs } from '@ds/components/navigation/Tabs'
@@ -26,7 +30,13 @@ import {
 } from '../api/tasks.ts'
 import type { ExtraCostMoneySummaryResponse, TaskResponse, TaskStatus } from '../api/tasks.ts'
 import { ApiError } from '../api/client.ts'
+import { getOverviewSummary } from '../api/payment.ts'
+import type { OverviewSummary } from '../api/payment.ts'
 import { posterNeedsAction } from '../features/tasks/needsAction.ts'
+import { isTaskOverdue, overdueNoticeText, useTaskTimingParams } from '../features/tasks/taskTiming.ts'
+import { CallButton } from '../features/call/CallButton.tsx'
+import { isCallWindowOpen } from '../features/call/callWindow.ts'
+import { UrgentBadge } from '../features/tasks/UrgentBadge.tsx'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { LOCATION_TYPE_LABELS } from '../utils/locationType.ts'
 import { SUPPLIES_STATUS_LABELS } from '../utils/suppliesStatus.ts'
@@ -54,6 +64,7 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   CLOSED: 'Đã đóng',
   CANCELLED: 'Đã huỷ',
   REJECTED: 'Bị admin từ chối',
+  EXPIRED: 'Đã hết hạn',
 }
 export const TASK_STATUS_TONE: Record<TaskStatus, 'neutral' | 'success' | 'warning' | 'danger' | 'info'> = {
   PENDING_REVIEW: 'warning',
@@ -63,6 +74,7 @@ export const TASK_STATUS_TONE: Record<TaskStatus, 'neutral' | 'success' | 'warni
   CLOSED: 'neutral',
   CANCELLED: 'neutral',
   REJECTED: 'danger',
+  EXPIRED: 'neutral',
 }
 
 // Icon Lucide theo ten hien thi cua 5 nhom dich vu dien-nuoc co dinh (xem CLAUDE.md "Pham vi la
@@ -78,29 +90,29 @@ export const CATEGORY_ICON_BY_NAME: Record<string, string> = {
 }
 
 /**
- * Vi tri cua 1 cong viec trong vong doi 6 buoc chuan (LifecycleTracker, dung nguyen 6 nhan
- * trong Design System: Dang viec - Ghep viec - Tam giu - Dang thuc hien - Giai ngan - Danh gia).
- * Khong con buoc "Dat viec" rieng (bo 2026-10-06, yeu cau nguoi dung) - Poster "Chon nguoi nay"
- * chon phuong thuc thanh toan roi xac nhan la MOT hanh dong duy nhat, BookingFacadeImpl giu
- * tien escrow TRUOC KHI luu Booking trong cung 1 transaction (xem docs/PROGRESS-PAYMENT-MODULE.md).
- * Vi vay ASSIGNED nhay THANG qua "Tam giu" (tick xanh, khong dung lai o active/hoang) sang
- * "Dang thuc hien" lam buoc active - tai thoi diem Task chuyen ASSIGNED, tien da giu xong that
- * roi, khong co khoang cho nao de hien "Tam giu" la buoc dang dien ra. COMPLETED (2026-11-01, sua
- * lai theo yeu cau nguoi dung - truoc do nhay thang sang "Danh gia" lam nguoi xem khong thay duoc
- * buoc "Giai ngan" dang dien ra) giu "Giai ngan" lam buoc active, du giai ngan that da xong NGAY
- * khi Task chuyen COMPLETED, cung 1 transaction voi BookingFacadeImpl.confirmCompletion() (xem
- * docs/PROGRESS-BOOKING-MODULE.md 2026-10-07). CLOSED (that, tu 2026-10-14 - xem
- * TaskFacade.closeTask()/ReviewFacadeImpl.submit()) tra ve 6 (vuot chi so buoc cuoi 5) de
- * LifecycleTracker tu tinh moi buoc, ke ca "Danh gia", deu la "done" (tick xanh) - dung luc ca hai
- * ben da danh gia xong. null nghia la da roi khoi vong doi chuan (CANCELLED/REJECTED), khong hien
- * tracker cho 2 truong hop nay.
+ * Vi tri cua 1 cong viec trong vong doi 6 buoc chuan (JobLifecycleTracker, xem
+ * features/tasks/components/JobLifecycleTracker.tsx: Dang viec - Ghep viec - Dang thuc hien -
+ * Cho xac nhan - Thanh toan - Danh gia). Tu 2026-11-01 (yeu cau nguoi dung) bo buoc "Tam giu"
+ * khoi tracker, thay bang "Cho xac nhan" - tien escrow van duoc giu that o backend ngay luc "Chon
+ * nguoi nay" (BookingFacadeImpl giu tien TRUOC KHI luu Booking trong cung 1 transaction, xem
+ * docs/PROGRESS-PAYMENT-MODULE.md) nhung khong co khoang cho nao de hien no la buoc dang dien ra.
+ * ASSIGNED -> 2 "Dang thuc hien", hoac 3 "Cho xac nhan" khi awaitingConfirmation = true (Booking
+ * dang AWAITING_CONFIRMATION: Tasker da bao xong, Poster chua nghiem thu - xem
+ * TaskResponse.awaitingCompletionConfirm / MyApplicationResponse.bookingStatus). COMPLETED
+ * (2026-10-14) -> 5: tick luon "Thanh toan" va nhay sang "Danh gia" lam buoc active - giai ngan
+ * that da xong NGAY khi Task chuyen COMPLETED, cung 1 transaction voi
+ * BookingFacadeImpl.confirmCompletion() (xem docs/PROGRESS-BOOKING-MODULE.md 2026-10-07).
+ * CLOSED (that, tu 2026-10-14 - xem TaskFacade.closeTask()/ReviewFacadeImpl.submit()) tra ve 6
+ * (vuot chi so buoc cuoi 5) de tracker tu tinh moi buoc, ke ca "Danh gia", deu la "done" (tick
+ * xanh) - dung luc ca hai ben da danh gia xong. null nghia la da roi khoi vong doi chuan
+ * (CANCELLED/REJECTED), khong hien tracker cho 2 truong hop nay.
  */
-export function lifecycleStepFor(status: TaskStatus): number | null {
+export function lifecycleStepFor(status: TaskStatus, awaitingConfirmation = false): number | null {
   switch (status) {
     case 'PENDING_REVIEW': return 0
     case 'OPEN': return 1
-    case 'ASSIGNED': return 3
-    case 'COMPLETED': return 4
+    case 'ASSIGNED': return awaitingConfirmation ? 3 : 2
+    case 'COMPLETED': return 5
     case 'CLOSED': return 6
     default: return null
   }
@@ -116,13 +128,17 @@ const needsAction = posterNeedsAction
  * cua TaskRow lan thu tu sap xep (day xuong cuoi) o tab "Tat ca" cua MyTasksPage, dong bo voi
  * isApplicationDimmed() ben TaskerJobsPage.tsx. */
 function isTaskDimmed(task: TaskResponse): boolean {
-  return task.status === 'REJECTED' || task.status === 'CANCELLED'
+  return task.status === 'REJECTED' || task.status === 'CANCELLED' || task.status === 'EXPIRED'
 }
 
 export interface TaskActionSummary {
   tone: 'warning' | 'money'
   icon: string
+  // Noi dung gop thanh 1 cau (dung cho dong tom tat o OverviewPage.tsx).
   message: string
+  // Tung viec rieng, moi viec 1 hang co icon rieng (the viec trong "Viec cua toi" hien qua NoticeList,
+  // 2026-11-07 - thay cho mang string `lines` cu, vi moi loai viec can 1 icon khac nhau).
+  rows: NoticeRow[]
 }
 
 /**
@@ -136,25 +152,56 @@ export interface TaskActionSummary {
  */
 export function needsActionSummary(task: TaskResponse): TaskActionSummary {
   if (task.status === 'ASSIGNED') {
+    // Moi ly do 1 dong cu the (2026-10-27, yeu cau nguoi dung: noi ro dang cho lam gi, khong noi
+    // chung; tin nhan chat thuong khong tinh) - 3 ly do khop TaskResponse.PosterActionState ben BE.
+    const tasker = task.taskerName ?? 'Người nhận việc'
+    const lines: string[] = []
+    const rows: NoticeRow[] = []
+    if (task.pendingRescheduleProposedTime) {
+      const time = formatWeekdayTime(task.pendingRescheduleProposedTime)
+      lines.push(`${tasker} đề xuất đổi giờ làm sang ${time}, đang chờ bạn đồng ý.`)
+      rows.push({ key: 'reschedule', icon: 'calendar-clock', text: <>{tasker} đề xuất đổi giờ làm sang <strong>{time}</strong>, đang chờ bạn đồng ý.</> })
+    }
+    if (task.awaitingCompletionConfirm) {
+      lines.push(`${tasker} báo đã hoàn thành công việc, đang chờ bạn xác nhận hoàn tất.`)
+      rows.push({ key: 'completion', icon: 'clipboard-check', text: <>{tasker} báo đã hoàn thành công việc, đang chờ bạn xác nhận hoàn tất.</> })
+    }
+    if (task.pendingExtraCostTotal != null) {
+      const amount = formatBudget(task.pendingExtraCostTotal)
+      lines.push(`${tasker} gửi chi phí phát sinh ${amount}, đang chờ bạn duyệt.`)
+      rows.push({ key: 'extra-cost', icon: 'hand-coins', text: <>{tasker} gửi chi phí phát sinh <strong className="tc-num">{amount}</strong>, đang chờ bạn duyệt.</> })
+    }
     return {
-      tone: 'warning',
-      icon: 'clipboard-check',
-      message: 'Có việc cần bạn xác nhận hoàn tất hoặc duyệt chi phí phát sinh.',
+      tone: task.pendingRescheduleProposedTime || task.awaitingCompletionConfirm ? 'warning' : 'money',
+      icon: task.pendingRescheduleProposedTime ? 'calendar-clock' : task.awaitingCompletionConfirm ? 'clipboard-check' : 'hand-coins',
+      message: lines.join(' '),
+      rows,
     }
   }
   const parts: string[] = []
+  const rows: NoticeRow[] = []
   if (task.pendingApplicantCount > 0) {
     parts.push(task.newApplicantCount > 0
       ? `${task.newApplicantCount} ứng viên mới (tổng ${task.pendingApplicantCount} đang chờ bạn duyệt)`
       : `${task.pendingApplicantCount} ứng viên đang chờ bạn duyệt`)
+    rows.push({
+      key: 'applicants',
+      icon: 'user-plus',
+      text: task.newApplicantCount > 0
+        ? <><strong>{task.newApplicantCount} ứng viên mới</strong> (tổng {task.pendingApplicantCount} đang chờ bạn duyệt).</>
+        : <><strong>{task.pendingApplicantCount} ứng viên</strong> đang chờ bạn duyệt.</>,
+    })
   }
   if (task.pendingPriceProposalCount > 0) {
     parts.push(`${task.pendingPriceProposalCount} ứng viên vừa đề xuất giá mới`)
+    rows.push({ key: 'price-proposals', icon: 'hand-coins', text: <><strong>{task.pendingPriceProposalCount} ứng viên</strong> vừa đề xuất giá mới.</> })
   }
+  const message = `Có ${parts.join(', ')}.`
   return {
     tone: task.pendingApplicantCount === 0 && task.pendingPriceProposalCount > 0 ? 'money' : 'warning',
     icon: task.pendingApplicantCount > 0 ? 'user-plus' : 'hand-coins',
-    message: `Có ${parts.join(', ')}.`,
+    message,
+    rows,
   }
 }
 
@@ -192,7 +239,7 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
   useLockBodyScroll(true)
   const navigate = useNavigate()
   const lightbox = useImageLightbox()
-  const step = lifecycleStepFor(task.status)
+  const step = lifecycleStepFor(task.status, task.awaitingCompletionConfirm)
 
   // Chi phi phat sinh (quyet dinh nguoi dung 2026-10-02) - tai qua winningApplicationId (chi co
   // gia tri khi task.status === ASSIGNED, xem Javadoc BE TaskResponse.winningApplicationId). Man
@@ -217,7 +264,7 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
 
   return (
     <DialogViewport>
-      <Dialog title={task.title} subtitle={task.categoryName} onClose={onClose} style={{ maxWidth: 640 }}>
+      <Dialog title={task.title} subtitle={task.categoryName} onClose={onClose} className="tc-dialog-title-fill" style={{ maxWidth: 640 }}>
         <div style={{ maxHeight: 'calc(100vh - 200px)', overflowY: 'auto', paddingRight: 'var(--sp-1)' }}>
           <div className="flex flex-col gap-4">
             <Badge tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Badge>
@@ -232,7 +279,7 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
 
             {step != null && (
               <div style={{ overflowX: 'auto', padding: 'var(--sp-2) 0' }}>
-                <LifecycleTracker current={step} style={{ minWidth: 480 }} />
+                <JobLifecycleTracker current={step} style={{ minWidth: 480 }} />
               </div>
             )}
 
@@ -279,7 +326,7 @@ export function TaskDetailDialog({ task, onClose }: TaskDetailDialogProps) {
                   setExtraCostActionBusyId('top-up')
                   topUpExtraCostEscrow(task.winningApplicationId!)
                     .then(() => { onClose(); navigate(`/viec-cua-toi/${task.id}/thanh-toan/${task.winningApplicationId}?topup=1`) })
-                    .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Nạp thêm thất bại, thử lại sau.'))
+                    .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Thanh toán thất bại, thử lại sau.'))
                     .finally(() => setExtraCostActionBusyId(null))
                 }}
                 onApprove={(batchId) => runExtraCostAction(batchId, approveExtraCostBatch(task.winningApplicationId!, batchId), 'Thao tác thất bại, thử lại sau.')}
@@ -327,9 +374,21 @@ interface TaskRowProps {
  */
 function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
   const navigate = useNavigate()
-  const step = lifecycleStepFor(task.status)
+  const step = lifecycleStepFor(task.status, task.awaitingCompletionConfirm)
   const showFooter = isPosterEditable(task.status) || task.status === 'OPEN' || task.status === 'ASSIGNED'
   const actionSummary = needsAction(task) ? needsActionSummary(task) : null
+  // Viec OPEN da qua gio hen (2026-11-13): nhac sua gio/huy truoc khi viec tu het han.
+  const { graceHours, startMovingLeadMinutes } = useTaskTimingParams()
+  // Nut Goi ngoai the (2026-11-16): TaskResponse khong co bookingStatus - viec ASSIGNED chua bao xong coi nhu booking dang
+  // CONFIRMED tro di, chi hien tu moc mo khoa xuat phat (BE van chan neu booking chua thanh toan xong...).
+  const showCall = task.status === 'ASSIGNED' && task.winningApplicationId != null && !task.awaitingCompletionConfirm
+    && isCallWindowOpen('CONFIRMED', task.scheduledAt, startMovingLeadMinutes)
+  const noticeRows: NoticeRow[] = [
+    ...(task.scheduledAt && isTaskOverdue(task)
+      ? [{ key: 'overdue', icon: 'alarm-clock', text: overdueNoticeText({ ...task, scheduledAt: task.scheduledAt }, graceHours) }]
+      : []),
+    ...(actionSummary?.rows ?? []),
+  ]
 
   return (
     <Card
@@ -343,6 +402,7 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
         <div style={{ flex: 1, minWidth: 0 }}>
           <div className="flex items-center gap-2">
             <Badge tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Badge>
+            {task.status === 'OPEN' && task.urgent && <UrgentBadge />}
             {/* Dau hieu "co ung vien moi" ngay tren the, khong doi mo vao chi tiet moi thay
                 (2026-10-10, yeu cau nguoi dung) - cung kieu pill voi unreadCount cua InboxPage.tsx
                 de dong bo ngon ngu "co cai gi do moi/chua xem" xuyen suot app. Chi hien khi task
@@ -408,7 +468,7 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
 
       {step != null && (
         <div style={{ overflowX: 'auto' }}>
-          <LifecycleTracker current={step} style={{ minWidth: 420 }} />
+          <JobLifecycleTracker current={step} style={{ minWidth: 420 }} />
         </div>
       )}
 
@@ -416,11 +476,7 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
           dung "don gian hon") - 1 Alert bo vien (doi tu dai phang nen tint 2026-10-10/2026-10-11),
           nhung CHI 1 dong van ban duy nhat thay vi tach tung muc rieng. Khong them nut hanh dong
           nao (ca the van la 1 nut bam dieu huong sang trang chi tiet). */}
-      {actionSummary && (
-        <Alert tone={actionSummary.tone} icon={actionSummary.icon}>
-          {actionSummary.message}
-        </Alert>
-      )}
+      <NoticeList rows={noticeRows} />
 
       {showFooter && (
         <div
@@ -452,29 +508,101 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
               Nhắn {task.taskerName ?? 'tasker'}
             </Button>
           )}
+          {showCall && (
+            <CallButton
+              size="sm" enabled applicationId={task.winningApplicationId}
+              peerName={task.taskerName ?? 'Tasker'}
+            />
+          )}
         </div>
       )}
     </Card>
   )
 }
 
+/** Dinh dang so tien VND cho cac dong trong the tien ben rail, vd 720000 -> "720.000 đ". */
+function formatVnd(amount: number): string {
+  return `${amount.toLocaleString('vi-VN')} đ`
+}
+
+/** Moc 00:00 thu Hai cua tuan hien tai (gio may) - dung de loc cac viec da thanh toan "tuan nay". */
+function startOfCurrentWeek(): Date {
+  const d = new Date()
+  d.setHours(0, 0, 0, 0)
+  d.setDate(d.getDate() - ((d.getDay() + 6) % 7))
+  return d
+}
+
+/**
+ * The tien ben rail "Viec cua toi" (2026-11-09, yeu cau nguoi dung) - gop 2 the cua mau
+ * (poster/JobsScreen.jsx: "Tien cua ban dang tam giu" + "Tien cua ban trong tuan") thanh 1, du lieu that:
+ *   - So lon: OverviewSummary.heldAsPoster (tong held_amount HELD that cua module Payment, da tinh
+ *     dung ca FEE_ONLY_ESCROW lan phan tam giu them cho chi phi phat sinh).
+ *   - "Viec dang giu tien": dem task co escrowHeldAt nhung chua escrowReleasedAt.
+ *   - "Cho ban xac nhan hoan tat" / "Da thanh toan tuan nay": cong finalAmount (gia chot + phat sinh
+ *     da duyet), cung cach tinh voi the "Cho ban hoan tat thanh toan"/"Da chi nam" o OverviewPage.tsx.
+ *   - "Phat sinh cho ban duyet": cong pendingExtraCostTotal - CHUA bi giu, chi giu them khi Poster duyet.
+ * Bo dong "Phi nen tang du kien" cua ban cu: phi 8% tru vao phan Tasker nhan luc giai ngan
+ * (BookingFacadeImpl), Poster khong tra them, hien cho Poster de gay hieu nham.
+ */
+function MoneyOnSystemCard({ tasks, summary }: { tasks: TaskResponse[] | null; summary: OverviewSummary | null }) {
+  const stats = useMemo(() => {
+    const list = tasks ?? []
+    const weekStart = startOfCurrentWeek().getTime()
+    const awaiting = list.filter((t) => t.status === 'ASSIGNED' && t.awaitingCompletionConfirm)
+    const paidThisWeek = list.filter((t) => t.escrowReleasedAt && new Date(t.escrowReleasedAt).getTime() >= weekStart)
+    return {
+      heldCount: list.filter((t) => t.escrowHeldAt && !t.escrowReleasedAt).length,
+      awaitingAmount: awaiting.reduce((sum, t) => sum + (t.finalAmount ?? t.budgetAmount ?? 0), 0),
+      awaitingCount: awaiting.length,
+      pendingExtra: list.reduce((sum, t) => sum + (t.pendingExtraCostTotal ?? 0), 0),
+      paidThisWeek: paidThisWeek.reduce((sum, t) => sum + (t.finalAmount ?? t.budgetAmount ?? 0), 0),
+    }
+  }, [tasks])
+
+  return (
+    <Card tone="money" padding="var(--sp-5)">
+      <MoneyAmount value={summary ? summary.heldAsPoster : '—'} size="lg" tone="money" label="Tiền đang lưu trên hệ thống" />
+      <p style={{ margin: 'var(--sp-3) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.5 }}>
+        Tiền được giữ riêng cho từng việc và chỉ chuyển cho Tasker khi bạn xác nhận hoàn tất.
+      </p>
+      <div style={{ borderTop: 'var(--bw-hair) dashed var(--border)', marginTop: 'var(--sp-3)' }}>
+        <DataRow label="Việc đang giữ tiền" value={tasks ? `${stats.heldCount} việc` : '—'} numeric />
+        <DataRow
+          label={stats.awaitingCount > 0 ? `Chờ bạn xác nhận hoàn tất (${stats.awaitingCount})` : 'Chờ bạn xác nhận hoàn tất'}
+          value={tasks ? formatVnd(stats.awaitingAmount) : '—'}
+          numeric
+        />
+        <DataRow label="Phát sinh chờ bạn duyệt" value={tasks ? formatVnd(stats.pendingExtra) : '—'} numeric />
+        <DataRow label="Đã thanh toán tuần này" value={tasks ? formatVnd(stats.paidThisWeek) : '—'} numeric style={{ borderBottom: 'none' }} />
+      </div>
+    </Card>
+  )
+}
+
 type TaskTab = 'matching' | 'needsAction' | 'assigned' | 'done' | 'ended'
-type EndedReason = 'all' | 'cancel' | 'admin'
+type EndedReason = 'all' | 'cancel' | 'admin' | 'expired'
 
 /**
  * Viec cua toi (UC06 toi gian, phan xem) - tong quan + danh sach cong viec da dang cua
  * Poster, theo bo cuc tham khao poster/JobsScreen.jsx (Design System), lam lai theo mau
  * "Viec cua toi" ngay 2026-10-05: 3 o thong ke bam duoc (nhay tab) + 5 tab (Dang ghep viec/Can
  * ban xu ly/Da giao/Da xong/Huy & tu choi, tab cuoi co chip loc ly do) va "Lich viec sap toi"
- * deu la DU LIEU THAT, tu chinh GET /tasks/mine da co (khong can API moi). "Tien cua ban
- * trong tuan" la BAN XEM TRUOC GIAO DIEN, chua co du lieu that vi module Payment chua tra
- * ve duoc so tam giu/giai ngan tong hop theo tuan - ghi ro trong UI, khong am tham gia vo
- * da hoat dong (cung nguyen tac da ap dung o PostTaskPage.tsx). Nut "Chi tiet" o moi dong
+ * deu la DU LIEU THAT, tu chinh GET /tasks/mine da co (khong can API moi). The tien ben rail
+ * (2026-11-09, yeu cau nguoi dung) gop "Tien cua ban dang tam giu" + "Tien cua ban trong tuan"
+ * cua mau thanh 1 the du lieu that - xem MoneyOnSystemCard. Nut "Chi tiet" o moi dong
  * dieu huong sang trang /viec-cua-toi/:taskId (TaskDetailPage.tsx) thay vi mo dialog - xem
  * TaskRow. Da co UC07 (sua/huy, xem nut "Sửa"/"Huỷ việc" tren TaskRow +
  * EditTaskDialog/CancelTaskDialog) - chua co UC08 (lich su chuyen trang thai chi tiet), xem
  * docs/PROGRESS-TASK-POSTER-MODULE.md. Chi role TASK_POSTER vao duoc (RoleGuard o App.tsx).
  */
+// Loai push lam doi danh sach viec cua Poster (xem useNotificationRefresh o trong MyTasksPage).
+const MY_TASKS_REFRESH_TYPES = new Set<NotificationType>([
+  'TASK_APPLICATION_CREATED', 'TASK_APPLICATION_WITHDRAWN', 'TASK_TIME_RECONFIRMED', 'TASK_REJECTED_BY_ADMIN',
+  'TASK_INVITE_ACCEPTED', 'TASK_INVITE_DECLINED', 'BOOKING_TASKER_MOVING', 'BOOKING_TASKER_ARRIVED',
+  'BOOKING_REPORTED_COMPLETED', 'EXTRA_COST_SUBMITTED', 'PRICE_PROPOSAL_CREATED', 'REVIEW_RECEIVED', 'TASK_CLOSED',
+])
+
 export function MyTasksPage() {
   const navigate = useNavigate()
   const [tasks, setTasks] = useState<TaskResponse[] | null>(null)
@@ -484,14 +612,24 @@ export function MyTasksPage() {
   const [tab, setTab] = useState<TaskTab>('needsAction')
   const [endedReason, setEndedReason] = useState<EndedReason>('all')
   const [q, setQ] = useState('')
+  const [moneySummary, setMoneySummary] = useState<OverviewSummary | null>(null)
 
+  // Tai lai danh sach viec + tong tien tam giu that (module Payment) - goi lai moi khi co push lam doi trang thai viec.
   const refresh = () => {
     getMyTasks()
       .then(setTasks)
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được danh sách công việc.'))
+    getOverviewSummary()
+      .then(setMoneySummary)
+      .catch(() => setMoneySummary(null))
   }
 
   useEffect(refresh, [])
+
+  // Co thay doi lam doi danh sach "Viec cua toi" luc Poster dang mo san trang (WebSocket, xem
+  // useAppShellSocket.ts): co ung vien moi/rut, Tasker nhan loi moi, Tasker di chuyen/den noi/bao xong,
+  // chi phi phat sinh moi... - tu tai lai danh sach, khong bat F5 (2026-10-28).
+  useNotificationRefresh(MY_TASKS_REFRESH_TYPES, refresh)
 
   // "Dang ghep viec" - Task con OPEN, dang tim Tasker, chua chot/chua assign (khop buoc "Ghep
   // viec" cua LifecycleTracker). Doi ten tu "Dang mo" 2026-10-06, filter giu nguyen.
@@ -500,15 +638,15 @@ export function MyTasksPage() {
   // "Da giao" - Task da ASSIGNED (da chon Tasker, da tam giu tien). Doi ten tu "Dang chay"
   // 2026-10-06, filter giu nguyen.
   const assignedCount = tasks?.filter((t) => t.status === 'ASSIGNED').length ?? 0
-  const doneCount = tasks?.filter((t) => t.status === 'COMPLETED' || t.status === 'CLOSED').length ?? 0
-  const endedCount = tasks?.filter((t) => t.status === 'CANCELLED' || t.status === 'REJECTED').length ?? 0
-
+  // Chi 3 tab viec dang chay hien so dem (ke ca 0). "Da xong"/"Huy & tu choi" la lich su, so chi
+  // tang dan va khong can Poster lam gi -> bo so dem (2026-11-04, yeu cau nguoi dung). Dong bo
+  // voi PosterMyTasksScreen.tsx (mobile).
   const TABS = [
     { value: 'matching', label: 'Đang ghép việc', count: matchingCount },
     { value: 'needsAction', label: 'Cần bạn xử lý', count: needsActionCount },
     { value: 'assigned', label: 'Đã giao', count: assignedCount },
-    { value: 'done', label: 'Đã xong', count: doneCount },
-    { value: 'ended', label: 'Huỷ & từ chối', count: endedCount },
+    { value: 'done', label: 'Đã xong' },
+    { value: 'ended', label: 'Huỷ, từ chối & hết hạn' },
   ]
 
   // Chip loc ly do trong tab "Huy & tu choi" - chi 2 gia tri TaskStatus thuc su tuong ung
@@ -518,6 +656,7 @@ export function MyTasksPage() {
     { value: 'all', label: 'Tất cả' },
     { value: 'cancel', label: 'Đã huỷ' },
     { value: 'admin', label: 'Admin từ chối' },
+    { value: 'expired', label: 'Hết hạn' },
   ]
 
   const shown = useMemo(() => {
@@ -528,9 +667,10 @@ export function MyTasksPage() {
     else if (tab === 'assigned') list = list.filter((t) => t.status === 'ASSIGNED')
     else if (tab === 'done') list = list.filter((t) => t.status === 'COMPLETED' || t.status === 'CLOSED')
     else if (tab === 'ended') {
-      list = list.filter((t) => t.status === 'CANCELLED' || t.status === 'REJECTED')
+      list = list.filter((t) => t.status === 'CANCELLED' || t.status === 'REJECTED' || t.status === 'EXPIRED')
       if (endedReason === 'cancel') list = list.filter((t) => t.status === 'CANCELLED')
       else if (endedReason === 'admin') list = list.filter((t) => t.status === 'REJECTED')
+      else if (endedReason === 'expired') list = list.filter((t) => t.status === 'EXPIRED')
     }
     if (q.trim()) list = list.filter((t) => t.title.toLowerCase().includes(q.trim().toLowerCase()))
     // Day viec da ket thuc (bi admin tu choi/da huy, da lam mau toi o TaskRow) xuong cuoi danh
@@ -553,32 +693,21 @@ export function MyTasksPage() {
     <AppShell
       navValue="jobs"
       title="Việc của tôi"
-      subtitle={`${matchingCount} việc đang ghép việc · ${tasks?.length ?? 0} việc đã đăng`}
+      // Ve 2 doi tu "N viec da dang" (tong moi trang thai) sang "N viec da giao" (2026-11-04, yeu cau
+      // nguoi dung) - cung kieu "viec da nhan" o TaskerJobsPage.tsx.
+      subtitle={`${matchingCount} việc đang ghép việc · ${assignedCount} việc đã giao`}
       actions={<Button icon="file-plus-2" onClick={() => navigate('/dang-viec')}>Đăng việc mới</Button>}
     >
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2.3fr 1fr', gap: 'var(--sp-6)', alignItems: 'start' }}>
+      <div className="tc-cols-main-side" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
         <div className="flex flex-col gap-5">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3,1fr)', gap: 'var(--sp-4)' }}>
-            <Card interactive padding="var(--sp-5)" onClick={() => setTab('matching')} style={{ textAlign: 'left' }}>
-              <div className="tc-label">Việc đang ghép việc</div>
-              <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 'var(--fw-bold)', lineHeight: 1.1, marginTop: 4 }}>{matchingCount}</div>
-              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>đang tìm Tasker</div>
-            </Card>
-            <Card interactive padding="var(--sp-5)" onClick={() => setTab('assigned')} style={{ textAlign: 'left' }}>
-              <div className="tc-label">Việc đã giao</div>
-              <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 'var(--fw-bold)', lineHeight: 1.1, marginTop: 4 }}>{assignedCount}</div>
-              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>đã nhận Tasker</div>
-            </Card>
-            <Card interactive tone="money" padding="var(--sp-5)" onClick={() => setTab('needsAction')} style={{ textAlign: 'left' }}>
-              <div className="tc-label">Cần bạn xử lý</div>
-              <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 'var(--fw-bold)', lineHeight: 1.1, marginTop: 4 }}>{needsActionCount}</div>
-              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>duyệt ứng viên · chốt giá</div>
-            </Card>
+          {/* Da bo 3 the thong ke tren thanh tab (so trung hoan toan voi so dem tren tab, the "Can ban
+              xu ly" con dung sai tone money) - 2026-11-04, yeu cau nguoi dung. Dong giai thich cua the
+              "Can ban xu ly" chuyen xuong EmptyState cua tab do. Dong bo voi TaskerJobsPage.tsx. */}
+          <div className="tc-tabs-scroll">
+            <Tabs tabs={TABS} value={tab} onChange={(v) => setTab(v as TaskTab)} />
           </div>
-
-          <Tabs tabs={TABS} value={tab} onChange={(v) => setTab(v as TaskTab)} />
 
           <Input
             icon="search"
@@ -615,7 +744,11 @@ export function MyTasksPage() {
                       action={<Button icon="file-plus-2" onClick={() => navigate('/dang-viec')}>Đăng việc đầu tiên</Button>}
                     />
                   )
-                : <EmptyState icon="check-check" title="Không có việc nào ở đây" />
+                : (
+                    <EmptyState icon="check-check" title="Không có việc nào ở đây">
+                      {tab === 'needsAction' ? 'Việc chờ bạn duyệt ứng viên, chốt giá, xác nhận hoàn tất hoặc đổi giờ sẽ hiện ở đây.' : undefined}
+                    </EmptyState>
+                  )
             )}
           </div>
         </div>
@@ -636,22 +769,14 @@ export function MyTasksPage() {
             ))}
           </Card>
 
-          <Card tone="money" padding="var(--sp-5)">
-            <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Tiền của bạn trong tuần</div>
-            <DataRow label="Đang tạm giữ" value="—" numeric strong />
-            <DataRow label="Chờ thanh toán" value="—" numeric />
-            <DataRow label="Phí nền tảng dự kiến" value="—" numeric />
-            <p style={{ margin: 0, marginTop: 'var(--sp-2)', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-              Xem trước giao diện — số liệu tạm giữ/giải ngân thật sẽ có khi module Thanh toán hoàn thiện tổng hợp theo tuần.
-            </p>
-          </Card>
+          <MoneyOnSystemCard tasks={tasks} summary={moneySummary} />
 
           <Alert tone="info" title="Tiền được giữ riêng theo từng việc">
-            Nghiệm thu một việc không ảnh hưởng số dư của các việc còn lại.
+            Xác nhận hoàn tất một việc không ảnh hưởng số dư của các việc còn lại.
           </Alert>
 
           <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-            Mỗi việc có một trang riêng: tin nhắn với người nhận việc, chi phí phát sinh, tiền tạm giữ và lịch sử giá đều nằm trong trang đó. Bấm vào một việc để mở.
+            Mỗi việc có một trang riêng: tin nhắn với người nhận việc, chi phí phát sinh, tiền lưu trên hệ thống và lịch sử giá đều nằm trong trang đó. Bấm vào một việc để mở.
           </p>
         </div>
       </div>

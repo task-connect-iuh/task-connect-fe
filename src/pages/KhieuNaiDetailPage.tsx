@@ -1230,7 +1230,7 @@ export function KhieuNaiDetailPage() {
               <div className="flex flex-col gap-3">
                 <RoomMemberRow name={posterName} role="Người đăng việc" />
                 <RoomMemberRow name={taskerName} role="Tasker" />
-                {adminProfile && <RoomMemberRow name={adminProfile.fullName} role="Admin phân xử" isAdmin />}
+                {adminProfile && <RoomMemberRow name={adminProfile.fullName ?? 'Admin'} role="Admin phân xử" isAdmin />}
               </div>
             </Card>
           )}

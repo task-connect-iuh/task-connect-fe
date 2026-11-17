@@ -65,7 +65,7 @@ export function TaskEditDiffDialog({ applicationId, messageId, onClose }: TaskEd
 
   return (
     <DialogViewport>
-      <Dialog title="Chi tiết thay đổi" subtitle="Poster vừa cập nhật thông tin công việc" onClose={onClose} style={{ maxWidth: 480 }}>
+      <Dialog title="Chi tiết thay đổi" subtitle="Người đăng vừa cập nhật thông tin công việc" onClose={onClose} style={{ maxWidth: 480 }}>
         <div className="flex flex-col gap-3">
           {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
           {!diff && !loadError && (

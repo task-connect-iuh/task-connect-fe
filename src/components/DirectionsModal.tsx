@@ -53,6 +53,8 @@ interface DirectionsModalProps {
   // bao thanh cong qua toast rieng (xem handleStartMoving), khong can dong dialog de xac nhan.
   onStartMoving?: () => void
   startMovingBusy?: boolean
+  /** Co gia tri = khoa cung nut "Bat dau di chuyen" va hien ly do (vd con de xuat doi gio dang cho duyet, 2026-11-16). */
+  startMovingBlockedReason?: string
 }
 
 // Ma loi tra ve khi VietMap Route API khong kha dung sau khi backend da tu retry (het quota/
@@ -89,7 +91,7 @@ function formatDuration(seconds: number): string {
  * thuc te tren ban do, thay cho hanh vi cu la mo Google Maps o tab moi (TaskerJobsPage.tsx).
  * Mac dinh xe may (phuong tien pho bien nhat cua Tasker tai Viet Nam), co the doi sang o to.
  */
-export function DirectionsModal({ destination, onClose, onStartMoving, startMovingBusy }: DirectionsModalProps) {
+export function DirectionsModal({ destination, onClose, onStartMoving, startMovingBusy, startMovingBlockedReason }: DirectionsModalProps) {
   useLockBodyScroll(true)
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<InstanceType<typeof vietmapgl.Map> | null>(null)
@@ -224,11 +226,14 @@ export function DirectionsModal({ destination, onClose, onStartMoving, startMovi
             {onStartMoving && (
               <Button
                 icon="footprints"
-                disabled={loading || startMovingBusy}
+                disabled={loading || startMovingBusy || !!startMovingBlockedReason}
                 onClick={onStartMoving}
               >
                 Bắt đầu di chuyển
               </Button>
+            )}
+            {onStartMoving && startMovingBlockedReason && (
+              <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', flexBasis: '100%' }}>{startMovingBlockedReason}</span>
             )}
           </div>
         }

@@ -7,25 +7,30 @@ import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { Icon } from '@ds/components/core/Icon'
 import { KycStatus } from '@ds/components/marketplace/KycStatus'
-import { LifecycleTracker } from '@ds/components/marketplace/LifecycleTracker'
+import { JobLifecycleTracker } from '../features/tasks/components/JobLifecycleTracker.tsx'
 import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
-import { StatusPill } from '@ds/components/marketplace/StatusPill'
 import { TaskCard } from '@ds/components/marketplace/TaskCard'
 import { AppShell } from '../components/AppShell.tsx'
-import { PlatformFeeObligationBanner } from '../features/tasks/components/PlatformFeeObligationBanner.tsx'
 import { ApiError } from '../api/client.ts'
-import { browseOpenTasks, getMyApplications, getMyEarnings, getMyTasks } from '../api/tasks.ts'
-import type { EarningLedgerEntry, MyApplicationResponse, TaskFeedItemResponse, TaskResponse } from '../api/tasks.ts'
+import { browseOpenTasks, getMyApplications, getMyEarnings, getMyPlatformFeeObligations, getMyTasks } from '../api/tasks.ts'
+import type { EarningLedgerEntry, MyApplicationResponse, MyPlatformFeeObligation, TaskFeedItemResponse, TaskResponse } from '../api/tasks.ts'
 import { getSystemParameters } from '../api/systemParameters.ts'
+import { CallButton } from '../features/call/CallButton.tsx'
+import { isCallWindowOpen } from '../features/call/callWindow.ts'
+import { useTaskTimingParams } from '../features/tasks/taskTiming.ts'
 import { getOverviewSummary } from '../api/payment.ts'
 import type { OverviewSummary } from '../api/payment.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
 import type { NotificationItemResponse } from '../api/notifications.ts'
-import { posterNeedsAction } from '../features/tasks/needsAction.ts'
+import { posterNeedsAction, taskerFeeObligationOf } from '../features/tasks/needsAction.ts'
 import { resolveNotificationTarget } from '../features/notifications/notificationDisplay.ts'
 import { NotificationRow } from '../features/notifications/NotificationRow.tsx'
 import { useNotificationFeed } from '../features/notifications/useNotificationFeed.ts'
+import { TaskerWorkStatusCard } from '../features/tasker/TaskerWorkStatusCard.tsx'
 import { toKycStatusState, useTaskerEligibility } from '../features/tasker/useTaskerEligibility.ts'
+import { StatsSection } from '../features/overview/StatsSection.tsx'
+import type { KpiStat } from '../features/overview/StatsSection.tsx'
+import { ledgerFromApplications, ledgerFromTasks } from '../features/overview/statsLedger.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
 import {
   CATEGORY_ICON_BY_NAME, TASK_STATUS_LABEL, TASK_STATUS_TONE, formatWeekdayTime, lifecycleStepFor, needsActionSummary,
@@ -38,10 +43,10 @@ import { applicationLifecycleStep, applicationStatusBadge, formatBudget, formatD
 // goi y viec moi), nhung VAN giu nguyen tac cu: du lieu lay THAT tu module Task/Matching da
 // hien thuc (xem api/tasks.ts), module Payment/Review chua co endpoint tong hop (vi/so du, diem
 // uy tin) nen 2 nhom do KHONG xuat hien o day (bo the TrustScore/toggle "Dang nhan viec" khong
-// co API thuc, bo placeholder "—" rai rac nhu ban truoc) thay vi bia so. Muc "Can ban xu ly" va
-// "Thong ke" moi hoan toan tu suy ra tu du lieu Task/Application THAT da goi san (dem viec theo
-// thang/danh muc) - KHONG co so tien, dung mau teal (khong amber, guardrail 5 CLAUDE.md "Amber
-// chi danh cho tien") vi day la dem viec.
+// co API thuc, bo placeholder "—" rai rac nhu ban truoc) thay vi bia so. Muc "Can ban xu ly" suy
+// ra tu du lieu Task/Application THAT. Khoi "Thong ke" (features/overview/StatsSection.tsx) duoc
+// lam lai 2026-10-28 theo mockup "Tong quan2": thong ke theo TIEN, so tien suy ra tu Task THAT
+// (COMPLETED/CLOSED = da giai ngan, ASSIGNED = cho giai ngan) - xem statsModel.ts.
 
 /** 1 thong bao gan nhat, dung chung cho rail phai cua ca 2 vai tro - tai su dung dung logic dieu huong cua NotificationPanel.tsx de khong lech hanh vi bam. */
 function OverviewNotificationsCard() {
@@ -153,136 +158,10 @@ function NeedsActionSection({ rows, loaded, jobsHref }: { rows: ActionRowData[];
   )
 }
 
-interface MonthBar { key: string; label: string; done: number; active: number }
-
-/** 6 thang gan nhat tinh tu thang hien tai, lam khung co dinh cho bieu do cot. */
-function lastSixMonthKeys(): { key: string; label: string }[] {
-  const now = new Date()
-  const months: { key: string; label: string }[] = []
-  for (let i = 5; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    months.push({ key: `${d.getFullYear()}-${d.getMonth()}`, label: `Th${d.getMonth() + 1}` })
-  }
-  return months
-}
-
-/** Dem so viec/don theo thang tao (createdAt), tach done/active - dung cho bieu do cot "Thong ke". */
-function buildMonthlyBars(items: { createdAt: string; isDone: boolean }[]): MonthBar[] {
-  const months = lastSixMonthKeys()
-  const buckets = new Map(months.map((m) => [m.key, { ...m, done: 0, active: 0 }]))
-  for (const item of items) {
-    const d = new Date(item.createdAt)
-    const bucket = buckets.get(`${d.getFullYear()}-${d.getMonth()}`)
-    if (!bucket) continue
-    if (item.isDone) bucket.done += 1
-    else bucket.active += 1
-  }
-  return months.map((m) => buckets.get(m.key)!)
-}
-
-interface CategoryStat { name: string; count: number }
-interface KpiStat { label: string; value: string }
-
-/**
- * Khoi "Thống kê" dung chung Poster/Tasker - CHI tinh tu du lieu Task/Application THAT da goi
- * san (dem viec theo thang/danh muc), KHONG co so tien vi module Payment chua co endpoint tong
- * hop (quyet dinh nguoi dung 2026-10-18). Mau teal (khong dung amber) vi day la dem viec, khong
- * phai tien - xem guardrail 5 CLAUDE.md "Amber chi danh cho tien".
- */
-function StatsSection({ doneLabel, doneTotal, activeTotal, bars, categories, kpis }: {
-  doneLabel: string
-  doneTotal: number
-  activeTotal: number
-  bars: MonthBar[]
-  categories: CategoryStat[]
-  kpis: KpiStat[]
-}) {
-  const maxBarTotal = Math.max(1, ...bars.map((b) => b.done + b.active))
-  const maxCategoryCount = Math.max(1, ...categories.map((c) => c.count))
-  const barAreaHeight = 140
-
-  return (
-    <section className="flex flex-col gap-3">
-      <h2 style={{ fontSize: 'var(--fs-h3)' }}>Thống kê</h2>
-      <Card padding="var(--sp-5)">
-        <div className="flex flex-col gap-5">
-          <div className="flex gap-6 flex-wrap items-end">
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <div className="tc-label">{doneLabel}</div>
-              <div className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 800, color: 'var(--text-title)' }}>{doneTotal}</div>
-              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{activeTotal} việc đang chạy · 6 tháng gần nhất</div>
-            </div>
-            <div className="flex gap-4 flex-wrap" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-body)' }}>
-              <span className="inline-flex items-center gap-1.5">
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--teal-500)' }} />Hoàn tất
-              </span>
-              <span className="inline-flex items-center gap-1.5">
-                <span style={{ width: 12, height: 12, borderRadius: 3, background: 'var(--teal-200)' }} />Đang chạy
-              </span>
-            </div>
-          </div>
-
-          <div>
-            <div
-              className="grid gap-3"
-              style={{ gridTemplateColumns: `repeat(${bars.length}, 1fr)`, alignItems: 'end', height: barAreaHeight + 24, borderBottom: 'var(--bw) solid var(--border)' }}
-            >
-              {bars.map((bar) => (
-                <div key={bar.key} className="flex flex-col items-center justify-end gap-1.5" style={{ height: '100%' }}>
-                  {(bar.done + bar.active) > 0 && (
-                    <span className="tc-num" style={{ fontSize: 'var(--fs-xs)', fontWeight: 600, color: 'var(--text-body)' }}>{bar.done + bar.active}</span>
-                  )}
-                  <div style={{ width: '100%', maxWidth: 'var(--sp-10)', display: 'flex', flexDirection: 'column', borderRadius: 'var(--r-sm) var(--r-sm) 0 0', overflow: 'hidden' }}>
-                    <div style={{ height: `${(bar.active / maxBarTotal) * barAreaHeight}px`, background: 'var(--teal-200)' }} />
-                    <div style={{ height: `${(bar.done / maxBarTotal) * barAreaHeight}px`, background: 'var(--teal-500)' }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="grid" style={{ gridTemplateColumns: `repeat(${bars.length}, 1fr)` }}>
-              {bars.map((bar) => (
-                <span key={bar.key} className="tc-num" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', textAlign: 'center' }}>{bar.label}</span>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid gap-6" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(240px,1fr))', paddingTop: 'var(--sp-4)', borderTop: 'var(--bw-hair) dashed var(--border)' }}>
-            <div className="flex flex-col gap-3">
-              <div className="tc-label">Theo danh mục</div>
-              {categories.length === 0 && <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Chưa có dữ liệu.</p>}
-              {categories.map((cat) => (
-                <div key={cat.name} className="flex flex-col gap-1">
-                  <div className="flex items-center gap-2" style={{ fontSize: 'var(--fs-sm)' }}>
-                    <Icon name={CATEGORY_ICON_BY_NAME[cat.name] ?? 'wrench'} size={15} style={{ color: 'var(--text-muted)' }} />
-                    <span style={{ flex: 1, minWidth: 0, color: 'var(--text-body)' }}>{cat.name}</span>
-                    <span className="tc-num" style={{ color: 'var(--text-muted)', fontSize: 'var(--fs-xs)' }}>{cat.count}</span>
-                  </div>
-                  <div style={{ height: 8, borderRadius: 'var(--r-pill)', background: 'var(--teal-50)', overflow: 'hidden' }}>
-                    <div style={{ height: '100%', width: `${(cat.count / maxCategoryCount) * 100}%`, background: 'var(--teal-500)' }} />
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="flex flex-col gap-3">
-              <div className="tc-label">Chỉ số nhanh</div>
-              <div className="grid grid-cols-2 gap-3">
-                {kpis.map((kpi) => (
-                  <div key={kpi.label} style={{ background: 'var(--bg-sunken)', borderRadius: 'var(--r-md)', padding: 'var(--sp-3) var(--sp-4)' }}>
-                    <div className="tc-num" style={{ fontSize: 'var(--fs-h3)', fontWeight: 800, color: 'var(--text-title)' }}>{kpi.value}</div>
-                    <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-body)' }}>{kpi.label}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </div>
-      </Card>
-    </section>
-  )
-}
-
 /** Man Tong quan cua Poster - tai goi getMyTasks() that, chon 1 viec ASSIGNED can xu ly som nhat (uu tien needsPosterAction, roi gio hen gan nhat) de lam the noi bat. */
 function PosterOverview() {
+  // Moc mo khoa xuat phat - dung de chi hien nut Goi o the viec noi bat khi trong cua so cho phep goi (2026-11-16).
+  const { startMovingLeadMinutes } = useTaskTimingParams()
   const navigate = useNavigate()
   const [tasks, setTasks] = useState<TaskResponse[] | null>(null)
   const [overview, setOverview] = useState<OverviewSummary | null>(null)
@@ -314,7 +193,7 @@ function PosterOverview() {
     return sorted[0] ?? null
   }, [assignedTasks])
 
-  const highlightStep = highlight ? lifecycleStepFor(highlight.status) : null
+  const highlightStep = highlight ? lifecycleStepFor(highlight.status, highlight.awaitingCompletionConfirm) : null
 
   // Toi da 3 dong, uu tien viec CU NHAT (createdAt tang dan) khi co nhieu hon 3 - yeu cau nguoi
   // dung 2026-10-18, tranh khoi "Can ban xu ly" dai qua trang.
@@ -357,18 +236,17 @@ function PosterOverview() {
       count: doneThisYear.length,
     }
   }, [tasks, currentYear])
-  const monthlyBars = useMemo(
-    () => buildMonthlyBars((tasks ?? []).map((task) => ({
-      createdAt: task.createdAt,
-      isDone: task.status === 'COMPLETED' || task.status === 'CLOSED',
-    }))),
-    [tasks],
-  )
-  const categoryStats = useMemo<CategoryStat[]>(() => {
-    const counts = new Map<string, number>()
-    for (const task of tasks ?? []) counts.set(task.categoryName, (counts.get(task.categoryName) ?? 0) + 1)
-    return [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count)
+  // "Cho ban hoan tat thanh toan" (card tien thu 2, thay "Da giai ngan" - yeu cau nguoi dung):
+  // tong tien cac viec ASSIGNED ma Tasker da bao xong, dang cho Poster nghiem thu (xac nhan hoan
+  // tat thi tien moi duoc giai ngan). Cung cach lay so tien voi "Da chi nam nay" o tren.
+  const awaitingPayment = useMemo(() => {
+    const waiting = (tasks ?? []).filter((task) => task.status === 'ASSIGNED' && task.awaitingCompletionConfirm)
+    return {
+      amount: waiting.reduce((sum, task) => sum + (task.finalAmount ?? task.budgetAmount ?? 0), 0),
+      count: waiting.length,
+    }
   }, [tasks])
+  const ledger = useMemo(() => (tasks ? ledgerFromTasks(tasks) : null), [tasks])
   const completionRate = tasks && tasks.length > 0 ? `${Math.round((totalDone / tasks.length) * 100)}%` : '—'
   const posterKpis: KpiStat[] = [
     { label: 'Việc đã đăng', value: String(tasks?.length ?? 0) },
@@ -388,23 +266,27 @@ function PosterOverview() {
   }, [tasks])
 
   return (
-    <div className="grid gap-6 items-start" style={{ gridTemplateColumns: '1.8fr 1fr' }}>
+    <div className="tc-cols-main-side tc-cols-main-side--wide gap-6 items-start">
       <div className="flex flex-col gap-5">
         {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
-        <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(3,1fr)' }}>
+        <div className="tc-cols-3 gap-4">
           <Card tone="money" padding="var(--sp-5)">
-            <div className="tc-label">Tiền đang tạm giữ</div>
+            <div className="tc-label">Đang lưu trên hệ thống</div>
             <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 800, color: 'var(--amber-700)', marginTop: 4 }}>
               {overview ? `${overview.heldAsPoster.toLocaleString('vi-VN')} đ` : '—'}
             </div>
-            <div className="mt-2">{assignedTasks.length > 0 && <StatusPill status="HELD" size="sm" />}</div>
           </Card>
           <Card padding="var(--sp-5)">
-            <div className="tc-label">Đã giải ngân</div>
+            <div className="tc-label">Chờ bạn hoàn tất thanh toán</div>
             <div className="tc-num" style={{ fontSize: 'var(--fs-h1)', fontWeight: 800, color: 'var(--text-title)', marginTop: 4 }}>
-              {overview ? `${overview.releasedAsPoster.toLocaleString('vi-VN')} đ` : '—'}
+              {tasks ? `${awaitingPayment.amount.toLocaleString('vi-VN')} đ` : '—'}
             </div>
+            {awaitingPayment.count > 0 && (
+              <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 4 }}>
+                {awaitingPayment.count} việc chờ bạn xác nhận hoàn tất
+              </div>
+            )}
           </Card>
           <Card padding="var(--sp-5)">
             <div className="tc-label">Đã chi năm {currentYear}</div>
@@ -413,7 +295,7 @@ function PosterOverview() {
             </div>
             {spentThisYear.count > 0 && (
               <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 4 }}>
-                {spentThisYear.count} việc đã giải ngân · đã gồm phí nền tảng
+                {spentThisYear.count} việc đã thanh toán
               </div>
             )}
           </Card>
@@ -478,7 +360,7 @@ function PosterOverview() {
 
               {highlightStep != null && (
                 <div style={{ overflowX: 'auto' }}>
-                  <LifecycleTracker current={highlightStep} style={{ minWidth: 420 }} />
+                  <JobLifecycleTracker current={highlightStep} style={{ minWidth: 420 }} />
                 </div>
               )}
 
@@ -494,6 +376,11 @@ function PosterOverview() {
                   >
                     Nhắn {highlight.taskerName ?? 'tasker'}
                   </Button>
+                  {/* TaskResponse khong co bookingStatus: viec ASSIGNED chua bao xong coi nhu booking CONFIRMED tro di. */}
+                  {highlight.status === 'ASSIGNED' && !highlight.awaitingCompletionConfirm
+                    && isCallWindowOpen('CONFIRMED', highlight.scheduledAt, startMovingLeadMinutes) && (
+                    <CallButton size="sm" enabled applicationId={highlight.winningApplicationId} peerName={highlight.taskerName ?? 'Tasker'} />
+                  )}
                 </div>
               )}
             </Card>
@@ -505,14 +392,7 @@ function PosterOverview() {
           )}
         </div>
 
-        <StatsSection
-          doneLabel="Việc hoàn tất (6 tháng qua)"
-          doneTotal={monthlyBars.reduce((sum, bar) => sum + bar.done, 0)}
-          activeTotal={monthlyBars.reduce((sum, bar) => sum + bar.active, 0)}
-          bars={monthlyBars}
-          categories={categoryStats}
-          kpis={posterKpis}
-        />
+        <StatsSection role="poster" ledger={ledger} kpiLabel="Việc đã đăng" kpis={posterKpis} />
       </div>
 
       <div className="flex flex-col gap-5">
@@ -554,6 +434,8 @@ function PosterOverview() {
 
 /** Man Tong quan cua Tasker - tai goi getMyApplications()/browseOpenTasks() that. Nhac KYC ngay dau trang (dung chung useTaskerEligibility() voi TaskerFeedPage/TaskerJobDetailPage), chon 1 don da nhan viec (hasBooking, taskStatus ASSIGNED) gan gio hen nhat lam the noi bat, va goi y 2 viec moi tu feed thuc. */
 function TaskerOverview() {
+  // Moc mo khoa xuat phat - dung de chi hien nut Goi o the viec noi bat khi trong cua so cho phep goi (2026-11-16).
+  const { startMovingLeadMinutes } = useTaskTimingParams()
   const navigate = useNavigate()
   const { ready, kycStatus } = useTaskerEligibility()
   const [applications, setApplications] = useState<MyApplicationResponse[] | null>(null)
@@ -561,9 +443,12 @@ function TaskerOverview() {
   const [earnings, setEarnings] = useState<EarningLedgerEntry[] | null>(null)
   const [feed, setFeed] = useState<TaskFeedItemResponse[] | null>(null)
   const [platformFeeRate, setPlatformFeeRate] = useState<number | null>(null)
+  const [feeRateFailed, setFeeRateFailed] = useState(false)
+  const [feeObligations, setFeeObligations] = useState<MyPlatformFeeObligation[]>([])
   const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
+    getMyPlatformFeeObligations().then(setFeeObligations).catch(() => {})
     getMyApplications()
       .then(setApplications)
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được việc của bạn.'))
@@ -576,7 +461,7 @@ function TaskerOverview() {
       })
     getMyEarnings().then(setEarnings).catch(() => {})
     browseOpenTasks().then(setFeed).catch(() => {})
-    getSystemParameters().then((params) => setPlatformFeeRate(params.platformFeeRate)).catch(() => {})
+    getSystemParameters().then((params) => setPlatformFeeRate(params.platformFeeRate)).catch(() => setFeeRateFailed(true))
   }, [])
 
   // Khop ThuNhapPage.tsx: "thu nhap thang" = tong cac dong so thu nhap phat sinh trong thang
@@ -587,12 +472,6 @@ function TaskerOverview() {
     [earnings],
   )
   const monthlyEarningsTotal = monthlyEarnings.reduce((sum, r) => sum + r.amount, 0)
-  // earnings[].amount la so tien THUC NHAN (da tru phi, xem EarningLedgerEntry/PaymentFacade) -
-  // suy nguoc tong phi da tru tu platformFeeRate de hien "da tru phi xx" nhu mockup, vi API chua
-  // tra rieng truong fee.
-  const monthlyFeeTotal = platformFeeRate != null && platformFeeRate < 1
-    ? Math.round(monthlyEarningsTotal * platformFeeRate / (1 - platformFeeRate))
-    : null
   const todayShort = now.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })
 
   const activeApplications = useMemo(
@@ -623,42 +502,55 @@ function TaskerOverview() {
   const needsActionApps = useMemo(() => {
     const isTimeChange = (app: MyApplicationResponse) =>
       (app.status === 'TIME_CHANGED_NEEDS_RECONFIRM' || app.status === 'NEEDS_RECONFIRM') && app.taskStatus === 'OPEN'
-    const triggeredAt = (app: MyApplicationResponse) =>
-      isTimeChange(app) ? (app.timeChangedAt ?? app.createdAt) : (app.pendingProposalAt ?? app.createdAt)
+    // Viec tra tien mat con no phi nen tang (2026-11-08): moc la han nop (dueAt) - gan han hien truoc.
+    const feeOf = (app: MyApplicationResponse) => taskerFeeObligationOf(app, feeObligations)
+    const triggeredAt = (app: MyApplicationResponse) => {
+      const fee = feeOf(app)
+      if (fee) return fee.dueAt
+      return isTimeChange(app) ? (app.timeChangedAt ?? app.respondedAt ?? app.createdAt) : (app.pendingProposalAt ?? app.createdAt)
+    }
     return (applications ?? [])
-      .filter((app) => isTimeChange(app) || (app.pendingProposalAmount != null && app.pendingProposalProposedBy === 'POSTER'))
+      .filter((app) => isTimeChange(app) || (app.pendingProposalAmount != null && app.pendingProposalProposedBy === 'POSTER') || feeOf(app) != null)
       .sort((a, b) => new Date(triggeredAt(a)).getTime() - new Date(triggeredAt(b)).getTime())
       .slice(0, 3)
-  }, [applications])
+  }, [applications, feeObligations])
 
   const actionRows = useMemo<ActionRowData[]>(() => needsActionApps.map((app) => {
     const isTimeChange = (app.status === 'TIME_CHANGED_NEEDS_RECONFIRM' || app.status === 'NEEDS_RECONFIRM') && app.taskStatus === 'OPEN'
+    const fee = taskerFeeObligationOf(app, feeObligations)
+    if (fee && !isTimeChange) {
+      return {
+        key: app.applicationId,
+        tone: 'warning',
+        icon: 'receipt',
+        title: app.taskTitle,
+        text: fee.status === 'OVERDUE'
+          ? `Đã quá hạn nộp phí nền tảng ${formatVnd(fee.amount)}, bạn sẽ không nhận được việc mới cho đến khi nộp xong.`
+          : `Cần nộp phí nền tảng ${formatVnd(fee.amount)} trước ${new Date(fee.dueAt).toLocaleString('vi-VN')}.`,
+        meta: app.categoryName,
+        onClick: () => navigate(`/tim-viec/${app.taskId}`, { state: { applicationId: app.applicationId } }),
+      }
+    }
     return {
       key: app.applicationId,
       tone: isTimeChange ? 'warning' : 'money',
       icon: isTimeChange ? 'calendar-clock' : 'hand-coins',
       title: app.taskTitle,
       text: isTimeChange
-        ? `Người đăng việc đổi giờ hẹn sang ${app.taskScheduledAt ? formatWeekdayTime(app.taskScheduledAt) : 'giờ chưa xác định'}.`
+        ? (app.priceRejectionPending && !app.timeChangePending
+          ? 'Người đăng việc đã từ chối đề xuất giá của bạn, hãy xác nhận vẫn nhận việc.'
+          : `Người đăng việc đổi giờ hẹn sang ${app.taskScheduledAt ? formatWeekdayTime(app.taskScheduledAt) : 'giờ chưa xác định'}.`)
         : `Người đăng việc vừa đề xuất giá mới ${formatBudget(app.pendingProposalAmount)} cho việc này.`,
       meta: app.categoryName,
       onClick: () => navigate(`/tim-viec/${app.taskId}`, { state: { applicationId: app.applicationId } }),
     }
-  }), [needsActionApps, navigate])
+  }), [needsActionApps, feeObligations, navigate])
 
   const bookedApplications = useMemo(() => (applications ?? []).filter((app) => app.hasBooking), [applications])
-  const monthlyBars = useMemo(
-    () => buildMonthlyBars(bookedApplications.map((app) => ({
-      createdAt: app.createdAt,
-      isDone: app.taskStatus === 'COMPLETED' || app.taskStatus === 'CLOSED',
-    }))),
-    [bookedApplications],
+  const ledger = useMemo(
+    () => (applications ? ledgerFromApplications(applications, platformFeeRate) : null),
+    [applications, platformFeeRate],
   )
-  const categoryStats = useMemo<CategoryStat[]>(() => {
-    const counts = new Map<string, number>()
-    for (const app of bookedApplications) counts.set(app.categoryName, (counts.get(app.categoryName) ?? 0) + 1)
-    return [...counts.entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count)
-  }, [bookedApplications])
   const completionRate = bookedApplications.length > 0 ? `${Math.round((completedCount / bookedApplications.length) * 100)}%` : '—'
   const taskerKpis: KpiStat[] = [
     { label: 'Việc đã nhận', value: String(bookedApplications.length) },
@@ -669,7 +561,6 @@ function TaskerOverview() {
 
   return (
     <div className="flex flex-col gap-5">
-      <PlatformFeeObligationBanner />
       {ready && kycStatus !== 'VERIFIED' && (
         <KycStatus
           state={toKycStatusState(kycStatus)}
@@ -690,18 +581,17 @@ function TaskerOverview() {
 
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
-      <div className="grid gap-6 items-start" style={{ gridTemplateColumns: '1.8fr 1fr' }}>
+      <div className="tc-cols-main-side tc-cols-main-side--wide gap-6 items-start">
         <div className="flex flex-col gap-5">
-          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(2,1fr)' }}>
+          <div className="tc-cols-2 gap-4">
             <Card tone="money" padding="var(--sp-6)">
-              <div className="tc-label">Đang tạm giữ cho bạn</div>
+              <div className="tc-label">Hệ thống đang giữ cho bạn</div>
               <div className="tc-num" style={{ fontSize: 'var(--fs-h2)', fontWeight: 800, color: 'var(--amber-700)', marginTop: 4 }}>
                 {overview ? `${overview.heldAsTasker.toLocaleString('vi-VN')} đ` : '—'}
               </div>
               {applications && (
                 <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 'var(--sp-3)' }}>
-                  {activeApplications.length} việc đã nhận. Về ví khi người đăng nghiệm thu
-                  {platformFeeRate != null ? `, sau phí ${Math.round(platformFeeRate * 100)}%.` : '.'}
+                  {activeApplications.length} việc đã nhận
                 </div>
               )}
             </Card>
@@ -713,7 +603,6 @@ function TaskerOverview() {
               {earnings && (
                 <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', marginTop: 'var(--sp-3)' }}>
                   {monthlyEarnings.length} việc đến {todayShort}
-                  {monthlyFeeTotal != null ? ` · đã trừ phí ${formatVnd(monthlyFeeTotal)}` : ''}
                 </div>
               )}
             </Card>
@@ -791,7 +680,7 @@ function TaskerOverview() {
 
                   {highlightStep != null && (
                     <div style={{ overflowX: 'auto' }}>
-                      <LifecycleTracker current={highlightStep} style={{ minWidth: 420 }} />
+                      <JobLifecycleTracker current={highlightStep} style={{ minWidth: 420 }} />
                     </div>
                   )}
 
@@ -812,8 +701,13 @@ function TaskerOverview() {
                     >
                       Nhắn người đăng
                     </Button>
-                    <div style={{ marginLeft: 'auto' }} />
-                    <Button variant="ghost" size="sm" icon="receipt-text" disabled title="Ví chưa khả dụng">Xem giao dịch</Button>
+                    {/* Don trung khong chuyen ACCEPTED (gia tri legacy) - chi dua vao bookingStatus. */}
+                    {isCallWindowOpen(highlight.bookingStatus, highlight.taskScheduledAt, startMovingLeadMinutes) && (
+                      <CallButton
+                        size="sm" enabled applicationId={highlight.applicationId}
+                        peerName={highlight.posterName ?? 'Người đăng'} label="Gọi người đăng"
+                      />
+                    )}
                   </div>
                 </Card>
               )
@@ -826,12 +720,8 @@ function TaskerOverview() {
           </div>
 
           <StatsSection
-            doneLabel="Việc hoàn tất (6 tháng qua)"
-            doneTotal={monthlyBars.reduce((sum, bar) => sum + bar.done, 0)}
-            activeTotal={monthlyBars.reduce((sum, bar) => sum + bar.active, 0)}
-            bars={monthlyBars}
-            categories={categoryStats}
-            kpis={taskerKpis}
+            role="tasker" ledger={ledger} kpiLabel="Việc đã nhận" kpis={taskerKpis}
+            amountNote={feeRateFailed ? 'Chưa lấy được phí nền tảng, số tiền hiển thị chưa trừ phí.' : undefined}
           />
 
           <div>
@@ -869,6 +759,8 @@ function TaskerOverview() {
             />
           )}
           <OverviewNotificationsCard />
+          {/* Trang thai nhan viec (2026-11-15): "Dang nhan viec moi" + "Nhan viec gap" - dat cuoi cot phai, duoi the thong bao. */}
+          <TaskerWorkStatusCard />
         </div>
       </div>
     </div>

@@ -5,7 +5,8 @@ import { DataRow } from '@ds/components/marketplace/DataRow'
 import { Dialog } from '@ds/components/feedback/Dialog'
 import { Field } from '@ds/components/forms/Field'
 import { Input } from '@ds/components/forms/Input'
-import { Select } from '@ds/components/forms/Select'
+import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
+import { Select } from '../../../components/Select.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { TimeSelect } from '../../../components/TimeSelect.tsx'
@@ -14,8 +15,9 @@ import { LOCATION_TYPE_OPTIONS } from '../../../utils/locationType.ts'
 import { SUPPLIES_STATUS_OPTIONS } from '../../../utils/suppliesStatus.ts'
 import {
   BUDGET_MAX_THOUSAND, BUDGET_MIN_THOUSAND, BUDGET_RANGE_MESSAGE,
-  buildScheduledAtIso, formatThousandVnd, splitScheduledAt, tomorrowDateString,
+  buildScheduledAtIso, formatThousandVnd, splitScheduledAt, todayDateString,
 } from '../../../utils/taskForm.ts'
+import { formatLead, isUrgentSchedule, scheduleLeadError, URGENT_SCHEDULE_NOTE, useTaskTimingParams } from '../taskTiming.ts'
 import { FIELD_LOCKED_ERROR_CODE, getTask, updateTask } from '../../../api/tasks.ts'
 import type { SuppliesStatus, TaskEditableField, TaskResponse, UpdateTaskPayload } from '../../../api/tasks.ts'
 import type { LocationType } from '../../../api/users.ts'
@@ -43,6 +45,7 @@ interface EditTaskDialogProps {
  */
 export function EditTaskDialog({ task, onClose, onSaved }: EditTaskDialogProps) {
   useLockBodyScroll(true)
+  const { minLeadMinutes, urgentWindowHours } = useTaskTimingParams()
 
   const [budgetLocked, setBudgetLocked] = useState(task.budgetLocked)
   const [suppliesLocked, setSuppliesLocked] = useState(task.suppliesLocked)
@@ -73,9 +76,10 @@ export function EditTaskDialog({ task, onClose, onSaved }: EditTaskDialogProps) 
   const handleSubmit = async () => {
     const nextErrors: Record<string, string> = {}
     if (!suppliesStatus) nextErrors.suppliesStatus = 'Chọn tình trạng vật tư.'
-    if (scheduledDate && scheduledDate < tomorrowDateString()) {
-      nextErrors.scheduledAt = 'Thời gian mong muốn phải sau hôm nay.'
-    }
+    // Gio hen moi phai cach hien tai it nhat minLeadMinutes (2026-11-13, khop BE TaskScheduleGuard) - chi kiem tra
+    // khi gio THAT SU doi, sua truong khac cua viec dang qua gio van luu duoc.
+    const leadError = scheduleLeadError(scheduledDate, scheduledTime, minLeadMinutes, task.scheduledAt)
+    if (leadError) nextErrors.scheduledAt = leadError
     if (budget.trim()) {
       const budgetInThousand = Number(budget)
       if (Number.isNaN(budgetInThousand) || budgetInThousand < BUDGET_MIN_THOUSAND || budgetInThousand > BUDGET_MAX_THOUSAND) {
@@ -195,7 +199,7 @@ export function EditTaskDialog({ task, onClose, onSaved }: EditTaskDialogProps) 
               label="Ngân sách"
               hint="Đơn vị nghìn đồng — để trống hiển thị 'thoả thuận'"
               error={errors.budgetAmount}
-              style={{ maxWidth: 280 }}
+              style={{ maxWidth: 360 }}
             >
               <Input
                 numeric inputMode="numeric"
@@ -205,17 +209,21 @@ export function EditTaskDialog({ task, onClose, onSaved }: EditTaskDialogProps) 
                 disabled={busy || budgetLocked}
                 error={!!errors.budgetAmount}
               />
+              <QuickAmountChips value={budget} onChange={setBudget} disabled={busy || budgetLocked} />
             </Field>
 
             <Field
               label="Thời gian mong muốn"
-              hint={pendingApplicantCount > 0 ? 'Đổi thời gian sẽ yêu cầu những người đang ứng tuyển xác nhận lại.' : undefined}
+              // Gio hen = gio Tasker CO MAT (quyet dinh nguoi dung 2026-11-04) - luon nhac, them canh bao khi da co ung vien.
+              hint={`${pendingApplicantCount > 0
+                ? 'Giờ Tasker có mặt tại nơi làm việc. Đổi thời gian sẽ yêu cầu những người đang ứng tuyển xác nhận lại.'
+                : 'Giờ Tasker có mặt tại nơi làm việc.'} Giờ mới phải cách hiện tại ít nhất ${formatLead(minLeadMinutes)}.`}
               error={errors.scheduledAt}
             >
               <div className="flex items-center gap-2 flex-wrap">
                 <Input
                   type="date"
-                  min={tomorrowDateString()}
+                  min={todayDateString()}
                   value={scheduledDate}
                   onChange={(e) => { setScheduledDate(e.target.value); setErrors((prev) => ({ ...prev, scheduledAt: '' })) }}
                   disabled={busy}
@@ -225,6 +233,10 @@ export function EditTaskDialog({ task, onClose, onSaved }: EditTaskDialogProps) 
                 <TimeSelect value={scheduledTime} onChange={setScheduledTime} disabled={busy || !scheduledDate} />
               </div>
             </Field>
+            {/* Bao truoc viec gap (2026-11-15): gio hen moi thuoc khoang gap thi viec se duoc gan nhan + bao Tasker. */}
+            {isUrgentSchedule(buildScheduledAtIso(scheduledDate, scheduledTime), urgentWindowHours) && (
+              <Alert tone="info" title="Việc cần làm gấp">{URGENT_SCHEDULE_NOTE}</Alert>
+            )}
 
             <Button size="lg" icon="save" disabled={busy} onClick={() => void handleSubmit()} style={{ alignSelf: 'flex-start' }}>
               {busy ? 'Đang lưu…' : 'Lưu thay đổi'}

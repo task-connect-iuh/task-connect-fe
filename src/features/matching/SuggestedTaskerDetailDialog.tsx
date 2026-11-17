@@ -80,7 +80,7 @@ export function SuggestedTaskerDetailDialog({
           </>
         }
       >
-        <div className="flex flex-col gap-4" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-4)' }}>
+        <div className="tc-cols-2" style={{ gap: 'var(--sp-4)' }}>
           <Card tone="sunken" padding="var(--sp-4)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-2)' }}>
             <div className="tc-label" style={{ color: 'var(--text-muted)' }}>Công việc bạn đã đăng</div>
             <Badge tone="brand" style={{ width: 'fit-content' }}>{task.categoryName}</Badge>

@@ -7,7 +7,7 @@ const SECTIONS = [
   },
   {
     title: '2. Mục đích sử dụng',
-    body: 'Ghép Tasker phù hợp theo vị trí, kỹ năng và điểm uy tín; xử lý thanh toán, tạm giữ và giải ngân; xác minh danh tính; gửi thông báo về trạng thái công việc và booking; cải thiện gợi ý phân loại công việc.',
+    body: 'Ghép Tasker phù hợp theo vị trí, kỹ năng và điểm uy tín; xử lý thanh toán, lưu tiền trên hệ thống và chuyển tiền; xác minh danh tính; gửi thông báo về trạng thái công việc và booking; cải thiện gợi ý phân loại công việc.',
   },
   {
     title: '3. Chia sẻ dữ liệu',

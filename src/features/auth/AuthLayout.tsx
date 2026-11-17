@@ -16,7 +16,7 @@ interface AuthLayoutProps {
 }
 
 const LOGIN_FEATURES = [
-  { icon: 'lock', title: 'Tiền được tạm giữ', body: 'Tiền chỉ chuyển đi khi công việc được nghiệm thu.' },
+  { icon: 'lock', title: 'Tiền được lưu trên hệ thống', body: 'Tiền chỉ chuyển đi khi công việc được xác nhận hoàn tất.' },
   { icon: 'shield-check', title: 'Danh tính được xác minh', body: 'Tài khoản nhận việc đều qua bước đối chiếu CCCD.' },
   { icon: 'radar', title: 'Ghép việc theo khu vực', body: 'Gợi ý theo vị trí, kỹ năng, điểm uy tín — bạn chọn lại được.' },
 ]
@@ -68,7 +68,7 @@ export function AuthLayout({ variant, homeLink = false, children }: AuthLayoutPr
                   Kết nối đúng người, đúng việc.
                 </h1>
                 <p className="m-0" style={{ color: 'var(--on-deep-muted)' }}>
-                  Đăng việc, ghép người, tạm giữ tiền và giải ngân sau khi bạn nghiệm thu — trong một tài khoản.
+                  Đăng việc, ghép người, thanh toán và xác nhận hoàn tất — trong một tài khoản.
                 </p>
                 <div className="flex flex-col gap-4 mt-1">
                   {LOGIN_FEATURES.map((feature) => (
@@ -123,7 +123,7 @@ export function AuthLayout({ variant, homeLink = false, children }: AuthLayoutPr
                   <div className="flex flex-col gap-0.5">
                     <strong style={{ color: 'var(--white)' }}>Điều bạn nên biết trước</strong>
                     <span style={{ color: 'var(--on-deep-muted)', fontSize: 'var(--fs-sm)', lineHeight: 'var(--lh-sm)' }}>
-                      Tạo tài khoản miễn phí. Phí nền tảng 8% chỉ trừ khi giải ngân cho người nhận việc. Tiền của người đăng việc được tạm giữ đến khi công việc được nghiệm thu.
+                      Tạo tài khoản miễn phí. Phí nền tảng 8% do người nhận việc chịu, chỉ tính khi công việc hoàn tất. Nếu chọn lưu tiền trên hệ thống, tiền của người đăng việc được giữ đến khi công việc được xác nhận hoàn tất.
                     </span>
                   </div>
                 </div>
@@ -135,7 +135,7 @@ export function AuthLayout({ variant, homeLink = false, children }: AuthLayoutPr
           <span className="w-6 h-0.5" style={{ background: 'var(--teal-700)' }} />
           <span>2 · Ghép Tasker</span>
           <span className="w-6 h-0.5" style={{ background: 'var(--teal-700)' }} />
-          <span>3 · Nghiệm thu &amp; giải ngân</span>
+          <span>3 · Hoàn tất &amp; thanh toán</span>
         </div>
       </aside>
 

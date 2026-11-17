@@ -65,6 +65,8 @@ interface RefundObligationCardProps {
   refundBankLabel: string | null
   busy: boolean
   onPay: () => void
+  /** Mo trang chi tiet khieu nai de xem ly do Admin phan xu - chi dung khi viaAdmin (goc nhin Tasker, xem ThuNhapPage.tsx). */
+  onViewDecision?: () => void
 }
 
 /**
@@ -76,7 +78,7 @@ interface RefundObligationCardProps {
  * viewerIsPoster de khong lap code hien thi tien/mo ta.
  */
 export function RefundObligationCard({
-  obligation, complaint, viewerIsPoster, taskerName, posterName, refundBankLabel, busy, onPay,
+  obligation, complaint, viewerIsPoster, taskerName, posterName, refundBankLabel, busy, onPay, onViewDecision,
 }: RefundObligationCardProps) {
   const viaAdmin = complaint.status === 'RESOLVED'
   const decidedAt = complaint.updatedAt
@@ -159,6 +161,11 @@ export function RefundObligationCard({
         </div>
         <p style={{ margin: '0 0 var(--sp-4)', fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.55 }}>
           {viaAdmin ? `Admin quyết định hoàn tiền cho ${posterName}` : `Bạn và ${posterName} đã thống nhất hoàn tiền`} lúc {formatChatTime(decidedAt)}.
+          {viaAdmin && onViewDecision && (
+            <Button variant="ghost" size="sm" icon="gavel" onClick={onViewDecision} style={{ marginLeft: 'var(--sp-2)' }}>
+              Xem quyết định
+            </Button>
+          )}
         </p>
         <DataRow label="TỔNG HOÀN" value={formatVnd(obligation.totalRefundAmount)} numeric strong />
         <DataRow label="TASKCONNECT HOÀN PHÍ" value={formatVnd(obligation.platformContributionAmount)} numeric />

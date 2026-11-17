@@ -7,11 +7,12 @@ import { Input } from '@ds/components/forms/Input'
 import { AuthLayout } from '../features/auth/AuthLayout.tsx'
 import { GoogleAuthButton } from '../features/auth/GoogleAuthButton.tsx'
 import { PasswordInput } from '../features/auth/PasswordInput.tsx'
-import { login, resendVerification } from '../api/auth.ts'
-import type { TokenResponse } from '../api/auth.ts'
+import { isTwoFactorChallenge, login, resendVerification } from '../api/auth.ts'
+import type { TokenResponse, TwoFactorChallengeResponse } from '../api/auth.ts'
 import { ApiError } from '../api/client.ts'
 import { finishLoginAndRedirect } from '../features/auth/postLoginRedirect.ts'
 import { submitOnEnter } from '../features/auth/submitOnEnter.ts'
+import { TwoFactorLoginStep } from '../features/auth/TwoFactorLoginStep.tsx'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i
 // So dien thoai dang dia phuong Viet Nam (0xxxxxxxxx) - khop dung PHONE_PATTERN cua
@@ -41,6 +42,8 @@ export function LoginPage() {
   const [formError, setFormError] = useState('')
   const [failedAttempts, setFailedAttempts] = useState(0)
   const [busy, setBusy] = useState(false)
+  // Tai khoan bat xac thuc hai lop (V109): dung mat khau xong backend tra thu thach thay vi token.
+  const [challenge, setChallenge] = useState<TwoFactorChallengeResponse | null>(null)
   const justReset = Boolean((location.state as { justReset?: boolean } | null)?.justReset)
   const justVerified = Boolean((location.state as { justVerified?: boolean } | null)?.justVerified)
   const sessionExpired = Boolean((location.state as { expired?: boolean } | null)?.expired)
@@ -97,7 +100,12 @@ export function LoginPage() {
 
     setBusy(true)
     try {
-      const tokens = await login({ email: email.trim(), password })
+      const result = await login({ email: email.trim(), password })
+      if (isTwoFactorChallenge(result)) {
+        setChallenge(result)
+        return
+      }
+      const tokens = result
       finishLogin(tokens)
     } catch (error) {
       if (error instanceof ApiError && error.code === 'AUTH-423-ACCOUNT_LOCKED') {
@@ -138,6 +146,22 @@ export function LoginPage() {
     }
   }
 
+  if (challenge) {
+    return (
+      <AuthLayout variant="login" homeLink>
+        <TwoFactorLoginStep
+          challenge={challenge}
+          onSuccess={finishLogin}
+          onRestart={(message) => {
+            setChallenge(null)
+            setPassword('')
+            setFormError(message ?? '')
+          }}
+        />
+      </AuthLayout>
+    )
+  }
+
   return (
     <AuthLayout variant="login" homeLink>
       <div className="flex flex-col gap-6" onKeyDown={submitOnEnter(handleSubmit, busy || locked)}>
@@ -164,7 +188,7 @@ export function LoginPage() {
 
         {locked && (
           <Alert tone="danger" icon="octagon-alert" title="Tài khoản tạm khoá 15 phút">
-            Bạn đã nhập sai mật khẩu quá nhiều lần. Việc đang chạy và tiền đang tạm giữ không bị ảnh hưởng. Để vào lại ngay, hãy đặt lại mật khẩu bằng mã gửi qua email.
+            Bạn đã nhập sai mật khẩu quá nhiều lần. Việc đang chạy và tiền đang lưu trên hệ thống không bị ảnh hưởng. Để vào lại ngay, hãy đặt lại mật khẩu bằng mã gửi qua email.
           </Alert>
         )}
 

@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
-import { Avatar } from '@ds/components/core/Avatar'
 import { Badge } from '@ds/components/core/Badge'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
@@ -11,16 +10,24 @@ import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
+import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
 import { KycStatus } from '@ds/components/marketplace/KycStatus'
-import { LifecycleTracker } from '@ds/components/marketplace/LifecycleTracker'
+import { PosterAvatarButton, PosterProfileDialog } from '../features/profile/PosterProfileDialog.tsx'
+import { JobLifecycleTracker } from '../features/tasks/components/JobLifecycleTracker.tsx'
+import { isTaskOverdue } from '../features/tasks/taskTiming.ts'
+import { UrgentBadge } from '../features/tasks/UrgentBadge.tsx'
 import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
 import { Radio } from '@ds/components/forms/Radio'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { AppShell } from '../components/AppShell.tsx'
 import { DialogViewport } from '../components/DialogViewport.tsx'
 import { ImageLightbox } from '../components/ImageLightbox.tsx'
-import { listCertificateRequirements, getMyCertifications } from '../api/users.ts'
-import type { CategoryCertificateRequirementResponse, CertificationDetailResponse } from '../api/users.ts'
+import { listCertificateRequirements, getMyCertifications, getPublicProfile } from '../api/users.ts'
+import type { CategoryCertificateRequirementResponse, CertificationDetailResponse, PublicProfileResponse } from '../api/users.ts'
+import { getApplicationChatStatus } from '../api/chat.ts'
+import { BANK_MISSING_HINT, useBankLinked } from '../features/tasker/useBankLinked.ts'
+import { BankLinkNotice } from '../features/tasker/BankLinkNotice.tsx'
+import { useScheduleConflictGuard } from '../features/tasker/useScheduleConflictGuard.tsx'
 import {
   acceptInvite, applyFromInquiry, applyToTask, createInquiry, declineInvite, getFeedTask, getMyApplications,
   reconfirmApplication, withdrawApplication,
@@ -32,6 +39,7 @@ import { toKycStatusState, useTaskerEligibility } from '../features/tasker/useTa
 import { formatChatTime } from '../features/chat/chatFormat.ts'
 import { PriceNegotiationPanel } from '../features/chat/components/PriceNegotiationPanel.tsx'
 import { PostAssignmentFlow } from '../features/tasks/components/PostAssignmentFlow.tsx'
+import type { PostAssignmentMoney } from '../features/tasks/components/PostAssignmentFlow.tsx'
 import { LOCATION_TYPE_LABELS } from '../utils/locationType.ts'
 import { SUPPLIES_STATUS_LABELS } from '../utils/suppliesStatus.ts'
 import { BUDGET_MAX_THOUSAND, BUDGET_MIN_THOUSAND, BUDGET_RANGE_MESSAGE, formatThousandVnd } from '../utils/taskForm.ts'
@@ -46,6 +54,24 @@ import {
 // Ty le phi nen tang DA CHOT (8%, xem 02-source-of-truth.md) - CHI de xem truoc so tien o rail
 // ben phai, cung cach dung nhu PostTaskPage.tsx. Khong phai tinh toan escrow that.
 const PLATFORM_FEE_RATE = 0.08
+
+// 2 nut o dau trang ("Nhan nguoi dang", "Xem chi tiet") - size md (khong con sm) + chieu rong toi thieu
+// de to hon, dong deu nhau va cung kich thuoc voi nut trong PostAssignmentFlow (yeu cau nguoi dung 2026-11-07).
+// Da thu thu nho ve sm roi nguoi dung chon lai ban md nay.
+
+/**
+ * Cau mo ta vi sao don dang cho Tasker xac nhan (2026-11-06, gop xac nhan gio va gia thanh 1 nut "Van nhan
+ * viec"): Poster doi gio, tu choi de xuat gia, hoac ca hai. Dung cho nextStepCopy() va the "Can ban xac nhan".
+ */
+function reconfirmReasonSentence(application: MyApplicationResponse): string {
+  // previousScheduledAt null khi timeChangePending = gio cu la "thoa thuan", Poster vua chot gio lan dau.
+  const timeVerb = application.previousScheduledAt ? 'đổi thời gian mong muốn' : 'chốt thời gian làm việc'
+  if (application.timeChangePending && application.priceRejectionPending) {
+    return `Người đăng vừa ${timeVerb} và từ chối đề xuất giá của bạn.`
+  }
+  if (application.priceRejectionPending) return 'Người đăng vừa từ chối đề xuất giá của bạn.'
+  return `Người đăng vừa ${timeVerb}.`
+}
 
 function formatVnd(amount: number) {
   return `${Math.round(amount).toLocaleString('vi-VN')} đ`
@@ -72,6 +98,13 @@ interface AppliedJobViewProps {
 interface NextStepCopy {
   title: string
   body: string
+  // Dong DA XONG dau mini-timeline (moc createdAt) - INQUIRING la "bat dau hoi them", khong phai
+  // "gui ung tuyen" (truoc 2026-11-04 luon ghi "Bạn gửi ứng tuyển", sai voi don chi dang hoi them,
+  // nguoi dung bao loi). Khop applicationStatus.ts ben mobile.
+  // Tuy chon - loi moi (INVITED) chi co 1 moc "dang cho", khong co moc "bat dau" vi Tasker khong
+  // phai nguoi khoi xuong (Poster moi, khong phai Tasker ung tuyen).
+  startLabel?: string
+  startIcon?: string
   // Nhan + icon cho buoc "dang cho" o cuoi mini-timeline cua the "Buoc tiep theo" (theo mau
   // tham khao nguoi dung gui 2026-10-06) - KHONG kem moc thoi gian/han (vd "Han 12:00" trong
   // mau) vi API chua co du lieu do, nguoi dung dong y bo qua phan nay.
@@ -90,6 +123,8 @@ function nextStepCopy(application: MyApplicationResponse): NextStepCopy {
     return {
       title: 'Đang hỏi thêm trước khi ứng tuyển',
       body: 'Trao đổi với người đăng qua tin nhắn trước. Khi sẵn sàng nhận việc, bấm "Ứng tuyển" để chính thức gửi hồ sơ.',
+      startLabel: 'Bạn bắt đầu hỏi thêm',
+      startIcon: 'message-circle',
       pendingLabel: 'Bạn gửi ứng tuyển chính thức',
       pendingIcon: 'send',
     }
@@ -109,21 +144,27 @@ function nextStepCopy(application: MyApplicationResponse): NextStepCopy {
     return {
       title: 'Ứng tuyển trước đó không còn hiệu lực',
       body: 'Bấm "Ứng tuyển lại" nếu bạn vẫn muốn nhận việc này — hồ sơ cũ không tự động được xét lại.',
+      startLabel: 'Bạn gửi ứng tuyển',
+      startIcon: 'send',
       pendingLabel: 'Bạn ứng tuyển lại',
       pendingIcon: 'refresh-cw',
     }
   }
   if (application.status === 'TIME_CHANGED_NEEDS_RECONFIRM') {
     return {
-      title: 'Cần bạn xác nhận lại giờ làm mới',
-      body: 'Người đăng vừa đổi thời gian mong muốn. Bấm "Vẫn nhận việc" nếu giờ mới vẫn phù hợp, hoặc "Rút ứng tuyển" nếu không còn phù hợp.',
-      pendingLabel: 'Bạn xác nhận lại giờ làm',
+      title: 'Cần bạn xác nhận lại thay đổi',
+      body: `${reconfirmReasonSentence(application)} Bấm "Vẫn nhận việc" nếu bạn vẫn nhận việc này, hoặc "Rút ứng tuyển" nếu không còn phù hợp.`,
+      startLabel: 'Bạn gửi ứng tuyển',
+      startIcon: 'send',
+      pendingLabel: 'Bạn xác nhận lại thay đổi',
       pendingIcon: 'calendar-clock',
     }
   }
   return {
     title: `Chờ ${application.posterName ?? 'người đăng'} chọn người làm`,
-    body: 'Người đăng sẽ xem hồ sơ ứng tuyển và chọn người phù hợp. Nếu được chọn, bạn nhận thông báo ngay và tiền công được tạm giữ trước khi bạn cần tới làm. Nếu không được chọn, ứng tuyển tự đóng và bạn không mất gì.',
+    body: 'Người đăng sẽ xem hồ sơ ứng tuyển và chọn người phù hợp. Nếu được chọn, bạn nhận thông báo ngay và tiền công được lưu trên hệ thống trước khi bạn cần tới làm. Nếu không được chọn, ứng tuyển tự đóng và bạn không mất gì.',
+    startLabel: 'Bạn gửi ứng tuyển',
+    startIcon: 'send',
     pendingLabel: `${application.posterName ?? 'Người đăng'} chọn người làm`,
     pendingIcon: 'user',
   }
@@ -239,6 +280,19 @@ function endedCopy(application: MyApplicationResponse): EndedCopy {
       reason: application.taskRejectionReason,
     }
   }
+  // Viec tu het han (2026-11-13, TaskExpiryService): don "song" bi BE chuyen CANCELLED nhung KHONG phai do Poster
+  // huy - phai xet truoc nhanh cuoi (neu khong se ghi sai "Poster da huy viec"). Khong co moc thoi gian that cua luc
+  // het han tren MyApplicationResponse nen endAt = null (FE an dong nay, khong bia gio).
+  if (application.taskStatus === 'EXPIRED') {
+    return {
+      icon: 'clock',
+      title: 'Việc đã hết hạn',
+      body: 'Việc đã quá giờ hẹn mà người đăng chưa chọn người làm nên đã tự đóng. Bạn không mất gì và không cần làm gì thêm.',
+      endLabel: 'Việc hết hạn',
+      endAt: null,
+      reason: null,
+    }
+  }
   // Con lai: status === 'CANCELLED' hoac taskStatus === 'CANCELLED' (Poster huy ca cong viec).
   return {
     icon: 'trash-2',
@@ -263,12 +317,17 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
   const navigate = useNavigate()
   const lightbox = useImageLightbox()
   const [busy, setBusy] = useState(false)
+  const { guard: guardScheduleConflict, dialog: scheduleConflictDialog } = useScheduleConflictGuard()
   const badge = applicationStatusBadge(application)
   // Buoc mo phong hien tai cua PostAssignmentFlow khi hasBooking - dung de hien LifecycleTracker
   // dong bo voi noi dung ben duoi, cung co che voi TaskDetailPage.tsx (Poster). Gia tri khoi tao
-  // khop STAGE_STEP.booked (3, "Dang thuc hien") - PostAssignmentFlow ghi de ngay qua
+  // khop STAGE_STEP.booked (2, "Dang thuc hien") - PostAssignmentFlow ghi de ngay qua
   // onStageChange khi mount nen gia tri nay chi la fallback truoc render dau.
-  const [mockStep, setMockStep] = useState(3)
+  const [mockStep, setMockStep] = useState(2)
+  // So tien cua the "Ban se nhan" o rail khi hasBooking - PostAssignmentFlow bao len qua
+  // onMoneyChange, null truoc lan render dau. released: da sang buoc giai ngan (STAGE_STEP.payout = 5).
+  const [bookedMoney, setBookedMoney] = useState<PostAssignmentMoney | null>(null)
+  const released = mockStep >= 5
   // Xac nhan truoc khi rut ung tuyen (yeu cau nguoi dung 2026-10-06) - hanh dong huy khong dao
   // nguoc duoc (mat cho trong hang cho cua Poster), nen can 1 buoc xac nhan truoc khi goi API that.
   const [confirmWithdrawOpen, setConfirmWithdrawOpen] = useState(false)
@@ -282,6 +341,20 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
   // ban dau" cua khung thuong luong gia, khong tinh rieng mot lan nua o day de tranh lech nhau).
   // Khoi tao bang taskBudgetAmount lam fallback truoc khi PriceNegotiationPanel tai xong.
   const [appliedPriceAmount, setAppliedPriceAmount] = useState<number | null>(application.taskBudgetAmount)
+  // Ho so cong khai cua nguoi dang viec - chi tai khi da co booking (the "Nguoi dang viec" sau khi
+  // nhan viec hien so dien thoai, yeu cau nguoi dung 2026-10-29). MyApplicationResponse khong co id
+  // nguoi dang nen lay counterpartAccountId qua trang thai chat cua don (khong doi backend, cung cach
+  // AssignedPartyCard.tsx ben mobile). Khong tai duoc thi an dong so dien thoai, the van hien.
+  const [posterProfile, setPosterProfile] = useState<PublicProfileResponse | null>(null)
+  useEffect(() => {
+    if (!application.hasBooking) return
+    let cancelled = false
+    getApplicationChatStatus(application.applicationId)
+      .then((status) => getPublicProfile(status.counterpartAccountId))
+      .then((profile) => { if (!cancelled) setPosterProfile(profile) })
+      .catch(() => { if (!cancelled) setPosterProfile(null) })
+    return () => { cancelled = true }
+  }, [application.hasBooking, application.applicationId])
   // Vi tri tren LifecycleTracker khi CHUA co booking - dung applicationLifecycleStep (da export
   // tu TaskerJobsPage.tsx) de dong bo dung 1 cach tinh voi the "Viec cua toi"; mockStep chi dung
   // khi hasBooking (PostAssignmentFlow tu bao qua onStageChange).
@@ -301,6 +374,8 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
   // POSTER tao: Tasker chua gui gi ca nen moi chu "ban gui/loi nhan cho nguoi dang" deu nguoc.
   const isOpenInvite = application.status === 'INVITED' && application.taskStatus === 'OPEN' && !application.hasBooking
   const nextStep = nextStepCopy(application)
+  // Ung tuyen tu don hoi them cung bi BE chan khi chua co tai khoan ngan hang VERIFIED (2026-11-01).
+  const { bankMissing } = useBankLinked()
   // Dong meta duoi tieu de - dung dung formatScheduleLabel/applicationMatchingHint da dung o the
   // "Viec cua toi" (TaskerJobsPage.tsx) de 2 noi hien GIONG HET nhau (yeu cau nguoi dung 2026-10-06).
   const matchingHint = applicationMatchingHint(application)
@@ -333,11 +408,14 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
       .finally(() => setBusy(false))
   }
   const handleApplyFromInquiry = () => {
-    setBusy(true)
-    applyFromInquiry(application.taskId, application.applicationId)
-      .then(() => { useToastStore.getState().pushToast('success', 'Đã gửi ứng tuyển.'); onRefresh() })
-      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Gửi ứng tuyển thất bại, thử lại sau.'))
-      .finally(() => setBusy(false))
+    // Canh bao mem trung gio truoc khi chuyen don INQUIRING -> PENDING (xem useScheduleConflictGuard).
+    guardScheduleConflict(application.taskId, () => {
+      setBusy(true)
+      applyFromInquiry(application.taskId, application.applicationId)
+        .then(() => { useToastStore.getState().pushToast('success', 'Đã gửi ứng tuyển.'); onRefresh() })
+        .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Gửi ứng tuyển thất bại, thử lại sau.'))
+        .finally(() => setBusy(false))
+    })
   }
   /**
    * Nhan loi moi truc tiep (INVITED -> PENDING) - KHONG tao Booking, Poster van phai bam "Chon
@@ -361,11 +439,14 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
       .finally(() => setBusy(false))
   }
   const handleReconfirm = () => {
-    setBusy(true)
-    reconfirmApplication(application.taskId, application.applicationId)
-      .then(() => { useToastStore.getState().pushToast('success', 'Đã xác nhận vẫn nhận công việc này.'); onRefresh() })
-      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận thất bại, thử lại sau.'))
-      .finally(() => setBusy(false))
+    // Canh bao mem neu gio MOI (sau khi Poster doi) trung voi viec da nhan (xem useScheduleConflictGuard).
+    guardScheduleConflict(application.taskId, () => {
+      setBusy(true)
+      reconfirmApplication(application.taskId, application.applicationId)
+        .then(() => { useToastStore.getState().pushToast('success', 'Đã xác nhận vẫn nhận công việc này.'); onRefresh() })
+        .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Xác nhận thất bại, thử lại sau.'))
+        .finally(() => setBusy(false))
+    }, 'reconfirm')
   }
 
   const headerContent = (
@@ -381,30 +462,37 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
         <Icon name="arrow-left" size={15} />Việc của tôi
       </Link>
 
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--sp-4)', alignItems: 'start' }}>
-        <div className="flex flex-col items-start gap-2" style={{ minWidth: 0 }}>
+      {/* Viec da qua gio hen nhung Poster chua chon ai (dang trong an han, 2026-11-13): chi bao thong tin cho Tasker. */}
+      {!isEnded && !application.hasBooking && isTaskOverdue({ status: application.taskStatus, scheduledAt: application.taskScheduledAt }) && (
+        <Alert tone="warning" title="Công việc đã quá giờ hẹn">
+          Người đăng chưa chọn người làm. Bạn sẽ được báo nếu họ đổi giờ hẹn hoặc việc được đóng.
+        </Alert>
+      )}
+
+      <div className="flex flex-wrap items-start justify-between" style={{ gap: 'var(--sp-4)' }}>
+        <div className="tc-head-title flex flex-col items-start gap-2" style={{ minWidth: 0 }}>
           <div className="flex items-center gap-2 flex-wrap">
             {badge && <Badge tone={badge.tone}>{badge.label}</Badge>}
             {application.taskStatus === 'REJECTED' && <Badge tone="danger">Việc bị admin từ chối</Badge>}
+            {application.taskStatus === 'EXPIRED' && <Badge tone="neutral">Việc đã hết hạn</Badge>}
             {matchingHint && <Badge tone="neutral">{matchingHint}</Badge>}
+            {application.taskUrgent && application.taskStatus === 'OPEN' && <UrgentBadge />}
           </div>
-          <h1 style={{ fontSize: 'var(--fs-h2)' }}>{application.taskTitle}</h1>
+          {/* textWrap: 'wrap' - h1 mac dinh text-wrap: balance (design system) nen tieu de 2 dong bi
+              co hep ~1/2 be rong, de trong 1 khoang lon truoc cum nut ben phai (2026-11-07). */}
+          <h1 style={{ fontSize: 'var(--fs-h2)', textWrap: 'wrap' }}>{application.taskTitle}</h1>
         </div>
-        <div className="flex gap-2 justify-end" style={{ flexShrink: 0 }}>
-          {/* An khi da co booking (2026-10-15, yeu cau nguoi dung) - PostAssignmentFlow ben duoi
-              da co san nut "Nhan nguoi dang"/"Nhan..." rieng o MOI stage (booked/working/review/
-              payout), trung lap voi nut nay ngay canh "Xem chi tiet". Van giu cho don CHUA co
-              booking (hasBooking=false, xem Javadoc AppliedJobView) - luc do khong co the "Buoc
-              tiep theo" nao ben duoi de nhan tin. */}
-          {!application.hasBooking && (
-            <Button
-              variant="secondary" size="sm" icon="message-square"
-              onClick={() => navigate(`/tin-nhan/${application.applicationId}`, { state: { counterpartName: application.posterName } })}
-            >
-              Nhắn người đăng
-            </Button>
-          )}
-          <Button variant="secondary" size="sm" icon="eye" onClick={() => setInfoOpen(true)}>Xem chi tiết</Button>
+        <div className="flex flex-wrap gap-2 justify-end" style={{ flexShrink: 0 }}>
+          {/* Luon hien, ke ben "Xem chi tiet" (2026-11-08, yeu cau nguoi dung - dao nguoc quyet dinh
+              2026-10-15): nut nhan tin chi con 1 cho nay, KHONG lap lai o tung stage trong
+              PostAssignmentFlow nua. */}
+          <Button
+            variant="secondary" icon="message-square"
+            onClick={() => navigate(`/tin-nhan/${application.applicationId}`, { state: { counterpartName: application.posterName } })}
+          >
+            Nhắn người đăng
+          </Button>
+          <Button variant="secondary" icon="eye" onClick={() => setInfoOpen(true)}>Xem chi tiết</Button>
         </div>
       </div>
 
@@ -433,7 +521,7 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
 
       {step != null && (
         <div style={{ overflowX: 'auto' }}>
-          <LifecycleTracker current={step} style={{ minWidth: 480 }} />
+          <JobLifecycleTracker current={step} style={{ minWidth: 480 }} />
         </div>
       )}
     </div>
@@ -442,24 +530,48 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
   return (
     <AppShell navValue="jobs" title={application.taskTitle} headerContent={headerContent}>
       <div className="flex flex-col gap-5">
-        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 340px', gap: 'var(--sp-6)', alignItems: 'start' }}>
+        <div className="tc-cols-rail" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
           <div className="flex flex-col gap-5" style={{ minWidth: 0 }}>
             {application.hasBooking ? (
-              <PostAssignmentFlow
-                role="TASKER"
-                taskId={application.taskId}
-                otherName={application.posterName ?? 'Người đăng việc'}
-                scheduledAt={application.taskScheduledAt}
-                addressText={application.taskAddressText}
-                lat={application.taskLat}
-                lng={application.taskLng}
-                chatHref={`/tin-nhan/${application.applicationId}`}
-                winningApplicationId={application.applicationId}
-                feeBaseAmount={application.agreedPriceAmount ?? application.taskBudgetAmount}
-                bookingStatus={application.bookingStatus ?? 'CONFIRMED'}
-                onRefresh={onRefresh}
-                onStageChange={setMockStep}
-              />
+              <>
+                <PostAssignmentFlow
+                  role="TASKER"
+                  taskId={application.taskId}
+                  otherName={application.posterName ?? 'Người đăng việc'}
+                  scheduledAt={application.taskScheduledAt}
+                  addressText={application.taskAddressText}
+                  lat={application.taskLat}
+                  lng={application.taskLng}
+                  chatHref={`/tin-nhan/${application.applicationId}`}
+                  winningApplicationId={application.applicationId}
+                  feeBaseAmount={application.agreedPriceAmount ?? application.taskBudgetAmount}
+                  bookingStatus={application.bookingStatus ?? 'CONFIRMED'}
+                  onRefresh={onRefresh}
+                  onStageChange={setMockStep}
+                  onMoneyChange={setBookedMoney}
+                />
+                {/* The nguoi dang viec chuyen tu rail phai xuong cot chinh (2026-10-29, yeu cau
+                    nguoi dung) - doi cho voi the "Ban se nhan", cung bo cuc voi the "Tasker nhan
+                    viec" ben TaskDetailPage.tsx (Poster). */}
+                <Card padding="var(--sp-5)">
+                  <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-4)' }}>Người đăng việc</h2>
+                  <div className="flex items-start justify-between gap-4 flex-wrap">
+                    <div className="flex items-center gap-3">
+                      <PosterAvatarButton accountId={application.posterId} name={application.posterName ?? 'Người đăng'} src={posterProfile?.avatarUrl ?? undefined} size={56} />
+                      <span style={{ fontSize: 'var(--fs-body)', fontWeight: 'var(--fw-bold)' }}>{application.posterName ?? 'Người đăng việc'}</span>
+                    </div>
+                    {posterProfile?.phone && (
+                      <div style={{ textAlign: 'right' }}>
+                        <div className="tc-label">Số điện thoại</div>
+                        <div className="tc-num" style={{ fontSize: 'var(--fs-body)', fontWeight: 'var(--fw-bold)' }}>{posterProfile.phone}</div>
+                      </div>
+                    )}
+                  </div>
+                  <p style={{ margin: 'var(--sp-3) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    Hãy trao đổi qua tin nhắn trong TaskConnect để mọi thoả thuận về giá được lưu lại làm bằng chứng khi có tranh chấp.
+                  </p>
+                </Card>
+              </>
             ) : isEnded && ended ? (
               <Card tone="sunken" padding="var(--sp-5)" className="flex flex-col gap-4">
                 <div className="flex items-center gap-2 tc-label">
@@ -531,11 +643,31 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                       Cần bạn xác nhận
                     </div>
                     <div>
-                      <h2 style={{ fontSize: 'var(--fs-h3)', margin: 0, marginBottom: 'var(--sp-2)' }}>Người đăng đã đổi giờ làm việc</h2>
+                      <h2 style={{ fontSize: 'var(--fs-h3)', margin: 0, marginBottom: 'var(--sp-2)' }}>
+                        {application.timeChangePending && application.priceRejectionPending
+                          ? `Người đăng đã ${application.previousScheduledAt ? 'đổi giờ' : 'chốt giờ'} và từ chối đề xuất giá`
+                          : application.priceRejectionPending
+                            ? 'Người đăng đã từ chối đề xuất giá của bạn'
+                            : application.previousScheduledAt
+                              ? 'Người đăng đã đổi giờ làm việc'
+                              : 'Người đăng đã chốt giờ làm việc'}
+                      </h2>
                       <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
-                        Bạn cần xác nhận còn làm được với giờ mới thì {application.posterName ?? 'người đăng'} mới chọn được bạn.
+                        Bạn cần xác nhận vẫn nhận việc thì {application.posterName ?? 'người đăng'} mới chọn được bạn.
                       </p>
                     </div>
+                    {application.priceRejectionPending && (
+                      <div style={{ padding: 'var(--sp-3)', borderRadius: 'var(--r-md)', border: 'var(--bw) solid var(--border)', background: 'var(--surface-card)' }}>
+                        <div className="tc-label" style={{ marginBottom: 4 }}>Giá chốt nếu bạn tiếp tục</div>
+                        <div className="tc-num" style={{ fontSize: 'var(--fs-body-lg)', fontWeight: 'var(--fw-black)' }}>
+                          {application.taskBudgetAmount != null ? formatVnd(application.taskBudgetAmount) : 'Theo thoả thuận'}
+                        </div>
+                        <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.5 }}>
+                          Theo ngân sách người đăng đã đăng. Bạn cũng có thể đề xuất một mức giá khác trong tin nhắn.
+                        </div>
+                      </div>
+                    )}
+                    {application.timeChangePending && (
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 'var(--sp-3)' }}>
                       <div style={{ padding: 'var(--sp-3)', borderRadius: 'var(--r-md)', border: 'var(--bw) solid var(--border)', background: 'var(--surface-card)' }}>
                         <div className="tc-label" style={{ marginBottom: 4 }}>Giờ cũ</div>
@@ -543,10 +675,10 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                           className="tc-num"
                           style={{
                             fontSize: 'var(--fs-body-lg)', fontWeight: 'var(--fw-bold)', color: 'var(--text-muted)',
-                            textDecoration: 'line-through',
+                            textDecoration: application.previousScheduledAt ? 'line-through' : 'none',
                           }}
                         >
-                          {application.previousScheduledAt ? formatDateTime(application.previousScheduledAt) : 'Không rõ'}
+                          {application.previousScheduledAt ? formatDateTime(application.previousScheduledAt) : 'Thỏa thuận'}
                         </div>
                       </div>
                       <div style={{ padding: 'var(--sp-3)', borderRadius: 'var(--r-md)', border: 'var(--bw) solid var(--border-brand)', background: 'var(--surface-card)' }}>
@@ -556,12 +688,14 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                         </div>
                       </div>
                     </div>
+                    )}
                     <div className="flex gap-2 flex-wrap">
-                      <Button icon="check" disabled={busy} onClick={handleReconfirm}>{busy ? 'Đang xác nhận…' : 'Tiếp tục với giờ mới'}</Button>
+                      <Button icon="check" disabled={busy} onClick={handleReconfirm}>{busy ? 'Đang xác nhận…' : 'Vẫn nhận việc'}</Button>
                       <Button variant="secondary" icon="undo-2" disabled={busy} onClick={() => setConfirmWithdrawOpen(true)}>Rút ứng tuyển</Button>
                     </div>
                     <p style={{ margin: 0, fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                      Rút ứng tuyển vì đổi giờ không ảnh hưởng điểm uy tín. Giá và đề xuất giá của bạn vẫn giữ nguyên nếu tiếp tục.
+                      Rút ứng tuyển vì thay đổi này không ảnh hưởng điểm uy tín.
+                      {application.timeChangePending && !application.priceRejectionPending && ' Giá và đề xuất giá của bạn vẫn giữ nguyên nếu tiếp tục.'}
                     </p>
                   </Card>
                 )}
@@ -570,7 +704,7 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                   <div className="flex flex-col gap-2">
                     <div className="flex items-center gap-2 tc-label">
                       <Icon name="clock" size={15} />
-                      Bước tiếp theo
+                      Tiến độ ứng tuyển
                     </div>
                     <h2 style={{ fontSize: 'var(--fs-h3)', margin: 0 }}>{nextStep.title}</h2>
                     <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>{nextStep.body}</p>
@@ -579,17 +713,19 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                   <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)' }} />
 
                   <div className="flex flex-col gap-3">
-                    <div className="flex items-center gap-3">
-                      <span style={{
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28,
-                        borderRadius: '50%', background: 'var(--teal-50)', color: 'var(--brand)', flexShrink: 0,
-                      }}
-                      >
-                        <Icon name="send" size={14} />
-                      </span>
-                      <span style={{ flex: 1, fontSize: 'var(--fs-sm)' }}>Bạn gửi ứng tuyển</span>
-                      <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{formatChatTime(application.createdAt)}</span>
-                    </div>
+                    {nextStep.startLabel && nextStep.startIcon && (
+                      <div className="flex items-center gap-3">
+                        <span style={{
+                          display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28,
+                          borderRadius: '50%', background: 'var(--teal-50)', color: 'var(--brand)', flexShrink: 0,
+                        }}
+                        >
+                          <Icon name={nextStep.startIcon} size={14} />
+                        </span>
+                        <span style={{ flex: 1, fontSize: 'var(--fs-sm)' }}>{nextStep.startLabel}</span>
+                        <span className="tc-num" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>{formatChatTime(application.createdAt)}</span>
+                      </div>
+                    )}
                     <div className="flex items-center gap-3">
                       <span style={{
                         display: 'flex', alignItems: 'center', justifyContent: 'center', width: 28, height: 28,
@@ -622,7 +758,7 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                     </span>
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 'var(--sp-3)' }}>
+                  <div className="tc-cols-3" style={{ gap: 'var(--sp-3)' }}>
                     <div>
                       <div className="tc-label" style={{ marginBottom: 4 }}>
                         {priceSettled
@@ -680,7 +816,10 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                       <Button size="sm" icon="refresh-cw" onClick={() => navigate(`/tim-viec/${application.taskId}`)}>Ứng tuyển lại</Button>
                     )}
                     {application.status === 'INQUIRING' && application.taskStatus === 'OPEN' && (
-                      <Button size="sm" icon="send" disabled={busy} onClick={handleApplyFromInquiry}>{busy ? 'Đang gửi…' : 'Ứng tuyển'}</Button>
+                      <>
+                        {bankMissing && <div style={{ flexBasis: '100%' }}><BankLinkNotice /></div>}
+                        <Button size="sm" icon="send" disabled={busy || bankMissing} title={bankMissing ? BANK_MISSING_HINT : undefined} onClick={handleApplyFromInquiry}>{busy ? 'Đang gửi…' : 'Ứng tuyển'}</Button>
+                      </>
                     )}
                     {/* TIME_CHANGED_NEEDS_RECONFIRM: nut Tiep tuc/Rut ung tuyen da chuyen len the
                         "Can ban xac nhan" rieng o dau cot (yeu cau nguoi dung 2026-10-12), khong
@@ -708,14 +847,6 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                       : 'Ứng tuyển đã gửi không sửa trực tiếp được — giá chỉ đổi qua thương lượng với người đăng. Rút ứng tuyển trước khi được chọn không ảnh hưởng điểm uy tín.'}
                   </p>
                 </Card>
-
-                <Card padding="var(--sp-5)">
-                  <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-4)' }}>Người đăng việc</h2>
-                  <div className="flex items-center gap-3">
-                    <Avatar name={application.posterName ?? 'Người đăng'} size={56} />
-                    <span style={{ fontSize: 'var(--fs-body)', fontWeight: 'var(--fw-bold)' }}>{application.posterName ?? 'Người đăng việc'}</span>
-                  </div>
-                </Card>
               </>
             )}
           </div>
@@ -731,24 +862,64 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                   0 đ
                 </div>
                 <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  Bạn chưa được chọn nên chưa có tiền nào được tạm giữ cho bạn.
+                  Bạn chưa được chọn nên chưa có tiền nào được lưu trên hệ thống cho bạn.
                 </p>
                 <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', margin: 'var(--sp-4) 0' }} />
-                <DataRow label="Tạm giữ cho bạn" value="0 đ" numeric />
+                <DataRow label="Lưu trên hệ thống cho bạn" value="0 đ" numeric />
                 <DataRow label="Phí nền tảng" value="0 đ" numeric />
                 <DataRow label="Bạn nhận" value="0 đ" numeric strong />
                 <p style={{ margin: 0, marginTop: 'var(--sp-3)', fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
-                  Phí nền tảng chỉ trừ khi bạn được chọn và việc được giải ngân.
+                  Phí nền tảng chỉ tính khi bạn được chọn và việc hoàn tất.
                 </p>
               </Card>
             ) : application.hasBooking ? (
-              <Card padding="var(--sp-5)" className="flex items-center gap-3">
-                <Avatar name={application.posterName ?? 'Người đăng'} size={44} />
-                <div className="flex-1">
-                  <strong style={{ fontSize: 'var(--fs-body)' }}>{application.posterName ?? 'Người đăng việc'}</strong>
-                  <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Người đăng việc</div>
-                </div>
-              </Card>
+              // The "Ban se nhan" o rail (2026-10-29, yeu cau nguoi dung, theo mau tham khao) - doi
+              // cho voi the nguoi dang viec (nay o cot chinh). So lieu lay tu PostAssignmentFlow qua
+              // onMoneyChange: phi tinh tren requiredTotal (gia chot + phat sinh da duyet), khop
+              // BookingFacadeImpl.confirmCompletion() ben BE (phi tren heldAmount that luc giai ngan).
+              bookedMoney && (
+                <>
+                  <Card tone="money" padding="var(--sp-5)">
+                    <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
+                      <Icon name="hand-coins" size={15} />
+                      {released ? 'Bạn đã nhận' : 'Bạn sẽ nhận'}
+                    </div>
+                    <div style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-black)', marginBottom: 'var(--sp-3)' }}>
+                      {bookedMoney.isCash
+                        ? formatVnd(bookedMoney.requiredTotal)
+                        : (bookedMoney.net != null ? formatVnd(bookedMoney.net) : 'Đang tính…')}
+                    </div>
+                    <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                      {bookedMoney.isCash
+                        ? released
+                          ? 'Người đăng đã trả trực tiếp cho bạn, hệ thống không giữ khoản này. Phí nền tảng bạn tự nộp cho TaskConnect.'
+                          : 'Người đăng trả trực tiếp cho bạn, hệ thống không giữ khoản này. Phí nền tảng bạn tự nộp cho TaskConnect sau khi người đăng xác nhận hoàn tất.'
+                        : released
+                          ? 'Tiền đã được chuyển về tài khoản ngân hàng đã liên kết của bạn sau khi người đăng xác nhận hoàn tất.'
+                          : `Người đăng đã lưu ${formatVnd(bookedMoney.heldAmount)} trên hệ thống. Tiền về tài khoản ngân hàng đã liên kết của bạn khi người đăng xác nhận hoàn tất.`}
+                    </p>
+                    <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
+                    <DataRow label="Giá đã chốt" value={formatVnd(bookedMoney.feeBase)} numeric />
+                    {!bookedMoney.isCash && (
+                      <DataRow label="Phát sinh đã duyệt" value={`+${formatVnd(bookedMoney.approvedExtraTotal)}`} numeric />
+                    )}
+                    {bookedMoney.fee != null && bookedMoney.feeRate != null && (
+                      <DataRow
+                        label={`Phí nền tảng ${Math.round(bookedMoney.feeRate * 100)}%${bookedMoney.isCash ? ' (bạn nộp sau)' : ''}`}
+                        value={`-${formatVnd(bookedMoney.fee)}`} numeric
+                      />
+                    )}
+                    {bookedMoney.isCash && bookedMoney.net != null && (
+                      <DataRow label="Bạn giữ lại sau phí" value={formatVnd(bookedMoney.net)} numeric strong />
+                    )}
+                  </Card>
+                  <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    {bookedMoney.isCash
+                      ? 'Phí nền tảng tính trên giá đã chốt. Bạn nộp cho TaskConnect sau khi người đăng xác nhận hoàn tất, quá hạn sẽ không nhận được việc mới.'
+                      : 'Phí nền tảng trừ lúc thanh toán cho bạn, tính trên tổng tiền người đăng trả (giá đã chốt cộng phát sinh đã duyệt).'}
+                  </p>
+                </>
+              )
             ) : priceBase != null ? (
               <Card tone="money" padding="var(--sp-5)">
                 <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
@@ -782,6 +953,18 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                 </p>
               </Card>
             )}
+
+            {/* The nguoi dang viec o trang thai hoi them/ung tuyen nam duoi the tien o rail (2026-11-11, yeu
+                cau nguoi dung); viec da ASSIGNED (hasBooking) giu nguyen, the nay van o cot chinh. */}
+            {!isEnded && !application.hasBooking && (
+              <Card padding="var(--sp-5)">
+                <h2 style={{ fontSize: 'var(--fs-h3)', marginBottom: 'var(--sp-4)' }}>Người đăng việc</h2>
+                <div className="flex items-center gap-3">
+                  <PosterAvatarButton accountId={application.posterId} name={application.posterName ?? 'Người đăng'} size={56} />
+                  <span style={{ fontSize: 'var(--fs-body)', fontWeight: 'var(--fw-bold)' }}>{application.posterName ?? 'Người đăng việc'}</span>
+                </div>
+              </Card>
+            )}
           </div>
         </div>
       </div>
@@ -807,7 +990,8 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
                 <DataRow label="Tình trạng vật tư" value={SUPPLIES_STATUS_LABELS[application.taskSuppliesStatus]} />
                 {application.taskSuppliesNote && <DataRow label="Mô tả thêm về vật tư" value={application.taskSuppliesNote} />}
                 <DataRow label={application.taskBudgetAmount != null ? 'Ngân sách ban đầu' : 'Ngân sách'} value={formatBudget(application.taskBudgetAmount)} numeric />
-                <DataRow label="Thời gian mong muốn" value={application.taskScheduledAt ? formatDateTime(application.taskScheduledAt) : 'Chưa xác định'} />
+                {/* Gio hen = gio Tasker CO MAT tai noi lam viec (quyet dinh nguoi dung 2026-11-04). */}
+                <DataRow label="Có mặt lúc" value={application.taskScheduledAt ? formatDateTime(application.taskScheduledAt) : 'Chưa xác định'} />
                 <DataRow label="Ứng tuyển lúc" value={formatDateTime(application.createdAt)} />
               </div>
             </div>
@@ -831,6 +1015,8 @@ function AppliedJobView({ application, onRefresh }: AppliedJobViewProps) {
           )}
         </DialogViewport>
       )}
+
+      {scheduleConflictDialog}
 
       {confirmWithdrawOpen && (
         <DialogViewport>
@@ -898,11 +1084,13 @@ const NON_BLOCKING_APPLICATION_STATUSES = new Set([
 // chi thieu realtime tu truoc gio.
 const REALTIME_REFRESH_TYPES = new Set<NotificationType>([
   'TASK_TIME_CHANGED_NEEDS_RECONFIRM', 'TASK_APPLICATION_REJECTED', 'TASK_APPLICATION_REJECTED_AUTO',
-  'TASK_APPLICATION_REJECTED_BY_ADMIN', 'TASK_ASSIGNED', 'TASK_CANCELLED',
+  'TASK_APPLICATION_REJECTED_BY_ADMIN', 'TASK_ASSIGNED', 'TASK_CANCELLED', 'TASK_EXPIRED', 'TASK_OVERDUE_APPLICANT',
 ])
 
 export function TaskerJobDetailPage() {
   const { jobId } = useParams()
+  // Hop thoai ho so cong khai cua Poster mo tu nut "Xem ho so nguoi dang" o rail (avatar tu mo hop thoai rieng).
+  const [posterDialogOpen, setPosterDialogOpen] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
   // Khi dieu huong tu 1 the don ung tuyen cu the o "Viec cua toi" (TaskerJobsPage.tsx), ta
@@ -913,6 +1101,7 @@ export function TaskerJobDetailPage() {
   const [job, setJob] = useState<TaskFeedItemResponse | null | undefined>(undefined)
   const { ready, categories, kycStatus, kycVerified } = useTaskerEligibility()
   const lightbox = useImageLightbox()
+  const { guard: guardScheduleConflict, dialog: scheduleConflictDialog } = useScheduleConflictGuard()
 
   // Da co don ung tuyen cho task nay chua (them 2026-10-05) - neu co, trang nay hien nhanh
   // "quan ly don da co" (AppliedJobView) thay cho form ung tuyen ben duoi, bat ke getFeedTask()
@@ -965,6 +1154,8 @@ export function TaskerJobDetailPage() {
   const [requirements, setRequirements] = useState<CategoryCertificateRequirementResponse[] | null>(null)
   const [myCertifications, setMyCertifications] = useState<CertificationDetailResponse[] | null>(null)
   const [loadError, setLoadError] = useState('')
+  // BE chan Gui ung tuyen (KHONG chan Hoi them) khi chua co tai khoan ngan hang VERIFIED - bao truoc o day.
+  const { bankMissing } = useBankLinked()
   const [message, setMessage] = useState('')
   // "Muc tien ban nhan" (2026-09-30) - mac dinh 'accept' (nguyen gia nguoi dang ghi, hoac thoa
   // thuan sau neu budgetAmount null), KHONG gui proposedPrice/priceReason. 'propose' bat buoc
@@ -1104,6 +1295,12 @@ export function TaskerJobDetailPage() {
 
   const handleApply = async () => {
     if (!(await refreshAndCheckStale())) return
+    // Canh bao mem trung gio truoc khi gui ung tuyen that (xem useScheduleConflictGuard).
+    guardScheduleConflict(job.id, submitApplication)
+  }
+
+  /** Gui ung tuyen that sau khi da qua buoc canh bao trung gio (hoac khong trung gio). */
+  const submitApplication = () => {
     setSubmitting(true)
     applyToTask(job.id, {
       message: message || undefined,
@@ -1115,7 +1312,7 @@ export function TaskerJobDetailPage() {
         useToastStore.getState().pushToast('success', 'Đã gửi ứng tuyển. Chờ người đăng xác nhận.')
       })
       .catch((error) => {
-        setLoadError(error instanceof ApiError ? error.message : 'Gửi ứng tuyển thất bại, thử lại sau.')
+        useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Gửi ứng tuyển thất bại, thử lại sau.')
       })
       .finally(() => setSubmitting(false))
   }
@@ -1134,7 +1331,7 @@ export function TaskerJobDetailPage() {
         })
       })
       .catch((error) => {
-        setLoadError(error instanceof ApiError ? error.message : 'Gửi yêu cầu hỏi thêm thất bại, thử lại sau.')
+        useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Gửi yêu cầu hỏi thêm thất bại, thử lại sau.')
       })
       .finally(() => setInquiring(false))
   }
@@ -1151,10 +1348,13 @@ export function TaskerJobDetailPage() {
 
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) 380px', gap: 'var(--sp-6)', alignItems: 'start' }}>
+      <div className="tc-cols-rail tc-cols-rail--lg" style={{ gap: 'var(--sp-6)', alignItems: 'start' }}>
         <div className="flex flex-col gap-5">
           <Card padding="var(--sp-6)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
-            <Badge tone="brand" style={{ alignSelf: 'flex-start' }}>{category?.name ?? job.categoryName}</Badge>
+            <div className="flex items-center gap-2 flex-wrap">
+              <Badge tone="brand" style={{ alignSelf: 'flex-start' }}>{category?.name ?? job.categoryName}</Badge>
+              {job.urgent && <UrgentBadge />}
+            </div>
             <h2 style={{ fontSize: 'var(--fs-h1)' }}>{job.title}</h2>
             <div className="flex gap-5 flex-wrap" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
               <span className="flex items-center gap-1">
@@ -1163,7 +1363,6 @@ export function TaskerJobDetailPage() {
                 {job.distanceKm != null && ` · Cách ${formatDistance(job.distanceKm)}`}
               </span>
               <span className="flex items-center gap-1"><Icon name="clock" size={15} />{formatScheduleLabel(job.scheduledAt)}</span>
-              <span className="flex items-center gap-1"><Icon name="lock" size={15} />Trả qua tạm giữ</span>
             </div>
             <p style={{ fontSize: 'var(--fs-body-lg)', color: 'var(--text-body)', lineHeight: 1.6, maxWidth: 620 }}>{job.description}</p>
 
@@ -1178,7 +1377,7 @@ export function TaskerJobDetailPage() {
               </Button>
             )}
 
-            <LifecycleTracker current={1} />
+            <JobLifecycleTracker current={1} />
           </Card>
 
           <Card padding="var(--sp-6)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
@@ -1191,6 +1390,8 @@ export function TaskerJobDetailPage() {
                 action={<Button size="sm" variant="secondary" onClick={() => navigate('/xac-thuc-danh-tinh')}>Xác minh ngay</Button>}
               />
             )}
+
+            {bankMissing && <BankLinkNotice />}
 
             {requirementRows.length > 0 && (
               <div className="flex flex-col gap-2">
@@ -1257,7 +1458,7 @@ export function TaskerJobDetailPage() {
                   label="Mức bạn đề nghị"
                   hint="Nhập theo đơn vị nghìn đồng — vd nhập 50 nghĩa là 50.000 đ."
                   error={proposedPriceOutOfRange ? BUDGET_RANGE_MESSAGE : undefined}
-                  style={{ flex: 1, minWidth: 160 }}
+                  style={{ flex: '1 1 280px', minWidth: 280 }}
                 >
                   <Input
                     numeric inputMode="numeric"
@@ -1267,11 +1468,12 @@ export function TaskerJobDetailPage() {
                     disabled={submitted}
                     error={proposedPriceOutOfRange}
                   />
+                  <QuickAmountChips value={proposedPrice} onChange={setProposedPrice} disabled={submitted} />
                 </Field>
                 <Field
                   label="Lý do đề nghị khác mức người đăng ghi"
                   hint="Bắt buộc. Lý do này được lưu vào lịch sử giá của công việc."
-                  style={{ flex: 2, minWidth: 260 }}
+                  style={{ flex: '2 1 260px', minWidth: 260 }}
                 >
                   <Textarea
                     rows={2} placeholder="Vòi gắn tường phải tháo cả cụm, mất thêm khoảng 1 tiếng…"
@@ -1288,7 +1490,8 @@ export function TaskerJobDetailPage() {
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <Button
                 size="lg" icon={submitted ? 'check' : 'send'}
-                disabled={!canApply || submitting || inquiring || submitted || !priceProposalValid}
+                disabled={!canApply || bankMissing || submitting || inquiring || submitted || !priceProposalValid}
+                title={bankMissing ? BANK_MISSING_HINT : undefined}
                 onClick={() => void handleApply()}
               >
                 {submitted ? 'Đã gửi ứng tuyển' : submitting ? 'Đang gửi…' : 'Gửi ứng tuyển'}
@@ -1330,19 +1533,20 @@ export function TaskerJobDetailPage() {
           </Card>
 
           <Alert tone="money" title="Tiền được giữ trước khi bạn bắt đầu">
-            Khi người đăng chọn bạn, ngân sách chuyển sang trạng thái tạm giữ. Bạn thấy trạng thái đó trong ví trước khi tới nơi làm.
+            Khi người đăng chọn bạn, ngân sách chuyển sang trạng thái lưu trên hệ thống. Bạn thấy trạng thái đó ngay trong chi tiết công việc trước khi tới nơi làm.
           </Alert>
 
           <Card padding="var(--sp-5)" className="flex items-center gap-3">
-            <Avatar name={job.posterName ?? 'Người đăng'} src={job.posterAvatarUrl ?? undefined} size={44} />
+            <PosterAvatarButton accountId={job.posterId} name={job.posterName ?? 'Người đăng'} src={job.posterAvatarUrl ?? undefined} size={44} />
             <div className="flex-1">
               <strong style={{ fontSize: 'var(--fs-body)' }}>{job.posterName ?? 'Người đăng việc'}</strong>
               <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Người đăng việc</div>
             </div>
           </Card>
-          <Button variant="secondary" block icon="user-search" disabled title="Chưa có điểm uy tín — module Đánh giá chưa hoàn thành">
+          <Button variant="secondary" block icon="user-search" onClick={() => setPosterDialogOpen(true)}>
             Xem hồ sơ người đăng
           </Button>
+          {posterDialogOpen && <PosterProfileDialog posterId={job.posterId} onClose={() => setPosterDialogOpen(false)} />}
         </div>
       </div>
 
@@ -1362,6 +1566,8 @@ export function TaskerJobDetailPage() {
           onGoTo={lightbox.goTo}
         />
       )}
+
+      {scheduleConflictDialog}
     </AppShell>
   )
 }
