@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
+import { Avatar } from '@ds/components/core/Avatar'
 import { CounterpartAvatarButton } from '../features/profile/CounterpartProfileDialog.tsx'
 import { useTaskerFits } from '../features/profile/useTaskerFits.ts'
 import { Badge } from '@ds/components/core/Badge'
@@ -20,14 +21,18 @@ import { DialogViewport } from '../components/DialogViewport.tsx'
 import { ImageLightbox } from '../components/ImageLightbox.tsx'
 import {
   checkCandidateSelectable, confirmApplication, getExtraCostSummary, getTask, getTaskApplicants, markApplicantsViewed, markTaskViewed,
-  rejectApplication,
+  rejectApplication, revokeInvite,
 } from '../api/tasks.ts'
-import type { ExtraCostMoneySummaryResponse, PaymentMethod, TaskApplicationResponse, TaskResponse } from '../api/tasks.ts'
+import type {
+  ExtraCostMoneySummaryResponse, PaymentMethod, TaskApplicationResponse, TaskApplicationStatus, TaskResponse,
+} from '../api/tasks.ts'
 import { acceptPriceProposal, createPriceProposal, getMessages, rejectPriceProposal } from '../api/chat.ts'
 import { getPublicProfile } from '../api/users.ts'
 import type { PublicProfileResponse } from '../api/users.ts'
 import type { NotificationType } from '../api/notifications.ts'
 import { ApiError } from '../api/client.ts'
+import { findComplaintByBooking } from '../api/complaint.ts'
+import type { ComplaintSummary } from '../api/complaint.ts'
 import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
 import { LOCATION_TYPE_LABELS } from '../utils/locationType.ts'
@@ -161,11 +166,51 @@ function ProposePriceDialog({ taskerName, busy, onClose, onSubmit }: ProposePric
 // danh sach ung vien voi TaskCandidatesPage.tsx (xem Javadoc class tren) nen can CUNG 1 tap loai
 // anh huong danh sach do (TASK_APPLICATION_CREATED/TASK_TIME_RECONFIRMED/TASK_APPLICATION_WITHDRAWN),
 // cong them TASK_REJECTED_BY_ADMIN (da co tu truoc, rieng cho trang nay vi chi Poster moi vao duoc).
+// ESCROW_PAYMENT_EXPIRED them 2026-11-14 cung ly do voi TaskCandidatesPage.tsx (xem comment ben do).
 const REALTIME_REFRESH_TYPES = new Set<NotificationType>([
   'TASK_APPLICATION_CREATED', 'TASK_TIME_RECONFIRMED', 'TASK_APPLICATION_WITHDRAWN', 'TASK_REJECTED_BY_ADMIN',
-  // 2026-10-28: Tasker vua nhan loi moi truc tiep -> task chuyen ASSIGNED, trang phai doi sang luong sau giao viec.
-  'TASKER_INVITE_ACCEPTED',
+  'ESCROW_PAYMENT_EXPIRED',
+  // Tasker vua tra loi loi moi cua chinh Poster (2026-11-16) - don doi INVITED -> PENDING/
+  // DECLINED nen nhom "Da moi"/"Ung vien" phai tu xep lai ma khong can tai lai trang.
+  'TASK_INVITE_ACCEPTED', 'TASK_INVITE_DECLINED',
 ])
+
+// Cac trang thai thuoc rieng vong doi "loi moi Poster gui" - don o 1 trong 4 trang thai nay hien
+// o khoi "Da moi", KHONG tinh vao so ung vien (xem memo invitesSent). INVITED = dang cho Tasker
+// tra loi; 3 gia tri con lai la loi moi da dong (Tasker tu choi / het han / Poster thu hoi).
+const INVITE_LIFECYCLE_STATUSES: TaskApplicationStatus[] = [
+  'INVITED', 'DECLINED', 'INVITE_EXPIRED', 'INVITE_REVOKED',
+]
+
+/**
+ * Mot dong trong khoi "Da moi" cho loi moi DA DONG (DECLINED/INVITE_EXPIRED/INVITE_REVOKED) - the
+ * gon, lam toi, chi con ten + nhan trang thai + gio moi, de Poster biet da tung moi ai (tranh moi
+ * lai nguoi vua tu choi) ma khong chiem cho cua nhung nguoi dang that su can quyet dinh.
+ * SUA 2026-11-16 (yeu cau nguoi dung): loi moi CON DANG CHO (INVITED) khong dung dong nay nua ma
+ * ve bang CandidateCard day du - Poster can thuong luong gia va thay nut "Chon nguoi nay" ngay tai
+ * trang nay giong phia Tasker, thay vi phai vao khung chat.
+ */
+function ClosedInviteRow({ invite }: { invite: TaskApplicationResponse }) {
+  return (
+    <Card
+      tone="sunken"
+      padding="var(--sp-4) var(--sp-5)"
+      style={{ display: 'flex', alignItems: 'center', gap: 'var(--sp-4)' }}
+    >
+      <Avatar name={invite.taskerName ?? 'Tasker'} src={invite.taskerAvatarUrl ?? undefined} size={44} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div className="flex items-center gap-2 flex-wrap">
+          <strong style={{ fontSize: 'var(--fs-body)' }}>{invite.taskerName ?? 'Tasker'}</strong>
+          <Badge tone={CANDIDATE_STATUS_TONE[invite.status]}>{CANDIDATE_STATUS_LABEL[invite.status]}</Badge>
+        </div>
+        <div style={{ marginTop: 4, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+          Đã mời lúc {formatDateTime(invite.createdAt)}
+        </div>
+      </div>
+    </Card>
+  )
+}
+
 export function TaskDetailPage() {
   const { taskId } = useParams<{ taskId: string }>()
   const navigate = useNavigate()
@@ -194,6 +239,10 @@ export function TaskDetailPage() {
   const [candidatesOpen, setCandidatesOpen] = useState(true)
   const [inquiringOpen, setInquiringOpen] = useState(true)
   const [withdrawnOpen, setWithdrawnOpen] = useState(false)
+  // Khoi "Da moi" (them 2026-11-16) - loi moi Poster da gui, mac dinh MO vi day la noi duy nhat
+  // Poster theo doi/thu hoi loi moi dang cho phan hoi (truoc dot nay luong moi khong co giao dien
+  // nao sau khi bam "Mời làm việc này").
+  const [invitesOpen, setInvitesOpen] = useState(true)
   // Dong/mo khoi "Nguoi tung quan tam" o man CANCELLED/REJECTED (them 2026-10-11, yeu cau nguoi
   // dung, tham khao hinh mau "chi tiet cong viec khi huy/bi tu choi") - mac dinh dong (chi xem lai
   // khi can, khac candidatesOpen/inquiringOpen vi day la man "da ket thuc", khong con gi can xu ly
@@ -213,6 +262,7 @@ export function TaskDetailPage() {
   // Ho so cong khai cua Tasker da duoc chon (so dien thoai - khong co san tren
   // TaskApplicationResponse, phai goi rieng GET /users/{accountId}) cho the "Tasker nhan viec".
   const [winnerProfile, setWinnerProfile] = useState<PublicProfileResponse | null>(null)
+  const [bookingComplaint, setBookingComplaint] = useState<ComplaintSummary | null>(null)
   useLockBodyScroll(infoOpen)
 
   const refresh = () => {
@@ -289,6 +339,23 @@ export function TaskDetailPage() {
         useToastStore.getState().pushToast('success', 'Đã từ chối ứng viên này.')
       })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Từ chối thất bại, thử lại sau.'))
+      .finally(() => setProcessingId(null))
+  }
+
+  /**
+   * Poster tu thu hoi 1 loi moi Tasker chua phan hoi (INVITED -> INVITE_REVOKED) - BE dong luon
+   * kenh chat cua loi moi do. Van moi lai duoc chinh nguoi nay sau nay (INVITE_REVOKED khong
+   * thuoc BLOCKING_APPLICATION_STATUSES), nen toast noi ro de Poster khong tuong da chan vinh vien.
+   */
+  const handleRevokeInvite = (invite: TaskApplicationResponse) => {
+    if (!taskId) return
+    setProcessingId(invite.id)
+    revokeInvite(taskId, invite.id)
+      .then((updated) => {
+        setCandidates((prev) => prev?.map((c) => (c.id === updated.id ? updated : c)) ?? null)
+        useToastStore.getState().pushToast('success', 'Đã thu hồi lời mời. Bạn vẫn có thể mời lại người này sau.')
+      })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Thu hồi lời mời thất bại, thử lại sau.'))
       .finally(() => setProcessingId(null))
   }
 
@@ -388,9 +455,27 @@ export function TaskDetailPage() {
   // khoi hien thi rieng, nguoi chi hoi them hoac da rut/bi tu choi khong tinh vao so luong
   // ung vien.
   const applicants = useMemo(
-    () => candidates?.filter((c) => c.status !== 'INQUIRING' && c.status !== 'WITHDRAWN' && c.status !== 'REJECTED') ?? null,
+    () => candidates?.filter((c) => c.status !== 'INQUIRING' && c.status !== 'WITHDRAWN' && c.status !== 'REJECTED'
+      && !INVITE_LIFECYCLE_STATUSES.includes(c.status)) ?? null,
     [candidates],
   )
+  // Khoi "Da moi" (them 2026-11-16) - toan bo vong doi loi moi Poster da gui: dang cho tra loi
+  // (INVITED) va cac loi moi da dong (DECLINED/INVITE_EXPIRED/INVITE_REVOKED). Tach HAN khoi
+  // "Ung vien" o tren: nguoi moi duoc moi chua phai ung vien (Tasker chua dong y), nen tinh vao
+  // so ung vien se lam Poster tuong da co nguoi nhan viec. Loi moi DA duoc chap nhan doi sang
+  // PENDING nen tu dong roi khoi khoi nay va vao dung khoi "Ung vien" - dem rieng o invitedCount.
+  const invitesSent = useMemo(
+    () => candidates?.filter((c) => INVITE_LIFECYCLE_STATUSES.includes(c.status)) ?? null,
+    [candidates],
+  )
+  // Loi moi con dang cho Tasker tra loi - len dau khoi "Da moi", va la so hien o subtitle.
+  const sortedInvitesSent = useMemo(
+    () => (invitesSent == null ? null : [...invitesSent].sort(
+      (a, b) => Number(b.status === 'INVITED') - Number(a.status === 'INVITED'),
+    )),
+    [invitesSent],
+  )
+  const pendingInviteCount = invitesSent?.filter((c) => c.status === 'INVITED').length ?? 0
   const inquiries = useMemo(() => candidates?.filter((c) => c.status === 'INQUIRING') ?? null, [candidates])
   const withdrawnOrRejected = useMemo(
     () => candidates?.filter((c) => c.status === 'WITHDRAWN' || c.status === 'REJECTED') ?? null,
@@ -468,6 +553,15 @@ export function TaskDetailPage() {
     if (!winner?.taskerId) { setWinnerProfile(null); return }
     getPublicProfile(winner.taskerId).then(setWinnerProfile).catch(() => setWinnerProfile(null))
   }, [winner?.taskerId])
+
+  // An nut "Gui khieu nai" ngay tu dau neu booking nay da tung co khieu nai (bat ke trang
+  // thai - da rut/da xu ly xong deu khong mo lai duoc, xem ComplaintFacadeImpl.fileComplaint()
+  // existsByBookingId()) - truoc day de nguoi dung bam vao, dien het form moi bi bao
+  // CPL_ALREADY_EXISTS (yeu cau nguoi dung 2026-11-07).
+  useEffect(() => {
+    if (!winner?.bookingId) { setBookingComplaint(null); return }
+    findComplaintByBooking(winner.bookingId).then(setBookingComplaint).catch(() => setBookingComplaint(null))
+  }, [winner?.bookingId])
 
   const headerContent = (
     <div className="flex flex-col gap-4">
@@ -625,6 +719,49 @@ export function TaskDetailPage() {
                     )}
                   </div>
 
+                  {/* Khoi "Da moi" (them 2026-11-16, hop nhat luong "Poster moi Tasker nhan
+                      viec") - noi Poster theo doi loi moi da gui: con bao lau de Tasker phan hoi,
+                      thu hoi, hoac xem lai nhung loi moi da dong. An han khi chua moi ai (cung
+                      quy uoc voi 2 khoi ben duoi, khac "Ung vien" luon hien du 0). */}
+                  {sortedInvitesSent != null && sortedInvitesSent.length > 0 && (
+                    <div className="flex flex-col gap-4">
+                      <CandidateSectionHeader
+                        title="Đã mời"
+                        count={sortedInvitesSent.length}
+                        subtitle={pendingInviteCount > 0
+                          ? `${pendingInviteCount} đang chờ phản hồi, chưa tính vào số ứng viên`
+                          : 'Không còn lời mời nào đang chờ phản hồi'}
+                        open={invitesOpen}
+                        onToggle={() => setInvitesOpen((v) => !v)}
+                      />
+                      {/* Loi moi con dang cho (INVITED) ve bang CHINH CandidateCard cua khoi "Ung
+                          vien" (yeu cau nguoi dung 2026-11-16): Poster thuong luong gia va thay nut
+                          "Chon nguoi nay" ngay tai day giong phia Tasker, thay vi chi lam duoc trong
+                          khung chat. Nut do con disabled den khi Tasker nhan loi moi (BE confirm()
+                          doi status=PENDING) - CandidateCard tu lo phan nay. Loi moi da dong van
+                          dung dong gon ClosedInviteRow. */}
+                      {invitesOpen && sortedInvitesSent.map((invite) => (
+                        invite.status === 'INVITED' ? (
+                          <CandidateCard
+                            key={invite.id}
+                            candidate={invite}
+                            task={task}
+                            busy={processingId === invite.id}
+                            onConfirm={() => setConfirmTarget(invite)}
+                            onReject={() => handleReject(invite)}
+                            onViewHistory={() => setHistoryApplicationId(invite.id)}
+                            onAcceptProposal={() => handleAcceptProposal(invite)}
+                            onRejectProposal={() => handleRejectProposal(invite)}
+                            onProposePrice={() => setProposeTarget(invite)}
+                            onRevokeInvite={() => handleRevokeInvite(invite)}
+                          />
+                        ) : (
+                          <ClosedInviteRow key={invite.id} invite={invite} />
+                        )
+                      ))}
+                    </div>
+                  )}
+
                   {/* Khoi rieng cho nguoi "chi dang hoi them" (status INQUIRING) - an han
                       toan bo khoi neu khong co ai (yeu cau nguoi dung: "= 0 thì không cần
                       hiện"), khac voi "Ung vien" o tren luon hien du 0. */}
@@ -727,6 +864,30 @@ export function TaskDetailPage() {
                         Hãy trao đổi qua tin nhắn trong TaskConnect để mọi thoả thuận về giá được lưu lại làm bằng chứng khi có tranh chấp.
                       </p>
                     </Card>
+                    {/* The "Gui khieu nai" (screen 01) - chi hien khi booking cua winner da
+                        COMPLETED va con trong cua so 72h (bookingCompletedAt + 72h), xem
+                        hoursLeft() ben KhieuNaiMoiPage.tsx - dung lai logic tai day de an the khi
+                        qua han, khong de Poster bam vao roi moi bao loi. */}
+                    {winner.bookingId != null && winner.bookingStatus === 'COMPLETED' && winner.bookingCompletedAt != null
+                      && bookingComplaint == null
+                      && (new Date(winner.bookingCompletedAt).getTime() + 72 * 60 * 60 * 1000) > Date.now() && (
+                      <Card tone="sunken" padding="var(--sp-5)">
+                        <div className="flex items-start justify-between gap-4 flex-wrap">
+                          <div>
+                            <div className="flex items-center gap-2 tc-label">
+                              <Icon name="shield-alert" size={15} />
+                              Có vấn đề với công việc này?
+                            </div>
+                            <p style={{ margin: 'var(--sp-2) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55, maxWidth: 480 }}>
+                              Bạn có thể gửi khiếu nại trong vòng 72 giờ kể từ khi xác nhận hoàn tất nếu chất lượng không đạt, làm thiếu việc, hoặc tài sản bị hư hỏng.
+                            </p>
+                          </div>
+                          <Button variant="secondary" icon="flag" onClick={() => navigate(`/viec-cua-toi/${task.id}/khieu-nai/moi`)}>
+                            Gửi khiếu nại
+                          </Button>
+                        </div>
+                      </Card>
+                    )}
                   </>
                 ) : (
                   <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
@@ -889,7 +1050,7 @@ export function TaskDetailPage() {
                       </p>
                       <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
                       <DataRow label="Giá đã chốt · đã lưu trên hệ thống" value={formatVnd(extraCostSummary.feeBaseAmount)} numeric />
-                      <DataRow label="Phát sinh đã đồng ý" value={`+${formatVnd(extraCostSummary.approvedExtraTotal)}`} numeric />
+                      <DataRow label="Phát sinh đã đồng ý" value={`+${formatVnd(extraCostSummary.confirmedExtraTotal)}`} numeric />
                       <div style={{ borderTop: 'var(--bw-hair) solid var(--border-subtle)', margin: 'var(--sp-3) 0' }} />
                       <DataRow label="Còn phải trả thêm" value={formatVnd(extraCostSummary.deltaNeeded)} numeric strong />
                     </Card>

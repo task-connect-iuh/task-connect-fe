@@ -119,12 +119,17 @@ export function PriceHistoryPanel({ applicationId }: PriceHistoryPanelProps) {
             {item.batch.items.map((costItem) => (
               <div key={costItem.id} className="flex items-center justify-between gap-2">
                 <span style={{ fontSize: 'var(--fs-sm)' }}>{costItem.name}</span>
-                <span className="tc-num" style={{ fontSize: 'var(--fs-sm)' }}>+{formatVnd(costItem.amount)}</span>
+                <span className="tc-num" style={{ fontSize: 'var(--fs-sm)' }}>
+                  +{formatVnd(costItem.minAmount)} – {formatVnd(costItem.maxAmount)}
+                </span>
               </div>
             ))}
           </div>
+          {/* Batch o day chi co the APPROVED/PENDING (xem Javadoc tren) - totalAmount LUON null
+              cho den khi CONFIRMED, nen hien khoang gia totalMinAmount-totalMaxAmount thay vi so
+              tien duy nhat (mo hinh khoang gia + xac nhan, 2026-10-31). */}
           <span className="tc-num" style={{ fontSize: 'var(--fs-amount-sm)', fontWeight: 'var(--fw-black)' }}>
-            +{formatVnd(item.batch.totalAmount)}
+            +{formatVnd(item.batch.totalMinAmount)} – {formatVnd(item.batch.totalMaxAmount)}
           </span>
           {item.batch.note && <p style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', marginTop: 4, lineHeight: 1.55 }}>{item.batch.note}</p>}
           <p className="tc-num" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 'var(--sp-2)' }}>

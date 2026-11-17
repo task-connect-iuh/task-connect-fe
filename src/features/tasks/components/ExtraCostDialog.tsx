@@ -6,7 +6,6 @@ import { Dialog } from '@ds/components/feedback/Dialog'
 import { Field } from '@ds/components/forms/Field'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
-import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
@@ -18,11 +17,12 @@ import { formatVnd } from '../../chat/chatFormat.ts'
 // Nguong moi khoan "Chi phi phat sinh" - khop dung @Min/@Max cua ExtraCostItemInput.java (BE).
 const EXTRA_COST_ITEM_MIN_THOUSAND = 10
 const EXTRA_COST_ITEM_MAX_THOUSAND = 10_000
-const AMOUNT_RANGE_MESSAGE = `Số tiền mỗi khoản phải từ ${formatVnd(EXTRA_COST_ITEM_MIN_THOUSAND * 1000)} đến ${formatVnd(EXTRA_COST_ITEM_MAX_THOUSAND * 1000)}.`
+const AMOUNT_RANGE_MESSAGE = `Mỗi khoản phải từ ${formatVnd(EXTRA_COST_ITEM_MIN_THOUSAND * 1000)} đến ${formatVnd(EXTRA_COST_ITEM_MAX_THOUSAND * 1000)}.`
 
 interface ExtraCostRow {
   name: string
-  amount: string
+  min: string
+  max: string
   photoUrl?: string
   uploading: boolean
 }
@@ -38,13 +38,16 @@ interface ExtraCostDialogProps {
  * Modal "Chi phí phát sinh" (quyet dinh nguoi dung 2026-10-02) - tach thanh component dung chung
  * (2026-10-14, yeu cau nguoi dung) de dung duoc ca o InboxPage.tsx (nut trong composer) lan
  * PostAssignmentFlow.tsx (nut canh "Báo đã xong" o sub-stage 'working', xem Javadoc o do). Cho
- * phep gom NHIEU khoan trong 1 lan dang (moi khoan: ten + so tien bat buoc, anh tuy chon qua
- * uploadExtraCostImage) - mot batch gui 1 lan, khong sua tung khoan sau khi da dang (chi Thu hoi
- * ca batch roi dang lai, xem Javadoc BE TaskExtraCostBatch).
+ * phep gom NHIEU khoan trong 1 lan dang (moi khoan: ten + khoang gia min/max bat buoc, anh tuy
+ * chon qua uploadExtraCostImage) - mot batch gui 1 lan, khong sua tung khoan sau khi da dang (chi
+ * Thu hoi ca batch roi dang lai, xem Javadoc BE TaskExtraCostBatch).
+ *
+ * <p>Doi tu 1 so tien duy nhat sang khoang gia (quyet dinh nguoi dung 2026-10-29) - Poster duyet
+ * khoang gia nay truoc, Tasker di mua roi xac nhan gia thuc te sau (xem ConfirmExtraCostPriceDialog.tsx).
  */
 export function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: ExtraCostDialogProps) {
   useLockBodyScroll(true)
-  const [rows, setRows] = useState<ExtraCostRow[]>([{ name: '', amount: '', photoUrl: undefined, uploading: false }])
+  const [rows, setRows] = useState<ExtraCostRow[]>([{ name: '', min: '', max: '', photoUrl: undefined, uploading: false }])
   const [note, setNote] = useState('')
   const [error, setError] = useState('')
   const [uploadRowIndex, setUploadRowIndex] = useState<number | null>(null)
@@ -53,7 +56,7 @@ export function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: Extr
   const updateRow = (index: number, patch: Partial<ExtraCostRow>) => {
     setRows((prev) => prev.map((row, i) => (i === index ? { ...row, ...patch } : row)))
   }
-  const addRow = () => setRows((prev) => [...prev, { name: '', amount: '', photoUrl: undefined, uploading: false }])
+  const addRow = () => setRows((prev) => [...prev, { name: '', min: '', max: '', photoUrl: undefined, uploading: false }])
   const removeRow = (index: number) => setRows((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== index) : prev))
 
   const handlePickPhoto = (index: number) => {
@@ -76,17 +79,24 @@ export function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: Extr
   const handleSubmit = () => {
     const items: ExtraCostItemInput[] = []
     for (const row of rows) {
-      const amountThousand = Number(row.amount)
+      const minThousand = Number(row.min)
+      const maxThousand = Number(row.max)
       if (!row.name.trim()) {
         setError('Mỗi khoản cần có tên.')
         return
       }
-      if (!row.amount.trim() || Number.isNaN(amountThousand)
-        || amountThousand < EXTRA_COST_ITEM_MIN_THOUSAND || amountThousand > EXTRA_COST_ITEM_MAX_THOUSAND) {
+      if (!row.min.trim() || !row.max.trim() || Number.isNaN(minThousand) || Number.isNaN(maxThousand)
+        || minThousand < EXTRA_COST_ITEM_MIN_THOUSAND || maxThousand > EXTRA_COST_ITEM_MAX_THOUSAND) {
         setError(AMOUNT_RANGE_MESSAGE)
         return
       }
-      items.push({ name: row.name.trim(), amount: amountThousand * 1000, photoUrl: row.photoUrl })
+      if (maxThousand < minThousand) {
+        setError('Giá cao nhất phải lớn hơn hoặc bằng giá thấp nhất.')
+        return
+      }
+      items.push({
+        name: row.name.trim(), minAmount: minThousand * 1000, maxAmount: maxThousand * 1000, photoUrl: row.photoUrl,
+      })
     }
     onSubmit(note.trim() || undefined, items)
   }
@@ -99,7 +109,14 @@ export function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: Extr
     const n = Number(amount)
     return Number.isNaN(n) || n < EXTRA_COST_ITEM_MIN_THOUSAND || n > EXTRA_COST_ITEM_MAX_THOUSAND
   }
-  const hasOutOfRangeRow = rows.some((row) => isAmountOutOfRange(row.amount))
+  // Rieng cho cot "Gia cao nhat" - ngoai khoang chung con phai >= gia thap nhat da nhap.
+  const isMaxBelowMin = (row: ExtraCostRow) => {
+    if (!row.min.trim() || !row.max.trim()) return false
+    const min = Number(row.min)
+    const max = Number(row.max)
+    return !Number.isNaN(min) && !Number.isNaN(max) && max < min
+  }
+  const hasOutOfRangeRow = rows.some((row) => isAmountOutOfRange(row.min) || isAmountOutOfRange(row.max) || isMaxBelowMin(row))
 
   return (
     <DialogViewport>
@@ -141,20 +158,34 @@ export function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: Extr
                   />
                 )}
               </div>
-              <Field
-                label="Số tiền" required
-                error={isAmountOutOfRange(row.amount) ? AMOUNT_RANGE_MESSAGE : undefined}
-                hint={!isAmountOutOfRange(row.amount) && row.amount ? formatVnd(Number(row.amount) * 1000) : undefined}
-              >
-                <Input
-                  numeric inputMode="numeric" suffix="nghìn đ"
-                  value={row.amount}
-                  onChange={(e) => updateRow(index, { amount: e.target.value.replace(/\D/g, '') })}
-                  disabled={busy}
-                  error={isAmountOutOfRange(row.amount)}
-                />
-                <QuickAmountChips value={row.amount} onChange={(v) => updateRow(index, { amount: v })} disabled={busy} />
-              </Field>
+              <div className="flex flex-col gap-3">
+                <Field
+                  label="Giá thấp nhất" required
+                  error={isAmountOutOfRange(row.min) ? AMOUNT_RANGE_MESSAGE : undefined}
+                  hint={!isAmountOutOfRange(row.min) && row.min ? formatVnd(Number(row.min) * 1000) : undefined}
+                >
+                  <Input
+                    numeric inputMode="numeric" suffix="nghìn đ"
+                    value={row.min}
+                    onChange={(e) => updateRow(index, { min: e.target.value.replace(/\D/g, '') })}
+                    disabled={busy}
+                    error={isAmountOutOfRange(row.min)}
+                  />
+                </Field>
+                <Field
+                  label="Giá cao nhất" required
+                  error={isAmountOutOfRange(row.max) || isMaxBelowMin(row) ? AMOUNT_RANGE_MESSAGE : undefined}
+                  hint={!isAmountOutOfRange(row.max) && !isMaxBelowMin(row) && row.max ? formatVnd(Number(row.max) * 1000) : undefined}
+                >
+                  <Input
+                    numeric inputMode="numeric" suffix="nghìn đ"
+                    value={row.max}
+                    onChange={(e) => updateRow(index, { max: e.target.value.replace(/\D/g, '') })}
+                    disabled={busy}
+                    error={isAmountOutOfRange(row.max) || isMaxBelowMin(row)}
+                  />
+                </Field>
+              </div>
               <div className="flex items-center gap-3">
                 <Button
                   variant="secondary" icon="image" onClick={() => handlePickPhoto(index)}

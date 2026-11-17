@@ -10,15 +10,25 @@ export type NotificationType =
   | 'TASK_APPLICATION_REJECTED' | 'TASK_APPLICATION_REJECTED_AUTO' | 'TASK_REJECTED_BY_ADMIN'
   | 'TASK_APPLICATION_REJECTED_BY_ADMIN'
   | 'RESCHEDULE_PROPOSAL_CREATED' | 'RESCHEDULE_PROPOSAL_ACCEPTED' | 'RESCHEDULE_PROPOSAL_REJECTED' | 'RESCHEDULE_PROPOSAL_EXPIRED'
+  // BOOKING_CANCELLED_BY_POSTER da co o BE tu lau nhung FE chua tung khai bao (TYPE_ICON[type] ra
+  // undefined -> Icon khong ve duoc). ESCROW_PAYMENT_EXPIRED moi (2026-11-14) - het han chuyen
+  // khoan giu tien, bao cho Poster.
+  | 'BOOKING_CANCELLED_BY_POSTER' | 'ESCROW_PAYMENT_EXPIRED'
+  // 5 loai cua luong "Poster moi Tasker nhan viec" (hop nhat ve module Task 2026-11-16) -
+  // RECEIVED/EXPIRED/REVOKED bao cho Tasker duoc moi, ACCEPTED/DECLINED bao lai cho Poster.
+  | 'TASK_INVITE_RECEIVED' | 'TASK_INVITE_ACCEPTED' | 'TASK_INVITE_DECLINED'
+  | 'TASK_INVITE_EXPIRED' | 'TASK_INVITE_REVOKED'
   | 'BOOKING_TASKER_MOVING' | 'BOOKING_TASKER_ARRIVED'
   | 'KYC_APPROVED' | 'KYC_REJECTED' | 'CERTIFICATION_APPROVED' | 'CERTIFICATION_REJECTED'
-  | 'TASKER_INVITE_RECEIVED' | 'TASKER_INVITE_ACCEPTED' | 'TASKER_INVITE_DECLINED'
   | 'EXTRA_COST_SUBMITTED' | 'EXTRA_COST_REJECTED'
   // Nhac lich 20:00 toi hom truoc ngay hen, gui ca Poster lan Tasker (2026-11-04).
   | 'BOOKING_SCHEDULE_REMINDER'
   | 'TASK_OVERDUE' | 'TASK_OVERDUE_APPLICANT' | 'TASK_EXPIRED'
   // Co viec gap moi phu hop nang luc, gui Tasker dang bat "Nhan viec gap" (2026-11-15).
   | 'TASK_URGENT_NEW'
+  // 4 loai cua module Khieu nai (2026-11-17): FILED bao Tasker bi khieu nai, PROPOSAL_RECEIVED/
+  // PROPOSAL_REJECTED bao trong luc thuong luong, VERDICT_GIVEN bao ca 2 ben khi Admin ket luan.
+  | 'COMPLAINT_FILED' | 'COMPLAINT_PROPOSAL_RECEIVED' | 'COMPLAINT_PROPOSAL_REJECTED' | 'COMPLAINT_VERDICT_GIVEN'
 
 // Khop dung vn.taskconnect.notification.api.NotificationRecipientRole - vai tro cua nguoi nhan trong giao dich.
 export type NotificationRecipientRole = 'POSTER' | 'TASKER'
@@ -35,6 +45,8 @@ export interface NotificationItemResponse {
   applicationId: string | null
   // Chi khac null cho 3 loai PRICE_PROPOSAL_* - dung de cuon thang toi dung card trong khung chat.
   chatMessageId: string | null
+  // Chi khac null cho 4 loai COMPLAINT_* - dung de dieu huong thang toi /khieu-nai/{id}.
+  complaintId: string | null
   moneyRelated: boolean
   read: boolean
   createdAt: string

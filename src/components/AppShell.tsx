@@ -13,12 +13,14 @@ import type { KycStatus, TaskerSkillResponse } from '../api/users.ts'
 import { getUnreadNotificationCount } from '../api/notifications.ts'
 import { getInbox } from '../api/chat.ts'
 import { getMyApplications, getMyPlatformFeeObligations, getMyTasks } from '../api/tasks.ts'
+import { listComplaintsAsPoster, listComplaintsAsTasker } from '../api/complaint.ts'
 import { useAppShellSocket } from '../features/notifications/useAppShellSocket.ts'
 import { NotificationPanel } from '../features/notifications/NotificationPanel.tsx'
 import { posterNeedsAction, taskerNeedsActionCount } from '../features/tasks/needsAction.ts'
 import { broadcastLogout } from '../stores/authBroadcast.ts'
 import { useAuthStore } from '../stores/useAuthStore.ts'
 import { useChatInboxStore } from '../stores/useChatInboxStore.ts'
+import { useComplaintBadgeStore } from '../stores/useComplaintBadgeStore.ts'
 import { useJobsBadgeStore } from '../stores/useJobsBadgeStore.ts'
 import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useProfileStore } from '../stores/useProfileStore.ts'
@@ -54,10 +56,15 @@ const POSTER_ONLY_NAV: NavItem[] = [
 const CHAT_NAV: NavItem[] = [
   { value: 'chat', label: 'Tin nhắn', icon: 'message-square', to: '/tin-nhan' },
 ]
+// Khieu nai (them 2026-11-01): dung chung cho ca Poster va Tasker, nam giua Tin nhan va Ho so -
+// xem docs/complaint_design_extract/design_handoff_khieu_nai/README.md phan "Screens / Views".
+const COMPLAINTS_NAV: NavItem[] = [
+  { value: 'complaints', label: 'Khiếu nại', icon: 'gavel', to: '/khieu-nai' },
+]
 const PROFILE_NAV: NavItem[] = [
   { value: 'profile', label: 'Hồ sơ', icon: 'user-round', to: '/ho-so' },
 ]
-const REST_NAV: NavItem[] = [...CHAT_NAV, ...PROFILE_NAV]
+const REST_NAV: NavItem[] = [...CHAT_NAV, ...COMPLAINTS_NAV, ...PROFILE_NAV]
 
 // Xac thuc danh tinh (KYC, UC05, KycPage.tsx "/xac-thuc-danh-tinh") va Ky nang + chung chi
 // (UC04, TaskerSkillsPage.tsx "/ho-so-nang-luc") VAN la hai trang/route rieng, nhung KHONG con
@@ -145,7 +152,7 @@ export function AppShell({ navValue, title, subtitle, actions, children, bare, h
   const setActiveRole = useAuthStore((state) => state.setActiveRole)
   const roleSwitcherValue = activeRole === 'tasker' ? 'tasker' : 'poster'
   const nav = activeRole === 'tasker'
-    ? [...OVERVIEW_NAV, ...TASKER_JOBS_NAV, ...CHAT_NAV, ...PROFILE_NAV]
+    ? [...OVERVIEW_NAV, ...TASKER_JOBS_NAV, ...CHAT_NAV, ...COMPLAINTS_NAV, ...PROFILE_NAV]
     : [...OVERVIEW_NAV, ...POSTER_ONLY_NAV, ...REST_NAV]
 
   const profile = useProfileStore((state) => state.profile)
@@ -153,6 +160,7 @@ export function AppShell({ navValue, title, subtitle, actions, children, bare, h
   const lastNotificationPush = useNotificationStore((state) => state.lastPush)
   const chatUnreadCount = useChatInboxStore((state) => state.unreadCount)
   const jobsNeedsActionCount = useJobsBadgeStore((state) => state.needsActionCount)
+  const openComplaintsCount = useComplaintBadgeStore((state) => state.openCount)
 
   // AppShell duoc moi trang tu dung lai (khong phai layout route ben ngoai <Routes>), nen
   // remount moi lan chuyen trang - chi goi GET /users/me MOT LAN cho ca phien nho vao guard
@@ -231,6 +239,16 @@ export function AppShell({ navValue, title, subtitle, actions, children, bare, h
     const handleVisibilityChange = () => { if (document.visibilityState === 'visible') refreshJobsBadge() }
     document.addEventListener('visibilitychange', handleVisibilityChange)
     return () => document.removeEventListener('visibilitychange', handleVisibilityChange)
+  }, [activeRole, lastNotificationPush])
+
+  // Badge "Khieu nai" dang mo (NEGOTIATING/ARBITRATION) - khong co kenh WebSocket rieng, doc lai
+  // theo cung nhip voi badge "Viec cua toi" o tren (mount/doi role/co thong bao moi).
+  useEffect(() => {
+    const loadComplaints = activeRole === 'tasker' ? listComplaintsAsTasker : listComplaintsAsPoster
+    loadComplaints()
+      .then((complaints) => complaints.filter((c) => c.status === 'NEGOTIATING' || c.status === 'ARBITRATION').length)
+      .then((count) => useComplaintBadgeStore.getState().setOpenCount(count))
+      .catch(() => {})
   }, [activeRole, lastNotificationPush])
 
   // Flyout thong bao mo canh chuong (xem NotificationPanel.tsx) thay vi dieu huong thang sang
@@ -408,6 +426,15 @@ export function AppShell({ navValue, title, subtitle, actions, children, bare, h
                         style={{ padding: '0 6px', minWidth: 18, height: 18, fontSize: 11, justifyContent: 'center' }}
                       >
                         {jobsNeedsActionCount > 99 ? '99+' : jobsNeedsActionCount}
+                      </Badge>
+                    )}
+                    {item.value === 'complaints' && openComplaintsCount > 0 && (
+                      <Badge
+                        tone="warning"
+                        solid
+                        style={{ padding: '0 6px', minWidth: 18, height: 18, fontSize: 11, justifyContent: 'center' }}
+                      >
+                        {openComplaintsCount > 99 ? '99+' : openComplaintsCount}
                       </Badge>
                     )}
                     {item.value === 'profile' && profileNeedsAction && (

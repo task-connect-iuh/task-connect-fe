@@ -13,16 +13,23 @@ import { getExtraCostSummary, getTask, getTaskApplicants, requestEscrowCheckoutL
 import type { ExtraCostMoneySummaryResponse, TaskApplicationResponse, TaskResponse } from '../api/tasks.ts'
 import { getSystemParameters } from '../api/systemParameters.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
-import { useToastStore } from '../stores/useToastStore.ts'
 
 /**
  * Man "Thanh toan tam giu" (Checkpoint 10, bu khoang trong FE sau khi tich hop PayOS that) -
  * Poster thanh toan qua PayOS ngay sau khi chon Tasker (booking dang PENDING_ESCROW), hoac nap
  * them khi vua duyet 1 dot chi phi phat sinh (cung man, phan biet bang query ?topup=1 do noi goi
- * dieu huong sang - xem TaskCandidatesPage.tsx/PostAssignmentFlow.tsx). KHONG co nhanh REFUNDED -
- * backend chua co luong "Poster huy booking CONFIRMED truoc khi Tasker di chuyen" nao goi
- * PaymentFacade.refund(), nen trang thai nay khong the xay ra tu bat ky nut nao trong app hien
- * tai (ghi trong docs/PROGRESS-FE-*.md la khoang trong con lai, khong tu dung UI gia cho no).
+ * dieu huong sang - xem TaskCandidatesPage.tsx/PostAssignmentFlow.tsx).
+ *
+ * Sua lai 2026-11-14 (bao cao nguoi dung): ghi chu cu o day noi "KHONG co nhanh REFUNDED, backend
+ * chua co luong Poster huy booking CONFIRMED" - DA SAI, BookingFacadeImpl.cancelByPoster() ton tai
+ * va dua hold ve REFUNDED. Hau qua cu la isFailed chi xet bookingStatus === 'CANCELLED' nen MOI
+ * booking bi huy deu hien "Ban chua bi tru tien", ke ca booking Poster da tra tien that va dang
+ * duoc hoan ve - noi sai ve tien. Nay tach 2 nhanh bang escrowStatus (FAILED vs REFUNDED).
+ *
+ * Them cung ngay (V2): trang thai "da het han nhung he thong chua ket luan" (isSettling) - dong ho
+ * FE ve 00:00 truoc khi PaymentEscrowExpiryJob kip quet va doi soat voi PayOS, khoang trong tu 0
+ * den ~15s. Trong khoang do FE KHONG duoc tu ket luan FAILED (tien co the da toi, job se cuu thanh
+ * HELD) nhung phai chan nut thanh toan lai, khong de Poster chuyen khoan vao mot link da chet.
  */
 export function ThanhToanTamGiuPage() {
   const { taskId, applicationId } = useParams<{ taskId: string; applicationId: string }>()
@@ -40,8 +47,6 @@ export function ThanhToanTamGiuPage() {
   const [initialCheckoutUrl, setInitialCheckoutUrl] = useState<string | null>(null)
   const [timeoutMinutes, setTimeoutMinutes] = useState<number | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [checking, setChecking] = useState(false)
-  const [notYet, setNotYet] = useState(false)
 
   const refresh = () => {
     if (!taskId || !applicationId) return Promise.resolve()
@@ -70,8 +75,16 @@ export function ThanhToanTamGiuPage() {
   // toan rieng. Phai xet qua summary.deltaNeeded (con thieu bao nhieu de dat requiredTotal) -
   // dung bookingStatus se luon roi vao nhanh "da giu" (isHeld) du nguoi dung chua nap gi ca.
   const isPending = isTopup ? (summary ? summary.deltaNeeded > 0 : true) : bookingStatus === 'PENDING_ESCROW'
-  const isFailed = !isTopup && bookingStatus === 'CANCELLED'
-  const isHeld = isTopup ? summary != null && summary.deltaNeeded <= 0 : bookingStatus != null && !isPending && !isFailed
+  // 2 loai booking CANCELLED, PHAI phan biet bang escrowStatus chu khong phai bookingStatus mot
+  // minh (xem Javadoc class): REFUNDED = Poster da tra tien that roi moi huy lich hen, tien dang
+  // duoc hoan ve; con lai (FAILED, hoac null voi booking cu/FEE_ONLY_ESCROW khong co hold) = het
+  // han chuyen khoan, chua bao gio co tien vao he thong.
+  const escrowStatus = application?.escrowStatus ?? null
+  const isRefunded = !isTopup && bookingStatus === 'CANCELLED' && escrowStatus === 'REFUNDED'
+  const isFailed = !isTopup && bookingStatus === 'CANCELLED' && !isRefunded
+  const isHeld = isTopup
+    ? summary != null && summary.deltaNeeded <= 0
+    : bookingStatus != null && !isPending && !isFailed && !isRefunded
 
   // Poll moi 5s khi con PENDING, de tu chuyen sang HELD/CANCELLED ngay khi PayOS bao ket qua
   // (webhook) hoac PaymentEscrowExpiryJob het han - khong can Poster tu bam lai moi lan.
@@ -104,15 +117,6 @@ export function ThanhToanTamGiuPage() {
     return () => clearInterval(t)
   }, [isPending, deadline])
 
-  const handleRecheck = () => {
-    setChecking(true)
-    setNotYet(false)
-    refresh()
-      .then(() => setNotYet(true))
-      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Kiểm tra thất bại, thử lại sau.'))
-      .finally(() => setChecking(false))
-  }
-
   // QUAN TRONG: deltaNeeded CHI dung dung cho topup - holdInitial() (phia BE) ghi heldAmount =
   // dung muc tieu ngay tu luc tao ban ghi PENDING (chua thu that), nen deltaNeeded = requiredTotal
   // - heldAmount LUON ra 0 cho lan giu tien dau tien du chua ai tra dong nao (xem Javadoc
@@ -127,6 +131,12 @@ export function ThanhToanTamGiuPage() {
   const left = deadline ? Math.max(0, deadline - now) : null
   const urgent = left != null && left < 3 * 60000
   const timerText = left != null ? `${pad(Math.floor(left / 60000))}:${pad(Math.floor((left % 60000) / 1000))}` : '--:--'
+  // Dong ho da ve 00:00 nhung BE chua ket luan - PaymentEscrowExpiryJob quet moi 15s va con phai
+  // goi PayOS doi soat (GET /v2/payment-requests/{orderCode}) truoc khi dam huy, nen bookingStatus
+  // van la PENDING_ESCROW them mot luc. FE KHONG duoc tu ket luan FAILED o day (tien co the da toi
+  // dung han, job se cuu hold thanh HELD) - chi chan nut thanh toan de Poster khong chuyen khoan
+  // vao mot link PayOS da qua expiredAt, va noi ro he thong dang doi soat.
+  const isSettling = isPending && left === 0
 
   return (
     <AppShell
@@ -163,9 +173,11 @@ export function ThanhToanTamGiuPage() {
                         padding: 'var(--sp-3) var(--sp-4)', gap: 2,
                       }}
                     >
-                      <span className="tc-label" style={{ color: urgent ? 'var(--danger)' : 'var(--text-title)' }}>Còn lại</span>
+                      <span className="tc-label" style={{ color: urgent ? 'var(--danger)' : 'var(--text-title)' }}>{isSettling ? 'Đã hết hạn' : 'Còn lại'}</span>
                       <span className="tc-num" style={{ fontSize: 32, fontWeight: 'var(--fw-black)', color: urgent ? 'var(--danger)' : 'var(--text-title)' }}>{timerText}</span>
-                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>Thời hạn {timeoutMinutes ?? '…'} phút</span>
+                      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
+                        {isSettling ? 'Đang đối soát' : `Thời hạn ${timeoutMinutes ?? '…'} phút`}
+                      </span>
                     </div>
                   )}
                 </div>
@@ -174,23 +186,29 @@ export function ThanhToanTamGiuPage() {
                     variant="money"
                     size="lg"
                     icon="external-link"
-                    disabled={!checkoutUrl}
-                    onClick={() => checkoutUrl && window.open(checkoutUrl, '_blank')}
+                    disabled={!checkoutUrl || isSettling}
+                    onClick={() => checkoutUrl && !isSettling && window.open(checkoutUrl, '_blank')}
                   >
                     Thanh toán qua PayOS
                   </Button>
-                  <Button variant="secondary" size="lg" icon="refresh-cw" disabled={checking} onClick={handleRecheck}>
-                    Tôi đã thanh toán
-                  </Button>
                 </div>
-                {notYet && (
-                  <Alert tone="info" title="Chưa nhận được xác nhận từ PayOS">
-                    Nếu bạn vừa chuyển khoản, chờ thêm vài giây rồi bấm lại. Trang cũng tự cập nhật khi PayOS báo kết quả.
+                {/* isSettling che canh bao "chua tao duoc link" - het han roi thi link con hay
+                    khong khong con y nghia gi, va 2 Alert chong nhau chi lam nguoi dung roi. */}
+                {isSettling ? (
+                  <Alert tone="warning" title="Đã hết thời hạn, hệ thống đang đối soát">
+                    Vui lòng không chuyển khoản thêm. Hệ thống đang kiểm tra với PayOS xem tiền có tới
+                    trước thời hạn hay không, việc này mất vài giây. Nếu tiền tới sau thời hạn, khoản
+                    đó sẽ được hoàn về tài khoản bạn đã chuyển.
                   </Alert>
-                )}
-                {!checkoutUrl && (
+                ) : !checkoutUrl && (
                   <Alert tone="warning" title="Chưa tạo được link thanh toán">
                     Cổng PayOS không phản hồi lúc tạo link. Việc vẫn giữ chỗ đến hết thời hạn; tải lại trang để thử lấy link mới.
+                  </Alert>
+                )}
+                {urgent && !isSettling && (
+                  <Alert tone="danger" title="Sắp hết thời hạn">
+                    Còn dưới 3 phút. Chuyển khoản sau thời hạn sẽ không giữ được lượt giao việc này -
+                    khoản tiền đó sẽ được hoàn về tài khoản bạn đã chuyển, không bị trừ phí.
                   </Alert>
                 )}
                 <div className="flex flex-col gap-3" style={{ paddingTop: 'var(--sp-4)', borderTop: 'var(--bw-hair) dashed var(--border-subtle)' }}>
@@ -240,9 +258,30 @@ export function ThanhToanTamGiuPage() {
                 <Alert tone="danger" title="Đã quá thời hạn, lượt giao việc bị huỷ">
                   Hệ thống không nhận được thanh toán đúng hạn, nên lượt giao việc cho {taskerName} đã tự huỷ. Bạn chưa bị trừ tiền.
                 </Alert>
+                {/* Cau "chon lai Tasker nay" la DUNG tu V113 (uq_booking_bookings_alive_application
+                    thay cho UNIQUE(application_id)) - truoc do bam "Chon nguoi nay" lai chinh ung
+                    vien do se vi pham UNIQUE va bao loi, FE dang hua mot viec khong lam duoc. */}
                 <p style={{ margin: 0, fontSize: 'var(--fs-body)', color: 'var(--text-body)', lineHeight: 1.6 }}>
-                  Việc đã mở lại để nhận ứng tuyển. Bạn có thể chọn lại Tasker này nếu họ vẫn rảnh, hoặc chọn người khác.
+                  Việc vẫn đang mở để nhận ứng tuyển. Bạn có thể chọn lại Tasker này nếu họ vẫn rảnh, hoặc chọn người khác.
                 </p>
+                <div className="flex gap-3 flex-wrap">
+                  <Button icon="users" onClick={() => navigate(`/viec-cua-toi/${taskId}/ung-vien`)}>Xem lại ứng viên</Button>
+                  <Button variant="secondary" icon="clipboard-list" onClick={() => navigate('/viec-cua-toi')}>Về Việc của tôi</Button>
+                </div>
+              </div>
+            </Card>
+          )}
+
+          {/* Nhanh REFUNDED - Poster DA tra tien that roi moi huy lich hen (cancelByPoster()), khac
+              han nhanh isFailed o tren ve mat tien. Tuyet doi khong dung chung copy "Ban chua bi tru
+              tien": tien da ra khoi tai khoan nguoi dung va dang tren duong hoan ve. */}
+          {isRefunded && (
+            <Card padding="var(--sp-6)">
+              <div className="flex flex-col gap-4">
+                <Alert tone="warning" title="Lịch hẹn đã huỷ, tiền đang được hoàn về">
+                  Lượt giao việc cho {taskerName} đã huỷ. Khoản tạm giữ đang được hoàn về tài khoản bạn
+                  đã chuyển, không bị trừ phí nền tảng. Thời gian về tới tài khoản tuỳ ngân hàng.
+                </Alert>
                 <div className="flex gap-3 flex-wrap">
                   <Button icon="users" onClick={() => navigate(`/viec-cua-toi/${taskId}/ung-vien`)}>Xem lại ứng viên</Button>
                   <Button variant="secondary" icon="clipboard-list" onClick={() => navigate('/viec-cua-toi')}>Về Việc của tôi</Button>
@@ -274,8 +313,8 @@ export function ThanhToanTamGiuPage() {
                 {isTopup ? 'Chênh lệch cần nạp' : 'Chi tiết thanh toán'}
               </div>
               <DataRow label="Giá chốt" value={formatVnd(summary.feeBaseAmount)} numeric />
-              {summary.approvedExtraTotal > 0 && (
-                <DataRow label="Chi phí phát sinh đã duyệt" value={formatVnd(summary.approvedExtraTotal)} numeric />
+              {summary.confirmedExtraTotal > 0 && (
+                <DataRow label="Chi phí phát sinh đã xác nhận" value={formatVnd(summary.confirmedExtraTotal)} numeric />
               )}
               <DataRow label="Tổng cần lưu trên hệ thống" value={formatVnd(summary.requiredTotal)} numeric />
               {/* Cung ly do voi "due" o tren - heldAmount la MUC TIEU, chi thuc su "da giu" khi
