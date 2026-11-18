@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
@@ -32,6 +32,25 @@ export function PosterIntroCard({ profile, onProfileUpdated, categories, highlig
   const [arrivalNotes, setArrivalNotes] = useState(profile.arrivalNotes ?? '')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [addressInfoOpen, setAddressInfoOpen] = useState(false)
+  const addressInfoRef = useRef<HTMLDivElement>(null)
+
+  // Popover "Chi co mot dia chi": dong khi bam ra ngoai hoac nhan Esc.
+  useEffect(() => {
+    if (!addressInfoOpen) return
+    const onPointerDown = (e: PointerEvent) => {
+      if (addressInfoRef.current && !addressInfoRef.current.contains(e.target as Node)) setAddressInfoOpen(false)
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAddressInfoOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [addressInfoOpen])
 
   /** Luu ca 3 truong; overrides vi setState bat dong bo. jobCategoryIds luon gui (ke ca []) = thay the toan bo. */
   const save = async (overrides?: { jobCategoryIds?: Set<string>, locationType?: LocationType | '', arrivalNotes?: string }) => {
@@ -110,26 +129,42 @@ export function PosterIntroCard({ profile, onProfileUpdated, categories, highlig
         </div>
         <div style={{ flex: '1 1 220px' }}>
           <Field label="Khu vực hiển thị công khai" hint="Lấy tự động từ địa chỉ trong Cài đặt.">
-            <div className="flex items-center gap-3" style={{ minHeight: 48, padding: '0 var(--sp-4)', borderRadius: 'var(--r-md)', background: 'var(--bg-section)', border: 'var(--bw) solid var(--border-subtle)' }}>
-              <Icon name="map-pin" size={16} />
-              <span style={{ fontSize: 'var(--fs-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{profile.operatingArea || 'Chưa khai báo'}</span>
+            <div ref={addressInfoRef} className="relative">
+              <div className="flex items-center gap-3" style={{ minHeight: 48, padding: '0 var(--sp-2) 0 var(--sp-4)', borderRadius: 'var(--r-md)', background: 'var(--bg-section)', border: 'var(--bw) solid var(--border-subtle)' }}>
+                <Icon name="map-pin" size={16} style={{ flex: '0 0 auto' }} />
+                <span style={{ flex: 1, minWidth: 0, fontSize: 'var(--fs-sm)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{profile.operatingArea || 'Chưa khai báo'}</span>
+                <button
+                  type="button"
+                  aria-label="Vì sao chỉ có một địa chỉ"
+                  aria-expanded={addressInfoOpen}
+                  aria-controls="poster-address-info"
+                  onClick={() => setAddressInfoOpen((open) => !open)}
+                  className="inline-flex items-center justify-center"
+                  style={{ flex: '0 0 auto', width: 32, height: 32, borderRadius: 'var(--r-sm)', border: 'none', background: addressInfoOpen ? 'var(--surface-card)' : 'transparent', color: addressInfoOpen ? 'var(--text-body)' : 'var(--text-muted)', cursor: 'pointer' }}
+                >
+                  <Icon name="info" size={16} />
+                </button>
+              </div>
+              {addressInfoOpen && (
+                <div
+                  id="poster-address-info"
+                  role="dialog"
+                  aria-label="Chỉ có một địa chỉ"
+                  style={{ position: 'absolute', top: '100%', right: 0, marginTop: 'var(--sp-2)', width: 'min(340px, calc(100vw - 48px))', padding: 'var(--sp-4)', borderRadius: 'var(--r-md)', background: 'var(--surface-card)', border: 'var(--bw) solid var(--border-subtle)', boxShadow: 'var(--shadow-overlay)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', zIndex: 20 }}
+                >
+                  <strong style={{ color: 'var(--text-body)' }}>Chỉ có một địa chỉ.</strong> Bạn nhập địa chỉ đầy đủ ở <em>Cài đặt → Thông tin cá nhân</em> (riêng tư, dùng khi đăng việc và xử lý khiếu nại). Hồ sơ này chỉ hiển thị lại khu vực cho người nhận việc.{' '}
+                  <a
+                    href="/cai-dat"
+                    onClick={(e) => { e.preventDefault(); navigate('/cai-dat', { state: { focusField: 'settings-field-address' } }) }}
+                    style={{ color: 'var(--text-link)', fontWeight: 'var(--fw-bold)' }}
+                  >
+                    Sửa địa chỉ ở Cài đặt
+                  </a>
+                </div>
+              )}
             </div>
           </Field>
         </div>
-      </div>
-
-      <div className="flex gap-3" style={{ padding: 'var(--sp-4)', borderRadius: 'var(--r-md)', background: 'var(--bg-section)', border: 'var(--bw) solid var(--border-subtle)', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
-        <Icon name="info" size={16} style={{ flex: '0 0 auto', marginTop: 2 }} />
-        <span>
-          <strong style={{ color: 'var(--text-body)' }}>Chỉ có một địa chỉ.</strong> Bạn nhập địa chỉ đầy đủ ở <em>Cài đặt → Thông tin cá nhân</em> (riêng tư, dùng khi đăng việc và xử lý khiếu nại). Hồ sơ này chỉ hiển thị lại khu vực cho người nhận việc.{' '}
-          <a
-            href="/cai-dat"
-            onClick={(e) => { e.preventDefault(); navigate('/cai-dat', { state: { focusField: 'settings-field-address' } }) }}
-            style={{ color: 'var(--text-link)', fontWeight: 'var(--fw-bold)' }}
-          >
-            Sửa địa chỉ ở Cài đặt
-          </a>
-        </span>
       </div>
 
       <Field label="Lưu ý khi tới nhà bạn" hint="Điền sẵn khi đăng việc — ví dụ: có chó, gửi xe ở hầm B1, gọi trước 10 phút.">

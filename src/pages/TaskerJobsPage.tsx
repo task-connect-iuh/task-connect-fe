@@ -536,10 +536,6 @@ function ApplicationRow({
             {withdrawing ? 'Đang rút…' : 'Rút ứng tuyển'}
           </Button>
         )}
-        <div style={{ marginLeft: 'auto' }} />
-        {application.status !== 'REJECTED' && (
-          <Button variant="ghost" size="sm" icon="receipt-text" onClick={() => navigate('/thu-nhap')}>Xem thu nhập</Button>
-        )}
       </div>
 
       {showDirections && (
@@ -703,6 +699,11 @@ type EndedReason = 'all' | 'declined' | 'withdrawn' | 'cancelled' | 'admin' | 'i
  *     tiep, tu getMyPlatformFeeObligations() - trang da tai san cho banner nhac no.
  * platformFeeRate null (chua tai duoc tham so) -> "Cho thanh toan" hien "—" thay vi so chua tru phi.
  */
+// Doan trong ngoac khong bi ngat giua chung: neu dai qua 1 dong thi xuong dong nguyen khoi.
+function NoWrap({ children }: { children: ReactNode }) {
+  return <span style={{ display: 'inline-block' }}>{children}</span>
+}
+
 function TaskerIncomeCard({ applications, feeObligations, heldAsTasker, platformFeeRate, onOpenEarnings }: {
   applications: MyApplicationResponse[] | null
   feeObligations: MyPlatformFeeObligation[] | null
@@ -728,12 +729,12 @@ function TaskerIncomeCard({ applications, feeObligations, heldAsTasker, platform
       <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>Thu nhập theo trạng thái</div>
       <DataRow label="Hệ thống đang giữ cho bạn" value={heldAsTasker != null ? formatVnd(heldAsTasker) : '—'} numeric strong />
       <DataRow
-        label={awaiting.count > 0 ? `Chờ Poster thanh toán (${awaiting.count} việc)` : 'Chờ Poster thanh toán'}
+        label={<>Chờ Poster thanh toán{awaiting.count > 0 && <> <NoWrap>({awaiting.count} việc)</NoWrap></>}</>}
         value={applications && awaiting.net != null ? formatVnd(awaiting.net) : '—'}
         numeric
       />
       <DataRow
-        label={feeDue.overdue ? `Phí nền tảng cần nộp (${feeDue.count}, có khoản quá hạn)` : feeDue.count > 0 ? `Phí nền tảng cần nộp (${feeDue.count})` : 'Phí nền tảng cần nộp'}
+        label={<>Phí nền tảng cần nộp{feeDue.count > 0 && <> <NoWrap>{feeDue.overdue ? `(${feeDue.count}, có khoản quá hạn)` : `(${feeDue.count})`}</NoWrap></>}</>}
         value={feeObligations ? formatVnd(feeDue.amount) : '—'}
         numeric
         style={{ borderBottom: 'none' }}
