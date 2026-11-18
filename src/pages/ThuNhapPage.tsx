@@ -1,21 +1,23 @@
 import { useEffect, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
-import { Badge } from '@ds/components/core/Badge'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { DataRow } from '@ds/components/marketplace/DataRow'
 import { Dialog } from '@ds/components/feedback/Dialog'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
-import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
 import { KycStatus } from '@ds/components/marketplace/KycStatus'
 import { MoneyAmount } from '@ds/components/marketplace/MoneyAmount'
 import { Select } from '@ds/components/forms/Select'
 import { StatusPill } from '@ds/components/marketplace/StatusPill'
-import { Tabs } from '@ds/components/navigation/Tabs'
 import { AppShell } from '../components/AppShell.tsx'
 import { ApiError } from '../api/client.ts'
+import { findRefundObligation, listComplaintsAsTasker, requestRefundCheckoutLink } from '../api/complaint.ts'
+import type { ComplaintSummary, RefundObligationSummary } from '../api/complaint.ts'
+import { RefundObligationCard } from '../features/complaint/components/RefundObligationCard.tsx'
+import { getPublicProfile } from '../api/users.ts'
 import { bankNameByBin, COMMON_BANKS, getBankAccounts, linkBankAccount, retryWithdrawal } from '../api/payment.ts'
 import type { BankAccountSummary } from '../api/payment.ts'
 import { getMyEarnings } from '../api/tasks.ts'
@@ -23,6 +25,99 @@ import type { EarningLedgerEntry } from '../api/tasks.ts'
 import { getMyLatestKyc, getMyLatestKycDetail } from '../api/users.ts'
 import { formatVnd } from '../features/chat/chatFormat.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
+
+interface OwedObligation {
+  complaint: ComplaintSummary
+  obligation: RefundObligationSummary
+}
+
+/**
+ * Cac nghia vu hoan tien Tasker con phai tra (sau khieu nai AGREED/RESOLVED, trang thai
+ * PENDING_PAYMENT/OVERDUE) - khong co endpoint "danh sach nghia vu hoan tien cua Tasker" rieng
+ * (xem ComplaintController.java), nen goi listComplaintsAsTasker() roi tim tung
+ * findRefundObligation(complaintId) - chap nhan N+1 vi so khieu nai cua 1 Tasker luon nho, cung
+ * quyet dinh "khong them endpoint BE moi" da dung cho KhieuNaiDetailPage.tsx. Giu nguyen ca
+ * ComplaintSummary (khong chi RefundObligationSummary) vi RefundObligationCard can status/
+ * verdictReason/updatedAt cua complaint de dung dung khung "Admin phan xu" hay "Hai ben thong nhat".
+ */
+function useMyOwedRefundObligations() {
+  const [owed, setOwed] = useState<OwedObligation[] | null>(null)
+
+  useEffect(() => {
+    listComplaintsAsTasker()
+      .then((complaints) =>
+        Promise.all(
+          complaints.map((complaint) =>
+            findRefundObligation(complaint.id)
+              .then((obligation) => (obligation ? { complaint, obligation } : null))
+              .catch(() => null),
+          ),
+        ),
+      )
+      .then((list) =>
+        setOwed(
+          list.filter((o): o is OwedObligation => o != null && (o.obligation.status === 'PENDING_PAYMENT' || o.obligation.status === 'OVERDUE')),
+        ),
+      )
+      .catch(() => setOwed([]))
+  }, [])
+
+  return owed
+}
+
+/** Ten Poster (nguoi nhan hoan) cho tung khieu nai - cache theo posterId, N+1 chap nhan duoc vi it. */
+function usePosterNames(owed: OwedObligation[] | null) {
+  const [names, setNames] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    if (!owed) return
+    owed.forEach(({ complaint }) => {
+      if (names[complaint.posterId]) return
+      getPublicProfile(complaint.posterId)
+        .then((profile) => setNames((prev) => ({ ...prev, [complaint.posterId]: profile.fullName ?? 'người đăng việc' })))
+        .catch(() => {})
+    })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [owed])
+
+  return names
+}
+
+function RefundObligationBanner() {
+  const navigate = useNavigate()
+  const owed = useMyOwedRefundObligations()
+  const posterNames = usePosterNames(owed)
+  const [busyId, setBusyId] = useState<string | null>(null)
+
+  if (!owed || owed.length === 0) return null
+
+  const handlePay = (complaintId: string) => {
+    setBusyId(complaintId)
+    requestRefundCheckoutLink(complaintId)
+      .then((ob) => { if (ob.checkoutUrl) window.location.href = ob.checkoutUrl })
+      .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Không tạo được link thanh toán.'))
+      .finally(() => setBusyId(null))
+  }
+
+  return (
+    <div className="flex flex-col gap-4">
+      {owed.map(({ complaint, obligation }) => (
+        <RefundObligationCard
+          key={complaint.id}
+          obligation={obligation}
+          complaint={complaint}
+          viewerIsPoster={false}
+          taskerName="Bạn"
+          posterName={posterNames[complaint.posterId] ?? 'người đăng việc'}
+          refundBankLabel={null}
+          busy={busyId === complaint.id}
+          onPay={() => handlePay(complaint.id)}
+          onViewDecision={() => navigate(`/khieu-nai/${complaint.id}`)}
+        />
+      ))}
+    </div>
+  )
+}
 
 const DOT = { ok: 'var(--teal-500)', money: 'var(--amber-400)', warn: 'var(--danger)', idle: 'var(--border)' }
 
@@ -55,7 +150,6 @@ export function ThuNhapPage() {
   const [withdrawals, setWithdrawals] = useState<EarningLedgerEntry[] | null>(null)
   const [banks, setBanks] = useState<BankAccountSummary[] | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
-  const [tab, setTab] = useState('ledger')
   const [openRow, setOpenRow] = useState<string | null>(null)
   const [retryBusyId, setRetryBusyId] = useState<string | null>(null)
 
@@ -126,7 +220,6 @@ export function ThuNhapPage() {
         setDialogOpen(false)
         setFAcc('')
         setFHolder('')
-        setTab('bank')
         refreshBanks()
         useToastStore.getState().pushToast('success', 'Liên kết tài khoản ngân hàng thành công.')
       })
@@ -156,6 +249,7 @@ export function ThuNhapPage() {
       subtitle="Tiền công tự chuyển về tài khoản ngân hàng của bạn ngay khi người đăng xác nhận hoàn tất. Bạn không cần bấm rút."
     >
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
+      <RefundObligationBanner />
 
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 'var(--sp-6)', alignItems: 'flex-start' }}>
         <div className="flex flex-col gap-4" style={{ flex: '1 1 560px', minWidth: 0 }}>
@@ -172,17 +266,7 @@ export function ThuNhapPage() {
             </Alert>
           )}
 
-          <Tabs
-            tabs={[
-              { value: 'ledger', label: 'Sổ thu nhập', count: withdrawals?.length ?? 0 },
-              { value: 'bank', label: 'Tài khoản nhận tiền', count: banks?.length ?? 0 },
-            ]}
-            value={tab}
-            onChange={setTab}
-          />
-
-          {tab === 'ledger' && (
-            withdrawals == null ? null : withdrawals.length === 0 ? (
+          {withdrawals == null ? null : withdrawals.length === 0 ? (
               <EmptyState icon="hand-coins" title="Chưa có khoản thu nhập nào">
                 Khi người đăng xác nhận hoàn tất một việc, tiền thực nhận (đã trừ phí nền tảng 8%) được ghi vào sổ này và chuyển ngay về tài khoản ngân hàng của bạn.
               </EmptyState>
@@ -254,43 +338,7 @@ export function ThuNhapPage() {
                   )
                 })}
               </Card>
-            )
-          )}
-
-          {tab === 'bank' && (
-            <div className="flex flex-col gap-3">
-              {banks != null && banks.length === 0 && (
-                <EmptyState icon="landmark" title="Chưa có tài khoản nhận tiền" action={<Button icon="link" onClick={() => setDialogOpen(true)}>Liên kết ngân hàng</Button>}>
-                  Tên chủ tài khoản phải trùng với tên trên hồ sơ đã xác minh danh tính. Hệ thống kiểm tra ngay khi bạn bấm liên kết.
-                </EmptyState>
-              )}
-              {banks?.map((b, i) => (
-                <Card key={b.id} padding="var(--sp-4) var(--sp-5)">
-                  <div className="flex items-center gap-4 flex-wrap">
-                    <div style={{ width: 40, height: 40, flex: 'none', borderRadius: 'var(--r-pill)', background: 'var(--brand-tint)', color: 'var(--teal-700)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Icon name="landmark" size={18} />
-                    </div>
-                    <div style={{ flex: 1, minWidth: 200 }}>
-                      <strong style={{ fontSize: 'var(--fs-body)', color: 'var(--text-title)' }}>{bankNameByBin(b.bankBin)}</strong>
-                      <div style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', marginTop: 2 }}>
-                        <span style={{ fontFamily: 'var(--font-mono)' }}>{b.maskedAccountNumber}</span> · {b.accountHolderName}
-                      </div>
-                      <div style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', marginTop: 2 }}>Liên kết {formatDay(b.createdAt)}</div>
-                    </div>
-                    {b.status === 'VERIFIED' && i === (banks?.findIndex((x) => x.status === 'VERIFIED') ?? -1) && (
-                      <Badge tone="brand" icon="arrow-down-to-line">Nhận tiền công mới</Badge>
-                    )}
-                    {b.status === 'VERIFIED' && <Badge tone="neutral" icon="badge-check">Đã xác minh</Badge>}
-                  </div>
-                </Card>
-              ))}
-              {banks != null && banks.length > 0 && (
-                <p style={{ fontSize: 'var(--fs-sm)', lineHeight: 1.6, color: 'var(--text-muted)' }}>
-                  Tiền công mới luôn chuyển về tài khoản đã xác minh liên kết gần nhất. Khoản đã ghi sổ trước đó vẫn chuyển về tài khoản cũ khi thử lại. Số tài khoản chỉ hiện 4 số cuối.
-                </p>
-              )}
-            </div>
-          )}
+            )}
         </div>
 
         <div className="flex flex-col gap-5" style={{ flex: '0 1 380px', minWidth: 280, position: 'sticky', top: 'var(--sp-5)' }}>

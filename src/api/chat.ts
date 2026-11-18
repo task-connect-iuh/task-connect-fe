@@ -1,5 +1,5 @@
 import { apiFetch } from './client.ts'
-import type { ExtraCostBatchStatus, PaymentMethod, TaskApplicationStatus, TaskEditableField, TaskStatus } from './tasks.ts'
+import type { ExtraCostBatchStatus, ExtraCostWithdrawReason, PaymentMethod, TaskApplicationStatus, TaskEditableField, TaskStatus } from './tasks.ts'
 
 // Khop dung vn.taskconnect.chat.api.ChannelStatus.
 export type ChannelStatus = 'OPEN' | 'CLOSED'
@@ -10,25 +10,35 @@ export type ChatMessageType =
   | 'TEXT' | 'SYSTEM' | 'PRICE_PROPOSAL' | 'RESCHEDULE_PROPOSAL' | 'IMAGE' | 'FILE' | 'VIDEO' | 'VOICE'
   | 'EXTRA_COST_BATCH'
 
-// Khop dung vn.taskconnect.task.api.dto.ExtraCostBatchSummary.Item (them 2026-10-03) - rieng
-// voi ExtraCostItem o tasks.ts vi khong mang id (DTO toi gian danh cho the trong chat).
+// Khop dung vn.taskconnect.task.api.dto.ExtraCostBatchSummary.Item (them 2026-10-03, doi sang
+// khoang gia 2026-10-31) - rieng voi ExtraCostItem o tasks.ts vi khong mang id (DTO toi gian
+// danh cho the trong chat). actualAmount chi co gia tri sau khi Tasker xac nhan gia (CONFIRMED).
 export interface ExtraCostBatchCardItem {
   name: string
-  amount: number
+  minAmount: number
+  maxAmount: number
+  actualAmount: number | null
   photoUrl: string | null
+  receiptPhotoUrl: string | null
 }
 
-// Khop dung vn.taskconnect.task.api.dto.ExtraCostBatchSummary (them 2026-10-03) - nhung gi
-// ChatMessageResponse.extraCostBatch mang theo de ve the "Chi phí phát sinh" ngay trong chat.
+// Khop dung vn.taskconnect.task.api.dto.ExtraCostBatchSummary (them 2026-10-03, doi sang khoang
+// gia 2026-10-31) - nhung gi ChatMessageResponse.extraCostBatch mang theo de ve the "Chi phí
+// phát sinh" ngay trong chat. totalAmount chi co gia tri khi status = CONFIRMED.
 export interface ExtraCostBatchCard {
   id: string
   batchNo: number
   status: ExtraCostBatchStatus
   note: string | null
   items: ExtraCostBatchCardItem[]
-  totalAmount: number
+  totalAmount: number | null
+  totalMinAmount: number
+  totalMaxAmount: number
   submittedAt: string
   reviewedAt: string | null
+  confirmDeadlineAt: string | null
+  withdrawReasonCode: ExtraCostWithdrawReason | null
+  withdrawReasonNote: string | null
 }
 
 // Khop dung vn.taskconnect.chat.dto.response.ChatAttachmentResponse (them 2026-09-26). url la

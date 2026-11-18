@@ -159,6 +159,17 @@ export type BookingStatus =
   | 'WORKING'
   | 'AWAITING_CONFIRMATION'
   | 'COMPLETED'
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - COMPLETED co the quay lai IN_REWORK
+  // toi da 1 lan (xem Booking.startRework() ben BE); REWORK_FAILED chi xay ra khi Tasker khong
+  // nop gi truoc reworkDueAt VA complaint co requestedAmount > 0 (auto-refund, khong qua Admin).
+  | 'IN_REWORK'
+  | 'REWORK_FAILED'
+
+// Khop dung vn.taskconnect.payment.api.EscrowHoldStatus. Them 2026-11-14 (bao cao nguoi dung):
+// bookingStatus = 'CANCELLED' MOT MINH khong du de biet nguoi dung co bi tru tien hay khong -
+// FAILED la "het han chuyen khoan, chua bao gio co tien vao" con REFUNDED la "da tra tien that,
+// Poster huy lich hen, tien dang duoc hoan ve". FE truoc day noi "Ban chua bi tru tien" cho ca 2.
+export type EscrowHoldStatus = 'PENDING' | 'HELD' | 'RELEASED' | 'REFUNDED' | 'FAILED'
 
 export interface TaskImageUploadUrlResponse {
   uploadUrl: string
@@ -294,11 +305,15 @@ export function refineClarifyingAnswers(originalDescription: string, answers: An
 // Khop dung TaskApplicationStatus/TaskFeedItemResponse/TaskApplicationResponse/MyApplicationResponse
 // o BE - da mo rong tu 4 len 10 gia tri o Round B0-B6 cua module Chat.
 
-// Khop dung vn.taskconnect.task.api.TaskApplicationStatus - 12 gia tri (ACCEPTED/NEEDS_RECONFIRM
+// Khop dung vn.taskconnect.task.api.TaskApplicationStatus - 13 gia tri (ACCEPTED/NEEDS_RECONFIRM
 // la gia tri CU giu tuong thich nguoc, ACCEPTED van con dung lam nhan rieng cho nut "Tu choi"
 // thu cong (khac REJECTED_AUTO cua UC11 he thong tu dong tu choi), NEEDS_RECONFIRM khong con
 // code path nao set nua - xem Javadoc TaskApplicationStatus.java). CANCELLED/
 // TIME_CHANGED_NEEDS_RECONFIRM them cho UC07 (Poster huy/sua viec da dang).
+// INVITE_REVOKED them 2026-11-16 (hop nhat luong "Poster moi Tasker" ve module Task) - Poster tu
+// thu hoi loi moi Tasker chua phan hoi. KHAC INVITE_EXPIRED (tien trinh nen quet het han) va KHAC
+// DECLINED (Tasker tu choi, chan moi lai vinh vien): INVITE_REVOKED KHONG nam trong
+// BLOCKING_APPLICATION_STATUSES ben BE nen Poster van moi lai duoc chinh nguoi do sau nay.
 export type TaskApplicationStatus =
   | 'PENDING'
   | 'ACCEPTED'
@@ -310,6 +325,7 @@ export type TaskApplicationStatus =
   | 'REJECTED_AUTO'
   | 'DECLINED'
   | 'INVITE_EXPIRED'
+  | 'INVITE_REVOKED'
   | 'CANCELLED'
   | 'TIME_CHANGED_NEEDS_RECONFIRM'
 
@@ -408,10 +424,33 @@ export interface TaskApplicationResponse {
   // nguoi nay" khong doi respondedAt, xem ThanhToanTamGiuPage.tsx) - dung field nay truc tiep de
   // dem nguoc.
   escrowExpiresAt: string | null
+  // Trang thai THAT cua escrow hold (them 2026-11-14, bao cao nguoi dung) - chi khac null khi
+  // bookingStatus la PENDING_ESCROW hoac CANCELLED, va luon null voi FEE_ONLY_ESCROW (luong tra
+  // tien mat khong co hold). Bat buoc phai co de phan biet 2 loai CANCELLED: FAILED (het han
+  // thanh toan, Poster KHONG bi tru dong nao) vs REFUNDED (da tra tien, dang duoc hoan ve).
+  escrowStatus: EscrowHoldStatus | null
   // Lich su cac moc dang chu y cua don nay (2026-10-06, yeu cau nguoi dung) - theo thu tu thoi
   // gian tang dan, dung de suy ra banner thong bao nao dang hien tren the ung vien, xem
   // deriveApplicantBanner() o TaskCandidatesPage.tsx.
   events: TaskApplicationEventResponse[]
+  // bookingId them (module Khieu nai) - null khi hasBooking=false, nguoc lai la id that cua
+  // booking, dung de goi fileComplaint() tu TaskDetailPage.tsx (Poster truoc gio chi co
+  // hasBooking/bookingStatus, khong co id that de goi API khieu nai).
+  bookingId: string | null
+  // Moc "Xac nhan hoan tat" that cua booking - dung de dem nguoc 72h cua so mo khieu nai, null
+  // khi bookingStatus != COMPLETED.
+  bookingCompletedAt: string | null
+  // paymentMethod them (module Khieu nai) - lay tu BookingSummary.paymentMethod ben BE, null khi
+  // hasBooking=false. Dung de KhieuNaiDetailPage.tsx/KhieuNaiMoiPage.tsx tinh dung ty le chia
+  // hoan tien (92/8 cho FULL_ESCROW, Tasker tra lai toan bo cho FEE_ONLY_ESCROW).
+  paymentMethod: PaymentMethod | null
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - cung nguon du lieu voi
+  // BookingSummary.reworkDueAt/reworkSubmittedAt/reworkReviewDueAt/reworkCount, null/0 khi
+  // hasBooking=false hoac booking chua tung vao IN_REWORK.
+  reworkDueAt: string | null
+  reworkSubmittedAt: string | null
+  reworkReviewDueAt: string | null
+  reworkCount: number
 }
 
 // Khop vn.taskconnect.task.api.TaskApplicationEventType.java.
@@ -522,6 +561,19 @@ export interface MyApplicationResponse {
   // chua khai bao toa do trong ho so - an han muc khoang cach o ApplicationRow trong truong hop
   // nay thay vi hien gia tri sai/placeholder.
   distanceKm: number | null
+  // bookingCompletedAt them (module Khieu nai) - cung nguon du lieu voi
+  // TaskApplicationResponse.bookingCompletedAt ben phia Poster, dung cho the "DA GIAI NGAN"
+  // o KhieuNaiDetailPage.tsx.
+  bookingCompletedAt: string | null
+  // paymentMethod them (module Khieu nai) - cung nguon du lieu voi
+  // TaskApplicationResponse.paymentMethod ben phia Poster, null khi hasBooking=false.
+  paymentMethod: PaymentMethod | null
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - cung nguon du lieu voi
+  // TaskApplicationResponse ben phia Poster (xem Javadoc do).
+  reworkDueAt: string | null
+  reworkSubmittedAt: string | null
+  reworkReviewDueAt: string | null
+  reworkCount: number
   // pendingRescheduleProposedTime them (2026-10-27, yeu cau nguoi dung) - gio lam viec moi do POSTER
   // de xuat va Tasker chua tra loi; null neu khong co (hoac de xuat do chinh Tasker tao). Xem Javadoc
   // MyApplicationResponse.java ben BE.
@@ -711,6 +763,22 @@ export function declineInvite(taskId: string, applicationId: string) {
   })
 }
 
+/**
+ * Poster tu thu hoi mot loi moi Tasker chua phan hoi (INVITED -> INVITE_REVOKED, them
+ * 2026-11-16) - dong luon kenh chat cua loi moi do. KHONG chan moi lai nguoi nay sau nay
+ * (INVITE_REVOKED khong thuoc BLOCKING_APPLICATION_STATUSES ben BE).
+ */
+export function revokeInvite(taskId: string, applicationId: string) {
+  return apiFetch<TaskApplicationResponse>(`/tasks/${taskId}/invitations/${applicationId}/revoke`, {
+    method: 'POST',
+  })
+}
+
+// Ma loi BE khi Poster moi mot nguoi dang co don/loi moi treo cho chinh task nay
+// (ErrorCode.ALREADY_APPLIED) - SuggestedTaskersPanel.tsx bat rieng ma nay de giu nut o trang
+// thai "Đã mời" thay vi tra ve "Mời" (bam lai chi nhan dung loi nay lan nua).
+export const ALREADY_APPLIED_ERROR_CODE = 'TSK-409-ALREADY_APPLIED'
+
 // Khop dung vn.taskconnect.task.api.ChangeType.
 export type ChangeType = 'INITIAL_AGREEMENT' | 'SCOPE_CHANGE'
 
@@ -746,43 +814,72 @@ export function getPriceHistory(applicationId: string) {
 // Khop dung vn.taskconnect.task.api.ExtraCostBatchStatus.
 // Them 'EXPIRED' 2026-10-14 - batch APPROVED ma phien "Nap" lien quan het han 15 phut chua thanh
 // toan thi tu dong chuyen ve day (revert lazy, xem TaskExtraCostService.buildSummary() phia BE).
-export type ExtraCostBatchStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
+// Them 'CONFIRMED' 2026-10-31 (doi mo hinh "khoang gia + xac nhan gia thuc te", quyet dinh nguoi
+// dung) - APPROVED gio la "da duyet khoang gia, chua tinh tien", chi CONFIRMED moi tinh vao tong.
+export type ExtraCostBatchStatus = 'PENDING' | 'APPROVED' | 'CONFIRMED' | 'REJECTED' | 'WITHDRAWN' | 'EXPIRED'
 
+// Khop dung vn.taskconnect.task.api.ExtraCostWithdrawReason (them 2026-10-31) - bat buoc khi thu
+// hoi 1 batch dang APPROVED (da duyet khoang gia), tuy chon khi con PENDING.
+export type ExtraCostWithdrawReason = 'OUT_OF_STOCK' | 'WRONG_SPEC' | 'PRICE_MISMATCH' | 'OTHER'
+
+export const EXTRA_COST_WITHDRAW_REASON_LABEL: Record<ExtraCostWithdrawReason, string> = {
+  OUT_OF_STOCK: 'Hết hàng',
+  WRONG_SPEC: 'Không đúng mẫu',
+  PRICE_MISMATCH: 'Chênh giá',
+  OTHER: 'Khác',
+}
+
+// Khop dung ExtraCostItemResponse.java - minAmount/maxAmount la khoang Tasker de xuat (bat buoc),
+// actualAmount/receiptPhotoUrl chi co gia tri sau khi Tasker "Xac nhan gia thuc te" (batch CONFIRMED).
 export interface ExtraCostItem {
   id: string
   name: string
-  amount: number
+  minAmount: number
+  maxAmount: number
+  actualAmount: number | null
   photoUrl: string | null
+  receiptPhotoUrl: string | null
 }
 
+// Khop dung ExtraCostBatchResponse.java. totalAmount chi co gia tri (khac null) khi status =
+// CONFIRMED - truoc do dung totalMinAmount/totalMaxAmount de hien khoang. confirmDeadlineAt la
+// han 6h de Tasker xac nhan gia sau khi Poster duyet khoang gia (null ngoai trang thai APPROVED).
 export interface ExtraCostBatch {
   id: string
   batchNo: number
   status: ExtraCostBatchStatus
   note: string | null
   items: ExtraCostItem[]
-  totalAmount: number
+  totalAmount: number | null
+  totalMinAmount: number
+  totalMaxAmount: number
   submittedByAccountId: string
   submittedByName: string | null
   submittedAt: string
   reviewedByAccountId: string | null
   reviewedByName: string | null
   reviewedAt: string | null
+  confirmDeadlineAt: string | null
+  confirmedAt: string | null
+  withdrawReasonCode: ExtraCostWithdrawReason | null
+  withdrawReasonNote: string | null
 }
 
 /**
  * Toan bo buc tranh tien cua 1 application sau khi ASSIGNED - chi phi chot ban dau + cac batch
- * phat sinh da duyet + batch dang cho (neu co) + so sanh voi so dang tam giu that. Khop dung
+ * da CONFIRMED (tinh vao tong) + cac batch APPROVED dang cho Tasker mua & xac nhan gia (chua
+ * tinh vao tong) + batch PENDING dang cho duyet khoang gia (neu co). Khop dung
  * ExtraCostMoneySummaryResponse.java.
  */
 export interface ExtraCostMoneySummaryResponse {
   feeBaseAmount: number
   paymentMethod: PaymentMethod
   heldAmount: number
+  confirmedBatches: ExtraCostBatch[]
   approvedBatches: ExtraCostBatch[]
   pendingBatch: ExtraCostBatch | null
-  approvedExtraTotal: number
-  // = feeBaseAmount + tong cac batch da duyet - "Tong ban phai tra".
+  confirmedExtraTotal: number
+  // = feeBaseAmount + tong cac batch da CONFIRMED - "Tong ban phai tra".
   requiredTotal: number
   // Phan con thieu so voi heldAmount hien tai (0 neu da du hoac thua) - dung hien "Can nap them" + nut "Nap".
   deltaNeeded: number
@@ -826,13 +923,16 @@ export function getMyEarnings() {
   return apiFetch<EarningLedgerEntry[]>('/tasks/applications/my-earnings')
 }
 
+// minAmount/maxAmount dung don vi dong (VND) khop dung ExtraCostItemInput.java - khac voi input
+// "nghin dong" tren UI, quy doi o ExtraCostDialog.tsx truoc khi goi submitExtraCostBatch.
 export interface ExtraCostItemInput {
   name: string
-  amount: number
+  minAmount: number
+  maxAmount: number
   photoUrl?: string
 }
 
-/** Tasker dang 1 batch chi phi phat sinh moi (co the gom nhieu khoan). */
+/** Tasker dang 1 batch chi phi phat sinh moi (co the gom nhieu khoan), moi khoan la 1 khoang gia. */
 export function submitExtraCostBatch(applicationId: string, note: string | undefined, items: ExtraCostItemInput[]) {
   return apiFetch<ExtraCostMoneySummaryResponse>(`/tasks/applications/${applicationId}/extra-costs`, {
     method: 'POST',
@@ -840,15 +940,37 @@ export function submitExtraCostBatch(applicationId: string, note: string | undef
   })
 }
 
-/** Tasker tu thu hoi mot batch do chinh minh dang, dang cho duyet. */
-export function withdrawExtraCostBatch(applicationId: string, batchId: string) {
+// Khop dung ConfirmExtraCostPriceRequest.java - Tasker xac nhan gia thuc te cho tung khoan cua 1
+// batch dang APPROVED, bat buoc anh hoa don (receiptPhotoUrl) va gia phai nam trong [min, max].
+export interface ConfirmExtraCostItemPrice {
+  itemId: string
+  actualAmount: number
+  receiptPhotoUrl: string
+}
+
+/** Tasker xac nhan gia thuc te + hoa don cho batch da duoc duyet khoang gia - chuyen batch sang CONFIRMED. */
+export function confirmExtraCostPrice(applicationId: string, batchId: string, items: ConfirmExtraCostItemPrice[]) {
   return apiFetch<ExtraCostMoneySummaryResponse>(
-    `/tasks/applications/${applicationId}/extra-costs/${batchId}/withdraw`,
-    { method: 'POST' },
+    `/tasks/applications/${applicationId}/extra-costs/${batchId}/confirm-price`,
+    { method: 'POST', body: { items } },
   )
 }
 
-/** Poster dong y mot batch chi phi phat sinh dang cho duyet. */
+// Khop dung WithdrawExtraCostBatchRequest.java - reasonCode bat buoc khi batch dang APPROVED
+// (tuy chon khi con PENDING), reasonNote bat buoc rieng khi reasonCode = 'OTHER' (validate ca 2
+// phia FE lan BE, xem TaskExtraCostService.withdraw()).
+export function withdrawExtraCostBatch(
+  applicationId: string,
+  batchId: string,
+  reason?: { reasonCode: ExtraCostWithdrawReason; reasonNote?: string },
+) {
+  return apiFetch<ExtraCostMoneySummaryResponse>(
+    `/tasks/applications/${applicationId}/extra-costs/${batchId}/withdraw`,
+    { method: 'POST', body: reason },
+  )
+}
+
+/** Poster dong y khoang gia mot batch chi phi phat sinh dang cho duyet - CHUA thanh toan ngay. */
 export function approveExtraCostBatch(applicationId: string, batchId: string) {
   return apiFetch<ExtraCostMoneySummaryResponse>(
     `/tasks/applications/${applicationId}/extra-costs/${batchId}/approve`,
@@ -890,6 +1012,22 @@ export interface PlatformFeeObligationSummary {
 /** Tasker xem nghia vu nop phi nen tang cua booking nay - null neu booking la FULL_ESCROW hoac chua nghiem thu xong. */
 export function getPlatformFeeObligation(applicationId: string) {
   return apiFetch<PlatformFeeObligationSummary | null>(`/tasks/applications/${applicationId}/booking/platform-fee`)
+}
+
+// Trang thai thanh toan THAT (2026-11-10, bao cao nguoi dung) - khop BookingPayoutStatusResponse.java.
+// Dung de PostAssignmentFlow.tsx tick RIENG buoc "Thanh toan" TRUOC buoc "Danh gia" (khong con gop
+// chung 2 buoc nay vao cung 1 thoi diem nhu truoc - truoc day Booking chuyen COMPLETED la du de
+// coi nhu "da thanh toan xong", trong khi payout cho Tasker/nop phi nen tang co the con dang xu ly
+// bat dong bo qua PayOS).
+export interface BookingPayoutStatusResponse {
+  settled: boolean
+  withdrawStatus: 'PENDING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | null
+  feeObligationStatus: PlatformFeeObligationStatus | null
+}
+
+/** Trang thai thanh toan THAT cua booking nay - ca Poster lan Tasker deu goi duoc, dung de poll (5s) cho toi khi settled. */
+export function getBookingPayoutStatus(applicationId: string) {
+  return apiFetch<BookingPayoutStatusResponse>(`/tasks/applications/${applicationId}/booking/payout-status`)
 }
 
 /** Tasker bam "Thanh toan" cho nghia vu phi nen tang - xin checkoutUrl PayOS. */
@@ -954,6 +1092,11 @@ export interface BookingSummaryResponse {
   // Them 2026-10-14 (Checkpoint 10) - link PayOS cho escrow dang PENDING, chi khac null tren ket
   // qua cua requestEscrowCheckoutLink() ben duoi.
   checkoutUrl: string | null
+  // Them 2026-11-09 (rework "lam lai, khong hoan tien") - xem Javadoc BookingSummary.java ben BE.
+  reworkDueAt: string | null
+  reworkSubmittedAt: string | null
+  reworkReviewDueAt: string | null
+  reworkCount: number
 }
 
 /** Tasker bam "Bat dau di chuyen" - Booking chuyen CONFIRMED -> MOVING. */
@@ -1003,6 +1146,50 @@ export function reportApplicationDone(applicationId: string) {
 export function confirmApplicationCompletion(applicationId: string) {
   return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/confirm-complete`, {
     method: 'POST',
+  })
+}
+
+/**
+ * Poster huy 1 lich hen dang CONFIRMED truoc gio hen (tinh nang moi 2026-11-11) - Booking
+ * CANCELLED, Task mo lai OPEN, hoan tien 100% neu la luong chuyen khoan (tu dong o backend). BE
+ * tra 409 BOOKING_CANCELLATION_WINDOW_EXPIRED neu goi qua sat gio hen.
+ */
+export function cancelApplicationBooking(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/cancel`, {
+    method: 'POST',
+  })
+}
+
+// --- Rework "lam lai, khong hoan tien" (2026-11-09) - booking quay lai IN_REWORK sau khi 2 ben
+// Dong y de xuat REDO_NO_REFUND hoac Admin ra verdict REQUIRE_REDO (xem ComplaintFacade). Cac ham
+// nay goi cung controller booking/... nhu cac buoc vong doi khac, khong phai endpoint rieng theo
+// bookingId nhu tai lieu thiet ke de xuat.
+
+/** Tasker nop ket qua lam lai - Booking giu nguyen IN_REWORK, danh dau da nop + han nghiem thu 48h. */
+export function submitRework(
+  applicationId: string,
+  checkedItems: string[],
+  note?: string,
+  attachmentFileUrls?: string[],
+) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/rework/submit`, {
+    method: 'POST',
+    body: { checkedItems, note, attachmentFileUrls },
+  })
+}
+
+/** Poster bam "Xac nhan dat yeu cau" - Booking chuyen IN_REWORK -> COMPLETED (khong doi completedAt). */
+export function confirmRework(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/rework/confirm`, {
+    method: 'POST',
+  })
+}
+
+/** Poster bam "Chua dat, yeu cau hoan tien" - mo lai complaint sang ARBITRATION vong 2. */
+export function rejectRework(applicationId: string, reason: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/rework/reject`, {
+    method: 'POST',
+    body: { reason },
   })
 }
 

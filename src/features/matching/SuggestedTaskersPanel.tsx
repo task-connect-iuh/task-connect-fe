@@ -6,13 +6,20 @@ import { Card } from '@ds/components/core/Card'
 import { DataRow } from '@ds/components/marketplace/DataRow'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Icon } from '@ds/components/core/Icon'
-import { createInvite, getSuggestedTaskers, getTaskInvites } from '../../api/matching.ts'
+import { getSuggestedTaskers } from '../../api/matching.ts'
 import type { SuggestedTaskerResponse } from '../../api/matching.ts'
+import { ALREADY_APPLIED_ERROR_CODE, getTaskApplicants, inviteTasker } from '../../api/tasks.ts'
 import type { TaskResponse } from '../../api/tasks.ts'
+import { getSystemParameters } from '../../api/systemParameters.ts'
 import { ApiError } from '../../api/client.ts'
 import { useToastStore } from '../../stores/useToastStore.ts'
+import {
+  BLOCKED_FOR_NEW_INVITE_STATUSES, inviteButtonIcon, inviteButtonLabel,
+} from './inviteState.ts'
+import type { InviteState } from './inviteState.ts'
 import { CounterpartAvatarButton } from '../profile/CounterpartProfileDialog.tsx'
 import { SuggestionsLoading } from './SuggestionsLoading.tsx'
+import { InviteTaskerDialog } from './InviteTaskerDialog.tsx'
 import { SuggestedTaskerDetailDialog } from './SuggestedTaskerDetailDialog.tsx'
 
 /** "1.2 km" - 1 chu so thap phan, dung chung quy uoc voi cac man khac hien khoang cach. */
@@ -35,8 +42,6 @@ function formatWeekdayTime(iso: string) {
   const time = date.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })
   return `${weekday.charAt(0).toUpperCase()}${weekday.slice(1)}, ${time}`
 }
-
-type InviteState = 'idle' | 'inviting' | 'invited'
 
 function verifiedLabel(tasker: SuggestedTaskerResponse) {
   return tasker.kycStatus === 'VERIFIED' ? 'Đã xác minh danh tính' : 'Chưa xác minh danh tính'
@@ -116,11 +121,11 @@ function FeaturedTaskerCard({ tasker, inviteState, onOpenDetail, onInvite, onTog
 
       <div className="flex gap-3 flex-wrap" style={{ paddingTop: 'var(--sp-3)', borderTop: 'var(--bw-hair) solid var(--border-subtle)' }}>
         <Button
-          icon={inviteState === 'invited' ? 'check' : 'send'}
+          icon={inviteButtonIcon(inviteState)}
           disabled={inviteState !== 'idle'}
           onClick={onInvite}
         >
-          {inviteState === 'invited' ? 'Đã mời' : inviteState === 'inviting' ? 'Đang gửi…' : 'Mời làm việc này'}
+          {inviteButtonLabel(inviteState, true)}
         </Button>
         <Button variant="secondary" icon="user-search" onClick={onOpenDetail}>Xem hồ sơ</Button>
         <Button variant="ghost" icon="x" onClick={onToggleDismiss}>Bỏ qua gợi ý này</Button>
@@ -171,11 +176,11 @@ function CompactTaskerCard({ tasker, inviteState, onOpenDetail, onInvite }: Comp
           variant="secondary"
           size="sm"
           block
-          icon={inviteState === 'invited' ? 'check' : 'send'}
+          icon={inviteButtonIcon(inviteState)}
           disabled={inviteState !== 'idle'}
           onClick={onInvite}
         >
-          {inviteState === 'invited' ? 'Đã mời' : inviteState === 'inviting' ? 'Đang gửi…' : 'Mời'}
+          {inviteButtonLabel(inviteState, false)}
         </Button>
       </div>
     </Card>
@@ -240,6 +245,12 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
   const [selectedTaskerId, setSelectedTaskerId] = useState<string | null>(null)
   const [expanded, setExpanded] = useState(false)
   const [expanding, setExpanding] = useState(false)
+  // Tasker dang mo InviteTaskerDialog (nhap loi nhan + gia de nghi truoc khi goi API) - null =
+  // dong. Tach khoi inviteStates vi dialog co form rieng, phai giu mo trong luc Poster dang go.
+  const [inviteTarget, setInviteTarget] = useState<SuggestedTaskerResponse | null>(null)
+  // Han phan hoi cua loi moi (gio) doc tu /system-parameters - khong hardcode 24, xem
+  // 02-source-of-truth.md "Nguong nghiep vu khong bao gio hardcode". null cho den khi tai xong.
+  const [inviteExpiryHours, setInviteExpiryHours] = useState<number | null>(null)
 
   const loadSuggestions = (expand: boolean) => {
     setLoadError('')
@@ -259,15 +270,22 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
     setSuggestions(null)
     setInviteStates({})
     loadSuggestions(false)
-    // Nap lai cac loi moi da gui truoc do cho task nay (vi du tu phien/lan vao truoc) de nut
-    // "Mời" hien dung trang thai disabled va "Đã mời" dem dung so thuc, khong bi reset ve 0
-    // moi khi component mount lai (phan hoi nguoi dung: quay lai trang bi mat trang thai).
-    getTaskInvites(taskId)
-      .then((invites) => {
+    // Nap lai cac loi moi/don ung tuyen da co cho task nay de nut "Mời" hien dung trang thai
+    // disabled va "Đã mời" dem dung so thuc, khong bi reset ve 0 moi khi component mount lai
+    // (phan hoi nguoi dung: quay lai trang bi mat trang thai). Tu 2026-11-16 doc tu
+    // getTaskApplicants() (module Task) thay vi getTaskInvites() cua module Matching da xoa -
+    // cung 1 bang du lieu voi danh sach ung vien o trang chi tiet viec, nen 2 man khong con
+    // lech nhau nhu truoc (loi moi cu khong he xuat hien trong danh sach ung vien).
+    getTaskApplicants(taskId)
+      .then((applicants) => {
         setInviteStates((prev) => {
           const next = { ...prev }
-          for (const invite of invites) {
-            next[invite.taskerId] = 'invited'
+          for (const applicant of applicants) {
+            if (applicant.status === 'INVITED') {
+              next[applicant.taskerId] = 'invited'
+            } else if (BLOCKED_FOR_NEW_INVITE_STATUSES.includes(applicant.status)) {
+              next[applicant.taskerId] = 'applied'
+            }
           }
           return next
         })
@@ -279,19 +297,33 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId])
 
-  const handleInvite = (tasker: SuggestedTaskerResponse) => {
+  useEffect(() => {
+    getSystemParameters()
+      .then((params) => setInviteExpiryHours(params.inviteExpiryHours))
+      .catch(() => { /* giu null - InviteTaskerDialog an han cau nhac han phan hoi, khong doan 24 gio */ })
+  }, [])
+
+  /**
+   * Goi API moi that sau khi Poster bam "Gửi lời mời" trong InviteTaskerDialog - loi nhan va gia
+   * de nghi deu tuy chon, gia (neu co) di qua kenh chat nhu 1 PRICE_PROPOSAL (xem Javadoc
+   * TaskApplicationService.invite()).
+   */
+  const submitInvite = (tasker: SuggestedTaskerResponse, payload: { message?: string; proposedPrice?: number }) => {
     setInviteStates((prev) => ({ ...prev, [tasker.taskerId]: 'inviting' }))
-    createInvite(taskId, tasker.taskerId)
+    inviteTasker(taskId, { taskerId: tasker.taskerId, ...payload })
       .then(() => {
         setInviteStates((prev) => ({ ...prev, [tasker.taskerId]: 'invited' }))
+        setInviteTarget(null)
         useToastStore.getState().pushToast('success', `Đã gửi lời mời tới ${tasker.fullName}.`)
       })
       .catch((error) => {
-        // ALREADY_INVITED nghia la da moi tu truoc (vi du state cuc bo chua kip nap luc mount) -
-        // giu nut o trang thai 'invited' thay vi tra ve 'idle' (se lam nut sang lai, bam duoc
-        // lan nua va lai nhan dung loi nay).
-        const alreadyInvited = error instanceof ApiError && error.code === 'MATCH-409-ALREADY_INVITED'
-        setInviteStates((prev) => ({ ...prev, [tasker.taskerId]: alreadyInvited ? 'invited' : 'idle' }))
+        // ALREADY_APPLIED nghia la nguoi nay da co don/loi moi treo tu truoc (vi du state cuc bo
+        // chua kip nap luc mount) - khoa nut thay vi tra ve 'idle' (se lam nut sang lai, bam
+        // duoc lan nua va lai nhan dung loi nay). Khong biet chac la loi moi cua minh hay don tu
+        // ung tuyen nen dung 'applied' (nhan trung tinh hon), lan vao lai trang se seed dung.
+        const alreadyApplied = error instanceof ApiError && error.code === ALREADY_APPLIED_ERROR_CODE
+        setInviteStates((prev) => ({ ...prev, [tasker.taskerId]: alreadyApplied ? 'applied' : 'idle' }))
+        if (alreadyApplied) setInviteTarget(null)
         useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Gửi lời mời thất bại, thử lại sau.')
       })
   }
@@ -334,8 +366,9 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
 
   const visibleSuggestions = suggestions.filter((t) => !dismissedIds.has(t.taskerId))
   const selectedTasker = selectedTaskerId ? suggestions.find((t) => t.taskerId === selectedTaskerId) ?? null : null
-  // Tong so loi moi da gui cho task nay (gom ca loi moi tu phien truoc, nap lai qua
-  // getTaskInvites() o useEffect phia tren, va loi moi vua gui trong phien hien tai).
+  // So loi moi CUA POSTER dang treo cho task nay (gom ca loi moi tu phien truoc, nap lai qua
+  // getTaskApplicants() o useEffect phia tren, va loi moi vua gui trong phien hien tai) - KHONG
+  // tinh 'applied' (nguoi tu ung tuyen/dang hoi them, khong phai loi moi cua Poster).
   const invitedCount = Object.values(inviteStates).filter((s) => s === 'invited').length
 
   const rightRail = (
@@ -404,7 +437,7 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
               tasker={featured}
               inviteState={inviteStates[featured.taskerId] ?? 'idle'}
               onOpenDetail={() => setSelectedTaskerId(featured.taskerId)}
-              onInvite={() => handleInvite(featured)}
+              onInvite={() => setInviteTarget(featured)}
               onToggleDismiss={() => dismiss(featured.taskerId)}
             />
             {rest.length > 0 && (
@@ -415,7 +448,7 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
                     tasker={tasker}
                     inviteState={inviteStates[tasker.taskerId] ?? 'idle'}
                     onOpenDetail={() => setSelectedTaskerId(tasker.taskerId)}
-                    onInvite={() => handleInvite(tasker)}
+                    onInvite={() => setInviteTarget(tasker)}
                   />
                 ))}
               </div>
@@ -446,7 +479,7 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
           inviteState={inviteStates[selectedTasker.taskerId] ?? 'idle'}
           dismissed={dismissedIds.has(selectedTasker.taskerId)}
           onClose={() => setSelectedTaskerId(null)}
-          onInvite={() => handleInvite(selectedTasker)}
+          onInvite={() => setInviteTarget(selectedTasker)}
           onToggleDismiss={() => {
             if (dismissedIds.has(selectedTasker.taskerId)) {
               setDismissedIds((ids) => {
@@ -459,6 +492,18 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
               dismiss(selectedTasker.taskerId)
             }
           }}
+        />
+      )}
+
+      {inviteTarget && (
+        <InviteTaskerDialog
+          taskerName={inviteTarget.fullName}
+          taskerAvatarUrl={inviteTarget.avatarUrl}
+          task={task}
+          inviteExpiryHours={inviteExpiryHours}
+          busy={inviteStates[inviteTarget.taskerId] === 'inviting'}
+          onClose={() => setInviteTarget(null)}
+          onSubmit={(payload) => submitInvite(inviteTarget, payload)}
         />
       )}
     </div>

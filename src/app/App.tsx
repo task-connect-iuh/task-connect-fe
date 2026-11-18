@@ -1,8 +1,11 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { AccountSecurityPage } from '../pages/AccountSecurityPage.tsx'
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage.tsx'
 import { InboxPage } from '../pages/InboxPage.tsx'
 import { JobsPage } from '../pages/JobsPage.tsx'
+import { KhieuNaiDetailPage } from '../pages/KhieuNaiDetailPage.tsx'
+import { KhieuNaiListPage } from '../pages/KhieuNaiListPage.tsx'
+import { KhieuNaiMoiPage } from '../pages/KhieuNaiMoiPage.tsx'
 import { KycPage } from '../pages/KycPage.tsx'
 import { LandingPage } from '../pages/LandingPage.tsx'
 import { LoginPage } from '../pages/LoginPage.tsx'
@@ -35,6 +38,18 @@ import { GuestGuard } from './GuestGuard.tsx'
 import { RoleGuard } from './RoleGuard.tsx'
 import { ToastContainer } from './ToastContainer.tsx'
 import { TopLoadingBar } from './TopLoadingBar.tsx'
+
+/**
+ * ComplaintFacadeImpl.requestRefundCheckoutLink() cau hinh returnUrl/cancelUrl PayOS tro ve
+ * /complaints/:complaintId/refund-return|refund-cancel (tien to tieng Anh) nhung FE chi dang ky
+ * route tieng Viet /khieu-nai/:complaintId, nen PayOS dieu huong ve se 404 - giong bug da gap voi
+ * /payment/return (xem PaymentReturnPage.tsx). Trang thai THAT SU van lay tu webhook PayOS, trang
+ * nay chi dieu huong UX ve dung thread khieu nai.
+ */
+function RefundReturnRedirect() {
+  const { complaintId } = useParams<{ complaintId: string }>()
+  return <Navigate to={complaintId ? `/khieu-nai/${complaintId}` : '/khieu-nai'} replace />
+}
 
 function App() {
   return (
@@ -150,6 +165,47 @@ function App() {
           element={(
             <RoleGuard allow={['poster']}>
               <ThanhToanTamGiuPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/khieu-nai"
+          element={(
+            <RoleGuard allow={['poster', 'tasker']}>
+              <KhieuNaiListPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/khieu-nai/:complaintId"
+          element={(
+            <RoleGuard allow={['poster', 'tasker']}>
+              <KhieuNaiDetailPage />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/viec-cua-toi/:taskId/khieu-nai/moi"
+          element={(
+            <RoleGuard allow={['poster']}>
+              <KhieuNaiMoiPage />
+            </RoleGuard>
+          )}
+        />
+        {/* PayOS dieu huong ve sau khi thanh toan nghia vu hoan tien - xem Javadoc RefundReturnRedirect. */}
+        <Route
+          path="/complaints/:complaintId/refund-return"
+          element={(
+            <RoleGuard allow={['poster', 'tasker']}>
+              <RefundReturnRedirect />
+            </RoleGuard>
+          )}
+        />
+        <Route
+          path="/complaints/:complaintId/refund-cancel"
+          element={(
+            <RoleGuard allow={['poster', 'tasker']}>
+              <RefundReturnRedirect />
             </RoleGuard>
           )}
         />
