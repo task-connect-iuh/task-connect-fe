@@ -363,7 +363,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
                       <span style={{ fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-semibold)', color: 'var(--text-title)' } as CSSProperties}>{t.title}</span>
                       <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{t.category}{ledgerDateNote(t) ? ` · ${ledgerDateNote(t)}` : ''}</span>
                     </div>
-                    {/* Nhan cua StatusPill (DS, chi doc) la "Đã giải ngân"/"Đang tạm giữ" - ghi de bang label de khop bo loc/chu thich o tren. */}
+                    {/* Nhan cua StatusPill (DS, chi doc) la "Đã thanh toán"/"Đang tạm giữ" - ghi de bang label de khop bo loc/chu thich o tren. */}
                     <StatusPill status={t.status} size="sm" label={t.status === 'RELEASED' ? releasedLabel : 'Đang lưu trên hệ thống'} />
                     <span className="tc-num" style={{ minWidth: 96, textAlign: 'right', fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-bold)', whiteSpace: 'nowrap', color: 'var(--text-title)' } as CSSProperties}>
                       {formatVnd(t.amount)}
