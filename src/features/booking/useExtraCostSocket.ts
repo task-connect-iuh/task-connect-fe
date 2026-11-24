@@ -4,7 +4,7 @@ import { useAuthStore } from '../../stores/useAuthStore.ts'
 import type { ExtraCostMoneySummaryResponse } from '../../api/tasks.ts'
 
 // Cung endpoint STOMP voi useBookingStatusSocket.ts/useChatSocket.ts/useBookingLocationSocket.ts.
-const WS_URL = 'ws://localhost:8080/ws'
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL ?? 'ws://localhost:8080'}/ws`
 
 interface UseExtraCostSocketOptions {
   /** Application dang theo doi tien chi phi phat sinh, null nghia la chua can nghe gi. */

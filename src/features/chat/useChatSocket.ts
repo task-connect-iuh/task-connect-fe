@@ -5,9 +5,8 @@ import type { ChatMessageResponse, InboxPingEvent } from '../../api/chat.ts'
 
 // Backend dang ky STOMP endpoint truc tiep tai "/ws" (khong co tien to "/api/v1", khong bat
 // SockJS fallback - xem WebSocketConfig.java), khac BASE_URL cua REST trong api/client.ts.
-// TODO: chuyen sang bien moi truong (import.meta.env.VITE_WS_BASE_URL) khi co nhieu moi truong,
-// cung tinh than voi TODO cua BASE_URL trong api/client.ts.
-const WS_URL = 'ws://localhost:8080/ws'
+// Doc tu VITE_WS_BASE_URL, fallback localhost khi chay npm run dev ma khong set bien moi truong.
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL ?? 'ws://localhost:8080'}/ws`
 
 interface UseChatSocketOptions {
   /** Kenh dang mo tren man hinh (neu co) - null nghia la chua chon hoi thoai nao, chi nhan ping Inbox. */
