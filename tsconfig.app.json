@@ -20,12 +20,12 @@
        khong thi tsc va Vite se resolve khac nhau. Xem 21-react-frontend.md.
        Khong con "baseUrl" (bo trong TypeScript 7) - "paths" tu resolve tuong doi
        theo vi tri file tsconfig nay.
-       'react'/'react-dom' bat buoc phai map: cac file .d.ts trong @ds nam ngoai
-       repo nay, khong co node_modules rieng, tu import 'react' se khong resolve
-       duoc va bi skipLibCheck nuot loi trong im lang, lam CardProps/ButtonProps
-       mat het field ke thua tu React.HTMLAttributes. */
+       'react'/'react-dom' bat buoc phai map: cac file .d.ts trong @ds khong co
+       node_modules rieng, tu import 'react' se khong resolve duoc va bi
+       skipLibCheck nuot loi trong im lang, lam CardProps/ButtonProps mat het
+       field ke thua tu React.HTMLAttributes. */
     "paths": {
-      "@ds/*": ["../task-connect-claude/.claude/skills/taskconnect-design/*"],
+      "@ds/*": ["./src/ds/*"],
       "react": ["./node_modules/@types/react"],
       "react-dom": ["./node_modules/@types/react-dom"]
     },

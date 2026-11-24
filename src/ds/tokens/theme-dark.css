@@ -1,0 +1,80 @@
+/* Dark theme — set data-theme="dark" on <html> (or any wrapper).
+   Only semantic aliases are re-pointed; the base ramps stay untouched.
+   Rules that survive the flip: amber still means money and nothing else;
+   structure is still 2px borders, not shadow; paper warmth becomes a warm-dark green-black. */
+[data-theme="dark"]{
+  --bg-app:#0E1A17;
+  --bg-sunken:#0A1412;
+  --bg-section:#12302B;
+  --surface-card:#142521;
+  --surface-card-alt:#172924;
+  --surface-inverse:#1D3B34;
+
+  --brand:#1AA095;
+  --brand-strong:#26BCAE;
+  --brand-deep:#0A1714;
+  --brand-tint:#12302B;
+  --brand-tint-strong:#17403A;
+
+  /* On-fill pairs stay dark-on-light: the amber fill brightens, its label must not. */
+  --money-fg:#2A2113;
+  --role-active-bg:#DCE9E5;
+  --role-active-fg:#0A1714;
+  --role-idle-fg:#B4D9D2;
+
+  --money:#E9B949;
+  --money-strong:#F2C766;
+  --money-tint:#2A2113;
+  --money-tint-strong:#3B2D16;
+
+  --text-title:#F2F8F6;
+  --text-body:#DCE9E5;
+  --text-muted:#93AAA4;
+  --text-faint:#8FA6A0;
+  --text-on-brand:#04211E;
+  --text-on-money:#F2C766;
+  --text-link:#5FCFC1;
+  --text-link-hover:#8CE0D5;
+
+  --border:#24413A;
+  --border-subtle:#1B322C;
+  --border-strong:#3E6459;
+  --border-brand:#2FB3A6;
+  --focus-ring:#3FD1C2;
+
+  --white:#142521;              /* filled-badge/avatar fills stay on-surface */
+  --paper-0:#0E1A17;
+  --paper-1:#16241F;
+  --paper-2:#1E332C;
+  --paper-3:#24413A;
+
+  --teal-50:#12302B;
+  --teal-100:#17403A;
+  --teal-200:#295F55;
+  --teal-300:#3E8578;
+  --teal-600:#5FCFC1;           /* on-surface text (lifecycle done steps, EmptyState icon) — must go light */
+  --teal-700:#8CE0D5;           /* teal-700 is used as on-tint text — must go light */
+
+  --amber-100:#3B2D16;
+  --amber-200:#5A431C;
+  --amber-300:#C79A31;
+  --amber-500:#E9B949;
+  --amber-700:#F2C766;          /* amber-700 is used as on-money text — must go light */
+
+  --clay-500:#E58B75; --clay-100:#33201C;
+  --slate-500:#9EC1D0; --slate-100:#182A31;
+
+  --success:#7FD3C6; --success-tint:#12302B;
+  --warning:#F0C25E; --warning-tint:#2A2113;
+  --danger:#E58B75;  --danger-tint:#33201C;
+  --info:#9EC1D0;    --info-tint:#182A31;
+
+  --state-pending:#9EC1D0;  --state-pending-tint:#182A31;
+  --state-held:#E9B949;     --state-held-tint:#2A2113;
+  --state-released:#7FD3C6; --state-released-tint:#12302B;
+  --state-refunded:#93AAA4; --state-refunded-tint:#16241F;
+  --state-failed:#E58B75;   --state-failed-tint:#33201C;
+
+  --shadow-raise:0 2px 0 0 #0A1412;
+  --shadow-overlay:0 16px 40px -10px rgba(0,0,0,.6);
+}

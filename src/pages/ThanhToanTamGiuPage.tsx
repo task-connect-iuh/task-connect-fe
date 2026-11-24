@@ -46,6 +46,7 @@ export function ThanhToanTamGiuPage() {
   // TaskApplicationService.requestEscrowCheckoutLink()).
   const [initialCheckoutUrl, setInitialCheckoutUrl] = useState<string | null>(null)
   const [timeoutMinutes, setTimeoutMinutes] = useState<number | null>(null)
+  const [platformFeeRate, setPlatformFeeRate] = useState<number | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
 
   const refresh = () => {
@@ -65,7 +66,10 @@ export function ThanhToanTamGiuPage() {
 
   useEffect(() => {
     refresh().catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được dữ liệu thanh toán.'))
-    getSystemParameters().then((p) => setTimeoutMinutes(p.escrowPaymentTimeoutMinutes)).catch(() => {})
+    getSystemParameters().then((p) => {
+      setTimeoutMinutes(p.escrowPaymentTimeoutMinutes)
+      setPlatformFeeRate(p.platformFeeRate)
+    }).catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [taskId, applicationId])
 
@@ -312,16 +316,21 @@ export function ThanhToanTamGiuPage() {
               <div className="tc-label" style={{ marginBottom: 'var(--sp-2)', color: 'var(--amber-700)' }}>
                 {isTopup ? 'Chênh lệch cần nạp' : 'Chi tiết thanh toán'}
               </div>
-              <DataRow label="Giá chốt" value={formatVnd(summary.feeBaseAmount)} numeric />
-              {summary.confirmedExtraTotal > 0 && (
-                <DataRow label="Chi phí phát sinh đã xác nhận" value={formatVnd(summary.confirmedExtraTotal)} numeric />
+              <DataRow label="Giá gốc" value={formatVnd(summary.requiredTotal)} numeric />
+              {platformFeeRate != null && (
+                <DataRow
+                  label={`Phí nền tảng (${Math.round(platformFeeRate * 100)}%)`}
+                  value={formatVnd(Math.floor(summary.requiredTotal * platformFeeRate))}
+                  numeric
+                />
               )}
-              <DataRow label="Tổng cần lưu trên hệ thống" value={formatVnd(summary.requiredTotal)} numeric />
-              {/* Cung ly do voi "due" o tren - heldAmount la MUC TIEU, chi thuc su "da giu" khi
-                  topup (hold cu da HELD that tu truoc) hoac khi chinh booking nay da HELD that
-                  su, KHONG phai ngay luc con PENDING du BE da ghi san so muc tieu vao cot nay. */}
-              <DataRow label="Đã lưu trên hệ thống" value={formatVnd(isTopup || isHeld ? summary.heldAmount : 0)} numeric />
-              <DataRow label={isTopup ? 'Cần nạp thêm' : 'Lưu qua TaskConnect'} value={formatVnd(due)} numeric strong style={{ borderBottom: 'none' }} />
+              {/* Chi hien o phien "Nap" - day la so da thanh toan that tu lan truoc, can de giai
+                  thich vi sao "Tong thanh toan" (chenh lech) thap hon "Gia goc". O lan giu tien dau
+                  tien so nay luon la 0 nen bo di cho dung voi yeu cau "chi 3 dong". */}
+              {isTopup && summary.heldAmount > 0 && (
+                <DataRow label="Đã lưu trên hệ thống" value={formatVnd(summary.heldAmount)} numeric />
+              )}
+              <DataRow label="Tổng thanh toán" value={formatVnd(due)} numeric strong style={{ borderBottom: 'none' }} />
               <p style={{ fontSize: 'var(--fs-sm)', lineHeight: 1.6, color: 'var(--text-body)', marginTop: 'var(--sp-3)' }}>
                 {summary.paymentMethod === 'FULL_ESCROW'
                   ? 'Khi bạn xác nhận hoàn tất, Tasker nhận phần còn lại sau phí nền tảng.'

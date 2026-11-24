@@ -150,7 +150,7 @@ export function RefundObligationCard({
       {canPay && (
         <Alert tone={overdue ? 'danger' : 'warning'} title={overdue ? 'Đã quá hạn thanh toán' : 'Cần thanh toán khoản hoàn tiền'}>
           {overdue
-            ? 'Bạn đã quá hạn trả khoản hoàn tiền này. Bạn sẽ không ứng tuyển được việc mới cho đến khi trả xong, và phần còn thiếu sẽ bị trừ vào lần giải ngân kế tiếp.'
+            ? 'Bạn đã quá hạn trả khoản hoàn tiền này. Bạn sẽ không ứng tuyển được việc mới cho đến khi trả xong, và phần còn thiếu sẽ bị trừ vào lần thanh toán kế tiếp.'
             : `Bạn có 1 khoản hoàn tiền cần trả trước ${formatChatTime(obligation.dueAt)}.`}
         </Alert>
       )}
@@ -198,7 +198,7 @@ export function RefundObligationCard({
           <div className="tc-label" style={{ marginBottom: 'var(--sp-2)' }}>NẾU TIẾP TỤC QUÁ HẠN</div>
           <ol style={{ margin: 0, paddingLeft: 'var(--sp-5)', fontSize: 'var(--fs-sm)', color: 'var(--text-body)', lineHeight: 1.6 }}>
             <li>Bạn không ứng tuyển được việc mới cho đến khi trả xong.</li>
-            <li>Phần còn thiếu bị trừ thẳng vào lần giải ngân kế tiếp của bạn.</li>
+            <li>Phần còn thiếu bị trừ thẳng vào lần thanh toán kế tiếp của bạn.</li>
           </ol>
         </Card>
       )}

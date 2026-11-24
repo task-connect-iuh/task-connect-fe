@@ -501,7 +501,7 @@ export function LandingPage() {
                   <span>Bạn thanh toán</span><MoneyAmount value={500000} size="sm" />
                 </div>
                 <div className="flex items-center justify-between gap-3" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-body)', paddingBottom: 'var(--sp-2)', borderBottom: 'var(--bw-hair) dashed var(--border)' }}>
-                  <span>Phí nền tảng 8%, trừ khi giải ngân</span><MoneyAmount value={40000} size="sm" tone="muted" prefix="−" />
+                  <span>Phí nền tảng 8%, trừ khi thanh toán</span><MoneyAmount value={40000} size="sm" tone="muted" prefix="−" />
                 </div>
                 <div className="flex items-center justify-between gap-3" style={{ color: 'var(--text-title)', fontWeight: 'var(--fw-bold)' }}>
                   <span>Tasker nhận</span><MoneyAmount value={460000} size="md" tone="money" />
