@@ -8,7 +8,7 @@ import type { NotificationPushMessage } from '../../api/notifications.ts'
 
 // Cung endpoint STOMP voi useChatSocket.ts (backend chi co 1 broker in-process duy nhat, xem
 // WebSocketConfig.java) - cung VITE_WS_BASE_URL giong WS_URL cua useChatSocket.ts.
-const WS_URL = `${import.meta.env.VITE_WS_BASE_URL ?? 'ws://localhost:8080'}/ws`
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL || 'ws://localhost:8080'}/ws`
 
 /**
  * Ket noi STOMP DUY NHAT cho ca 2 badge song trong AppShell.tsx (chuong Thong bao + so Tin

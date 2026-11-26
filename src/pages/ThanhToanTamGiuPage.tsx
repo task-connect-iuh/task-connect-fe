@@ -91,17 +91,20 @@ export function ThanhToanTamGiuPage() {
     : bookingStatus != null && !isPending && !isFailed && !isRefunded
 
   // Poll moi 5s khi con PENDING, de tu chuyen sang HELD/CANCELLED ngay khi PayOS bao ket qua
-  // (webhook) hoac PaymentEscrowExpiryJob het han - khong can Poster tu bam lai moi lan.
+  // (webhook) hoac PaymentEscrowExpiryJob het han - khong can Poster tu bam lai moi lan. Them
+  // isRefunded chua co refundCompletedAt (2026-11-26) - EscrowRefundPayoutJob doi chieu PayOS
+  // mien quet moi phut, poll de FE tu chuyen "dang hoan ve" -> "da hoan ve" khong can tai lai trang.
+  const isAwaitingRefundConfirmation = isRefunded && !application?.refundCompletedAt
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
   useEffect(() => {
-    if (!isPending) {
+    if (!isPending && !isAwaitingRefundConfirmation) {
       if (pollRef.current) clearInterval(pollRef.current)
       return
     }
     pollRef.current = setInterval(() => { refresh().catch(() => {}) }, 5000)
     return () => { if (pollRef.current) clearInterval(pollRef.current) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPending])
+  }, [isPending, isAwaitingRefundConfirmation])
 
   // Han thanh toan - doc THANG tu application.escrowExpiresAt (lan giu tien dau) hoac
   // summary.checkoutExpiresAt (phien "Nap" topup, bao cao nguoi dung - truoc day nhanh topup
@@ -278,14 +281,23 @@ export function ThanhToanTamGiuPage() {
 
           {/* Nhanh REFUNDED - Poster DA tra tien that roi moi huy lich hen (cancelByPoster()), khac
               han nhanh isFailed o tren ve mat tien. Tuyet doi khong dung chung copy "Ban chua bi tru
-              tien": tien da ra khoi tai khoan nguoi dung va dang tren duong hoan ve. */}
+              tien": tien da ra khoi tai khoan nguoi dung va dang tren duong hoan ve. Tach 2 trang
+              thai bang refundCompletedAt (them 2026-11-26, vang loi vo thoi han da phat hien) -
+              truoc day luon hien "dang hoan ve" vinh vien du PayOS da chi tien xong hay chua. */}
           {isRefunded && (
             <Card padding="var(--sp-6)">
               <div className="flex flex-col gap-4">
-                <Alert tone="warning" title="Lịch hẹn đã huỷ, tiền đang được hoàn về">
-                  Lượt giao việc cho {taskerName} đã huỷ. Khoản tạm giữ đang được hoàn về tài khoản bạn
-                  đã chuyển, không bị trừ phí nền tảng. Thời gian về tới tài khoản tuỳ ngân hàng.
-                </Alert>
+                {application?.refundCompletedAt ? (
+                  <Alert tone="success" title="Lịch hẹn đã huỷ, tiền đã hoàn về">
+                    Lượt giao việc cho {taskerName} đã huỷ. Khoản tạm giữ đã được hoàn về tài khoản bạn
+                    đã chuyển, không bị trừ phí nền tảng.
+                  </Alert>
+                ) : (
+                  <Alert tone="warning" title="Lịch hẹn đã huỷ, tiền đang được hoàn về">
+                    Lượt giao việc cho {taskerName} đã huỷ. Khoản tạm giữ đang được hoàn về tài khoản bạn
+                    đã chuyển, không bị trừ phí nền tảng. Thời gian về tới tài khoản tuỳ ngân hàng.
+                  </Alert>
+                )}
                 <div className="flex gap-3 flex-wrap">
                   <Button icon="users" onClick={() => navigate(`/viec-cua-toi/${taskId}/ung-vien`)}>Xem lại ứng viên</Button>
                   <Button variant="secondary" icon="clipboard-list" onClick={() => navigate('/viec-cua-toi')}>Về Việc của tôi</Button>
