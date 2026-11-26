@@ -3,7 +3,7 @@ import type { TokenResponse } from './auth.ts'
 
 // Base URL backend Spring Boot, xem task-connect-be/README.md. Doc tu VITE_API_BASE_URL,
 // fallback localhost khi chay npm run dev ma khong set bien moi truong.
-const BASE_URL = `${import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080'}/api/v1`
+const BASE_URL = `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/api/v1`
 
 // Ma loi JwtAuthenticationEntryPoint tra ve khi access token thieu/sai/het han
 // (security/JwtAuthenticationEntryPoint.java) - rieng biet voi AUTH-401-INVALID_CREDENTIALS

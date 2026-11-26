@@ -10,7 +10,7 @@ import { acceptCall, handleCallPush, hangUp, rejectCall, toggleMute, useCallStor
 import type { CallPhase } from './callManager.ts'
 
 // Cung endpoint STOMP voi cac hook socket khac (backend chi co 1 broker in-process, xem WebSocketConfig.java).
-const WS_URL = `${import.meta.env.VITE_WS_BASE_URL ?? 'ws://localhost:8080'}/ws`
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL || 'ws://localhost:8080'}/ws`
 
 /** "02:05" tu so giay. */
 function formatDuration(totalSeconds: number) {

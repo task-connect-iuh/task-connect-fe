@@ -4,7 +4,7 @@ import { useAuthStore } from '../../stores/useAuthStore.ts'
 import type { BookingStatus } from '../../api/tasks.ts'
 
 // Cung endpoint STOMP voi useChatSocket.ts/useBookingLocationSocket.ts.
-const WS_URL = `${import.meta.env.VITE_WS_BASE_URL ?? 'ws://localhost:8080'}/ws`
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL || 'ws://localhost:8080'}/ws`
 
 /** Khop payload BookingRealtimePublisher.BookingStatusPing.java. */
 export interface BookingStatusPing {
