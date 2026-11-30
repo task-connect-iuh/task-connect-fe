@@ -4,7 +4,7 @@ import { useAuthStore } from '../../stores/useAuthStore.ts'
 import type { ChatMessageResponse } from '../../api/chat.ts'
 
 // Cung endpoint STOMP voi useBookingStatusSocket.ts/useExtraCostSocket.ts/useChatSocket.ts.
-const WS_URL = 'ws://localhost:8080/ws'
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL || 'ws://localhost:8080'}/ws`
 
 interface UseRescheduleProposalSocketOptions {
   /** Application dang theo doi de xuat doi lich, null nghia la chua can nghe gi. */

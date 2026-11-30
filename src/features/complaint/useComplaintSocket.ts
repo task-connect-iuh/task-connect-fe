@@ -4,7 +4,7 @@ import { useAuthStore } from '../../stores/useAuthStore.ts'
 import type { ComplaintMessageSummary, ComplaintSummary } from '../../api/complaint.ts'
 
 // Cung WS_URL voi useChatSocket.ts ("/ws", khong tien to "/api/v1", khong SockJS).
-const WS_URL = 'ws://localhost:8080/ws'
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL || 'ws://localhost:8080'}/ws`
 
 interface UseComplaintSocketOptions {
   /** Khieu nai dang mo tren man hinh - null nghia la chua chon, khong subscribe gi. */

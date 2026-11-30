@@ -100,7 +100,7 @@ function RefundObligationBanner() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-4" style={{ marginBottom: 'var(--sp-6)' }}>
       {owed.map(({ complaint, obligation }) => (
         <RefundObligationCard
           key={complaint.id}

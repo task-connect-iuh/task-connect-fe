@@ -1801,11 +1801,6 @@ export function InboxPage() {
                       value={formatVnd(posterFeeBase * (1 - platformFeeRate))}
                       numeric strong
                     />
-                    {selectedItem?.paymentMethod === 'FEE_ONLY_ESCROW' && (
-                      <p style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)', lineHeight: 1.55, marginTop: 'var(--sp-1)' }}>
-                        Việc này trả tiền mặt trực tiếp — hệ thống không giữ đồng nào. Sau khi người đăng xác nhận hoàn tất, tasker tự nộp phí nền tảng cho TaskConnect (tính trên giá chốt + chi phí phát sinh đã đồng ý, nếu có).
-                      </p>
-                    )}
                   </>
                 )}
                 {/* Luong "tra tien mat" (quyet dinh nguoi dung 2026-10-15) - ExtraCostBreakdownCard

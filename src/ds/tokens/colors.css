@@ -1,0 +1,75 @@
+:root{
+  /* ── Base ramps ───────────────────────────────────── */
+  /* Rừng ngập mặn — deep desaturated teal-green, pulled from the logo mark (#0F766E) and darkened for framing */
+  --teal-50:#F0F7F5; --teal-100:#D9ECE8; --teal-200:#B4D9D2; --teal-300:#7FBDB3;
+  --teal-400:#3F9C90; --teal-500:#0F766E; --teal-600:#0C6058; --teal-700:#094A45;
+  --teal-800:#063733; --teal-900:#042522;
+
+  /* Vàng đồng — money, escrow, completion. Never decorative. */
+  --amber-50:#FDF6E7; --amber-100:#FAE9C4; --amber-200:#F3D28C; --amber-300:#EDBB53;
+  --amber-400:#E0A008; --amber-500:#C08706; --amber-600:#9A6C05; --amber-700:#6E4D04;
+
+  /* Mực & giấy */
+  --ink-900:#14201C; --ink-800:#1F2937; --ink-700:#374151; --ink-500:#636B78;
+  --ink-400:#697280; --ink-300:#C7CBD1;
+  --paper-0:#FAF8F4; --paper-1:#F4F1EA; --paper-2:#EBE7DE; --paper-3:#DFD9CD;
+  --white:#FFFFFF;
+
+  /* Semantic hues, kept desaturated so green+gold never reads festive */
+  --clay-500:#A8442F; --clay-100:#F6E3DE; /* lỗi / từ chối */
+  --slate-500:#3E5C6B; --slate-100:#E4EDF1; /* thông tin trung tính */
+
+  /* ── Semantic aliases ─────────────────────────────── */
+  --brand:var(--teal-500);
+  --brand-strong:var(--teal-700);
+  --brand-deep:var(--teal-900);
+  --brand-tint:var(--teal-50);
+  --brand-tint-strong:var(--teal-100);
+
+  /* On-fill pairs: these NEVER invert — they must stay dark on their light fills in both themes. */
+  --money-fg:#4A3303;              /* label on a solid --money fill (buttons, count badges) */
+  --role-active-bg:#FAF8F4;        /* selected RoleSwitcher pill */
+  --role-active-fg:#063733;
+  --role-idle-fg:#B4D9D2;
+  --on-deep:#FFFFFF;               /* text on the always-deep-teal bar / sidebar */
+  --on-deep-muted:#B4D9D2;
+
+  --money:var(--amber-400);
+  --money-strong:var(--amber-600);
+  --money-tint:var(--amber-50);
+  --money-tint-strong:var(--amber-100);
+
+  --bg-app:var(--paper-0);
+  --bg-sunken:var(--paper-1);
+  --bg-section:var(--teal-50);
+  --surface-card:var(--white);
+  --surface-card-alt:var(--paper-0);
+  --surface-inverse:var(--teal-800);
+
+  --text-title:var(--ink-900);
+  --text-body:var(--ink-800);
+  --text-muted:var(--ink-500);
+  --text-faint:var(--ink-400);
+  --text-on-brand:#F2F8F6;
+  --text-on-money:var(--amber-700);
+  --text-link:var(--teal-600);
+  --text-link-hover:var(--teal-800);
+
+  --border:var(--paper-3);
+  --border-strong:var(--ink-800);
+  --border-brand:var(--teal-500);
+  --border-subtle:var(--paper-2);
+  --focus-ring:var(--teal-400);
+
+  /* Trạng thái vòng đời & thanh toán */
+  --state-pending:var(--slate-500);   --state-pending-tint:var(--slate-100);
+  --state-held:var(--amber-400);      --state-held-tint:var(--amber-50);
+  --state-released:var(--teal-500);   --state-released-tint:var(--teal-50);
+  --state-refunded:var(--ink-500);    --state-refunded-tint:var(--paper-1);
+  --state-failed:var(--clay-500);     --state-failed-tint:var(--clay-100);
+
+  --success:var(--teal-500); --success-tint:var(--teal-50);
+  --warning:var(--amber-500); --warning-tint:var(--amber-50);
+  --danger:var(--clay-500); --danger-tint:var(--clay-100);
+  --info:var(--slate-500); --info-tint:var(--slate-100);
+}

@@ -7,6 +7,7 @@ import { Field } from '@ds/components/forms/Field'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
 import { Textarea } from '@ds/components/forms/Textarea'
+import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
 import { useToastStore } from '../../../stores/useToastStore.ts'
@@ -171,6 +172,7 @@ export function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: Extr
                     disabled={busy}
                     error={isAmountOutOfRange(row.min)}
                   />
+                  <QuickAmountChips value={row.min} onChange={(min) => updateRow(index, { min })} disabled={busy} />
                 </Field>
                 <Field
                   label="Giá cao nhất" required
@@ -184,6 +186,7 @@ export function ExtraCostDialog({ applicationId, busy, onClose, onSubmit }: Extr
                     disabled={busy}
                     error={isAmountOutOfRange(row.max) || isMaxBelowMin(row)}
                   />
+                  <QuickAmountChips value={row.max} onChange={(max) => updateRow(index, { max })} disabled={busy} />
                 </Field>
               </div>
               <div className="flex items-center gap-3">

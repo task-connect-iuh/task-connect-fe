@@ -3,7 +3,7 @@ import { Client } from '@stomp/stompjs'
 import { useAuthStore } from '../../stores/useAuthStore.ts'
 
 // Cung endpoint STOMP voi useChatSocket.ts/useBookingLocationSocket.ts/useBookingStatusSocket.ts.
-const WS_URL = 'ws://localhost:8080/ws'
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL || 'ws://localhost:8080'}/ws`
 
 interface UseReviewsSocketOptions {
   /** Application dang theo doi danh gia, null nghia la chua can nghe gi. */

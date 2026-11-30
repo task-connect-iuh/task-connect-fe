@@ -226,7 +226,7 @@ export function ProposalReviewPanel({
             amount={taskerShare}
             commitments={[
               'Thanh toán qua PayOS sau khi chốt',
-              'Chưa thanh toán đúng hạn sẽ bị trừ vào lần giải ngân kế tiếp',
+              'Chưa thanh toán đúng hạn sẽ bị trừ vào lần thanh toán kế tiếp',
             ]}
             accepted={!proposerIsPoster}
             acceptedAt={proposal.createdAt}

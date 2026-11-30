@@ -4,7 +4,7 @@ import { useAuthStore } from '../../stores/useAuthStore.ts'
 
 // Cung endpoint STOMP voi useChatSocket.ts (WebSocketConfig.java chi co 1 endpoint "/ws" cho
 // toan he thong) - xem TODO tuong tu o do ve chuyen sang bien moi truong.
-const WS_URL = 'ws://localhost:8080/ws'
+const WS_URL = `${import.meta.env.VITE_WS_BASE_URL || 'ws://localhost:8080'}/ws`
 
 /** Khop payload BookingLocationPublisher.BookingLocationPing.java. */
 export interface BookingLocationPing {

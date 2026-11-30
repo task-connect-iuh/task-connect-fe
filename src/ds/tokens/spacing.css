@@ -1,0 +1,10 @@
+:root{
+  --sp-1:4px; --sp-2:8px; --sp-3:12px; --sp-4:16px; --sp-5:20px;
+  --sp-6:24px; --sp-8:32px; --sp-10:40px; --sp-12:48px; --sp-16:64px; --sp-20:80px;
+
+  --gutter-mobile:16px; --gutter-desktop:32px;
+  --container-max:1200px; --content-max:680px;
+
+  --control-h-sm:36px; --control-h:48px; --control-h-lg:56px;
+  --tap-min:48px;
+}

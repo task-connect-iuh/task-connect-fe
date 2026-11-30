@@ -451,6 +451,10 @@ export interface TaskApplicationResponse {
   reworkSubmittedAt: string | null
   reworkReviewDueAt: string | null
   reworkCount: number
+  // refundCompletedAt them (vang loi hoan tien khi Poster huy booking, 2026-11-26) - khac null
+  // khi escrowStatus=REFUNDED VA EscrowRefundPayoutJob da doi chieu PayOS xac nhan chi tien hoan
+  // xong. Truoc day FE chi biet "dang hoan tien" vo thoi han vi BE chua doi chieu lai ket qua.
+  refundCompletedAt: string | null
 }
 
 // Khop vn.taskconnect.task.api.TaskApplicationEventType.java.

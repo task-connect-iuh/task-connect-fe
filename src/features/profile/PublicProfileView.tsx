@@ -70,7 +70,7 @@ export function TaskerStatBadges({ identityVerified, performance }: { identityVe
   return (
     <div className="flex gap-2 flex-wrap">
       {identityVerified && <Badge tone="brand" icon="badge-check">Đã xác minh danh tính</Badge>}
-      {completion != null && <Badge tone="success" icon="check-check">{completion}% hoàn tất</Badge>}
+      {completion != null && <Badge tone="success" icon="check-check">{completion}% hoàn thành thành công</Badge>}
       {onTime != null && <Badge tone="neutral" icon="clock">Đúng giờ {onTime}%</Badge>}
     </div>
   )
@@ -156,6 +156,36 @@ function TaskerProfileBody({ profile, reputation, performance }: { profile: Publ
   )
 }
 
+/** Mot o chi so trong the "UY TÍN CHI TRẢ" - gia tri "—" khi null (chua co du lieu). */
+function StatTile({ label, value }: { label: string, value: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-1" style={{ padding: 'var(--sp-3) var(--sp-4)', borderRadius: 'var(--r-md)', background: 'var(--bg-section)' }}>
+      <span className="tc-num" style={{ fontSize: 'var(--fs-h3)' }}>{value}</span>
+      <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{label}</span>
+    </div>
+  )
+}
+
+/**
+ * The "UY TÍN CHI TRẢ" cua Poster (2026-11-28, yeu cau nguoi dung) - 4 chi so giup Tasker danh gia
+ * do tin cay thanh toan cua Poster truoc khi ung tuyen: so viec da dat, ty le giai ngan dung han
+ * (Poster TU bam xac nhan truoc khi he thong tu dong chuyen sau 6h - V150), thoi gian giai ngan
+ * trung binh, va so khieu nai dang mo. Dinh nghia chi tiet xem Javadoc PosterPerformance.
+ */
+function PosterTrustPaymentCard({ performance }: { performance: PosterPerformance }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="tc-label">Uy tín chi trả</div>
+      <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
+        <StatTile label="Việc đã đặt" value={performance.bookedCount} />
+        <StatTile label="Thanh toán đúng hạn" value={performance.onTimePayoutRatePercent != null ? `${performance.onTimePayoutRatePercent}%` : '—'} />
+        <StatTile label="Thời hạn thanh toán trung bình" value={performance.avgPayoutHours != null ? `${performance.avgPayoutHours} giờ` : '—'} />
+        <StatTile label="Khiếu nại mở" value={performance.openComplaintsCount} />
+      </div>
+    </div>
+  )
+}
+
 /**
  * The Poster nhin tu Tasker (2026-11-10): ten, diem sao (kem luot danh gia), khu vuc, loai dia diem, so viec da hoan tat,
  * gioi thieu va nhom viec thuong thue - day la nhung gi Tasker can truoc khi quyet dinh ung tuyen. KHONG co thong tin
@@ -186,6 +216,8 @@ function PosterProfileBody({ profile, reputation, performance }: { profile: Publ
         {locationTypeLabel && <MetaItem icon="home">{locationTypeLabel}</MetaItem>}
         {performance && <MetaItem icon="briefcase">{performance.completedCount} việc đã hoàn tất</MetaItem>}
       </div>
+
+      {performance && <PosterTrustPaymentCard performance={performance} />}
 
       <div className="flex flex-col gap-2">
         <div className="tc-label">Giới thiệu</div>

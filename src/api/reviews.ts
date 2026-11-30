@@ -63,7 +63,9 @@ export function getMyReputation() {
   return apiFetch<MyReputationResponse>('/reviews/reputation/me')
 }
 
-/** Khop TaskerPerformance.java - chi so hieu suat khi lam Tasker; hai phan tram null = chua co du lieu. */
+// Khop TaskerPerformance.java - chi so hieu suat khi lam Tasker; hai phan tram null = chua co du lieu.
+// completionRatePercent doi dinh nghia 2026-11-28: "% hoan thanh thanh cong" = (completedCount - so khieu nai tung
+// mo) / completedCount, khong con la "% hoan tat" cu (luon = 100 vi Tasker khong the tu huy booking da CONFIRMED).
 export interface TaskerPerformance {
   completedCount: number
   completionRatePercent: number | null
@@ -75,9 +77,20 @@ export function getMyPerformance() {
   return apiFetch<TaskerPerformance>('/reviews/reputation/me/performance')
 }
 
-/** Khop PosterPerformance.java - so viec da hoan tat khi lam Poster (Poster da xac nhan hoan tat). */
+// Khop PosterPerformance.java (mo rong 2026-11-28, the "UY TIN CHI TRA"):
+// - bookedCount: "Viec da dat" = tong so booking TRU CANCELLED (gom ca dang chay/da hoan tat)
+// - onTimePayoutRatePercent: "Giai ngan dung han" (%) = ty le booking COMPLETED ma CHINH Poster tu
+//   bam xac nhan truoc khi he thong tu dong chuyen sau booking_auto_confirm_window_hours gio (V150);
+//   null khi chua co booking COMPLETED nao
+// - avgPayoutHours: "Thoi gian giai ngan trung binh" (gio) = trung binh tu luc Tasker bao xong den
+//   luc COMPLETED; null khi chua co du lieu
+// - openComplaintsCount: "Khieu nai mo" = so khieu nai dang thuong luong/phan xu (chua ket luan)
 export interface PosterPerformance {
   completedCount: number
+  bookedCount: number
+  onTimePayoutRatePercent: number | null
+  avgPayoutHours: number | null
+  openComplaintsCount: number
 }
 
 /** GET /reviews/reputation/me/poster-performance - so viec hoan tat khi lam Poster cua chinh minh. */

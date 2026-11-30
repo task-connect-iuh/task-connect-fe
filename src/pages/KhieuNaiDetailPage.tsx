@@ -477,7 +477,7 @@ export function KhieuNaiDetailPage() {
         }
       })
       .catch((error) => {
-        console.error('Không tải được thông tin giải ngân của khiếu nại.', error)
+        console.error('Không tải được thông tin thanh toán của khiếu nại.', error)
         setAgreedAmount(null)
         setBookingCompletedAt(null)
         setBudgetAmount(null)
@@ -1121,7 +1121,7 @@ export function KhieuNaiDetailPage() {
             <Card padding="var(--sp-5)">
               <div className="tc-label flex items-center gap-2" style={{ marginBottom: 'var(--sp-2)' }}>
                 <Icon name="hand-coins" size={15} />
-                Đã giải ngân {formatShortDateTime(bookingCompletedAt)}
+                Đã thanh toán {formatShortDateTime(bookingCompletedAt)}
               </div>
               <p className="tc-num" style={{ fontSize: 'var(--fs-amount)', fontWeight: 'var(--fw-black)', margin: 'var(--sp-2) 0' }}>
                 {formatVnd(agreedAmount)}
