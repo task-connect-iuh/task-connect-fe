@@ -48,7 +48,7 @@ export function buildCompleteness({ role, profile, bio, skills, slots }: Complet
     )
   } else if (role === 'poster') {
     items.push(
-      { key: 'jobCategories', label: 'Nhóm việc thường thuê', why: 'Người nhận việc biết họ sẽ làm gì ở nhà bạn.', done: (p?.jobCategoryIds.length ?? 0) > 0, action: { kind: 'field', fieldId: 'profile-field-job-categories' } },
+      { key: 'jobCategories', label: 'Nhóm việc thường thuê', why: 'Người nhận việc biết họ sẽ làm gì ở nhà bạn.', done: (p?.jobCategoryIds?.length ?? 0) > 0, action: { kind: 'field', fieldId: 'profile-field-job-categories' } },
       { key: 'locationType', label: 'Loại địa điểm', why: 'Điền sẵn mục Nơi làm việc khi đăng việc.', done: !!p?.locationType, action: { kind: 'field', fieldId: 'profile-field-location-type' } },
     )
   }
