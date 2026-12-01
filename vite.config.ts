@@ -11,6 +11,16 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // mot ben lo type-check, lech nhau se ra hai ket qua resolve khac nhau.
 export default defineConfig({
   plugins: [react()],
+  server: {
+    // Proxy /api sang backend thuc luc "npm run dev", khop voi BASE_URL tuong doi trong
+    // src/api/client.ts (xem ghi chu o do ve ly do khong goi tuyet doi toi Railway nua).
+    proxy: {
+      '/api': {
+        target: process.env.VITE_API_BASE_URL || 'http://localhost:8080',
+        changeOrigin: true,
+      },
+    },
+  },
   resolve: {
     alias: {
       '@ds': path.resolve(__dirname, 'src/ds'),
