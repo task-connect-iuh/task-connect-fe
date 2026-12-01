@@ -1034,7 +1034,7 @@ export function KhieuNaiDetailPage() {
               <button
                 type="button"
                 onClick={() => setChatRevealed((v) => !v)}
-                className="flex items-center gap-2"
+                className="tc-press flex items-center gap-2"
                 style={{ width: '100%', padding: 'var(--sp-4) var(--sp-5)', background: 'none', border: 'none', cursor: 'pointer', fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-semibold)', color: 'var(--text-link)' }}
               >
                 <Icon name="message-circle" size={16} />
@@ -1104,6 +1104,7 @@ export function KhieuNaiDetailPage() {
                   <div className="flex gap-2 items-center flex-wrap" style={{ marginTop: 'var(--sp-2)', padding: 'var(--sp-2)', background: 'var(--paper-1)', borderRadius: 'var(--r-md)' }}>
                     <span style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>{attachFiles.length} tệp đính kèm</span>
                     <button
+                      className="tc-link-btn"
                       type="button"
                       onClick={() => setAttachFiles([])}
                       style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
@@ -1162,6 +1163,7 @@ export function KhieuNaiDetailPage() {
                         </span>
                         {isPoster && (
                           <button
+                            className="tc-link-btn"
                             type="button"
                             onClick={() => setChangingBank(true)}
                             disabled={actionBusy}
@@ -1191,6 +1193,7 @@ export function KhieuNaiDetailPage() {
                           </div>
                         ))}
                         <button
+                          className="tc-link-btn"
                           type="button"
                           onClick={() => setChangingBank(false)}
                           style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0, alignSelf: 'flex-start' }}
@@ -1261,6 +1264,7 @@ export function KhieuNaiDetailPage() {
                 })}
               </div>
               <button
+                className="tc-link-btn"
                 type="button"
                 onClick={() => listRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}
                 style={{ marginTop: 'var(--sp-3)', fontSize: 'var(--fs-sm)', color: 'var(--text-link)', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
@@ -1349,6 +1353,7 @@ export function KhieuNaiDetailPage() {
               <div className="flex gap-2 flex-wrap" role="group">
                 {PROPOSE_OUTCOMES.map((o) => (
                   <button
+                    className="tc-press"
                     key={o}
                     type="button"
                     onClick={() => setProposeOutcome(o)}
@@ -1378,6 +1383,7 @@ export function KhieuNaiDetailPage() {
                       const picked = amt != null && proposeAmountValue === amt && proposeAmount !== ''
                       return (
                         <button
+                          className="tc-press"
                           key={pct}
                           type="button"
                           disabled={actionBusy || amt == null}

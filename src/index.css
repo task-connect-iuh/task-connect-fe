@@ -942,3 +942,84 @@
     animation: none;
   }
 }
+
+/* Hieu ung xuat hien khi cuon, gan tu dong boi useAutoReveal.ts (AppShell.tsx) - cung duong cong
+   voi RevealSection.tsx: opacity 0 -> 1, translateY(--sp-3 = 12px, tran DS) -> 0, --dur-slow,
+   --ease-out. Hook go ca 2 class sau khi chay xong nen phan tu khong giu transform lau dai.
+   prefers-reduced-motion: hien ngay o trang thai cuoi, khong giu phan tu vo hinh. */
+.tc-reveal {
+  opacity: 0;
+  transform: translateY(var(--sp-3));
+}
+.tc-reveal.is-revealed {
+  opacity: 1;
+  transform: none;
+  transition: opacity var(--dur-slow) var(--ease-out), transform var(--dur-slow) var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tc-reveal {
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
+/* Tab nav KHONG active tren thanh tren teal dam (AppShell.tsx) - truoc day nen/mau dat inline nen
+   khong co hover nao, trai 20-design-system.md ("tab: nen tint, border dam them"). Tren nen dam,
+   "tint" la --teal-800 (cung tong voi tab dang active nhung khong co vien --teal-600). */
+.tc-nav-link {
+  background: transparent;
+  color: var(--on-deep-muted);
+  transition: background var(--dur-fast) var(--ease), color var(--dur-fast) var(--ease), border-color var(--dur-fast) var(--ease);
+}
+.tc-nav-link:hover {
+  background: var(--teal-800);
+  color: var(--on-deep);
+}
+.tc-nav-link:active {
+  transform: translateY(1px);
+}
+
+/* Phan hoi hover/press chung cho cac <button> tu dung bang inline style (chip loc, nut phan doan,
+   the bam duoc...). Inline style luon thang :hover cua class nen KHONG doi background cua chinh nut;
+   thay vao do phu mot lop ::after cung mau chu (currentColor) voi do dam rat nhe - hop moi nen
+   (trang, tint, teal) ma khong can biet mau nen cu the, khong them mau moi ngoai token.
+   position: relative de ::after bam dung khung nut; nut tu dat absolute/fixed van giu nguyen. */
+.tc-press {
+  position: relative;
+  transition: transform var(--dur-fast) var(--ease);
+}
+.tc-press::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: currentColor;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.tc-press:not(:disabled):hover::after {
+  opacity: 0.07;
+}
+.tc-press:not(:disabled):active {
+  transform: translateY(1px);
+}
+.tc-press:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* Nut dang chu link (Huy bo, Gui lai ma, Xem giao dich...) - hover theo DS: --text-link ->
+   --text-link-hover kem gach chan. !important vi mau chu cua cac nut nay dat inline (inline luon
+   thang :hover cua class). */
+.tc-link-btn {
+  transition: color var(--dur-fast) var(--ease);
+}
+.tc-link-btn:not(:disabled):hover {
+  color: var(--text-link-hover) !important;
+  text-decoration: underline;
+}
+.tc-link-btn:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}

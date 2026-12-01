@@ -32,7 +32,7 @@ export function FileDropzone({ label, hint, accept, fileName, previewUrl, error,
         type="button"
         disabled={disabled}
         onClick={() => inputRef.current?.click()}
-        className="flex flex-col items-center justify-center gap-1.5"
+        className="tc-press flex flex-col items-center justify-center gap-1.5"
         style={{
           height,
           width: '100%',

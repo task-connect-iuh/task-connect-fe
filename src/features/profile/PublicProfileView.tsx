@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { Avatar } from '@ds/components/core/Avatar'
 import { Badge } from '@ds/components/core/Badge'
 import { Card } from '@ds/components/core/Card'
@@ -87,7 +87,6 @@ function TaskerProfileBody({ profile, reputation, performance }: { profile: Publ
   const skills = profile.verifiedSkills ?? []
   const availabilityLines = summarizeAvailabilityLines(profile.availability ?? [])
   const isFlexible = profile.availabilityMode === 'FLEXIBLE'
-  const hasRating = reputation != null && reputation.averageScore != null && reputation.reviewCount > 0
 
   return (
     <>
@@ -95,20 +94,20 @@ function TaskerProfileBody({ profile, reputation, performance }: { profile: Publ
         <Avatar name={name} src={profile.avatarUrl ?? undefined} size={80} verified={profile.identityVerified} />
         <div style={{ flex: '1 1 240px', minWidth: 0 }}>
           <strong style={{ fontSize: 'var(--fs-h3)', display: 'block' }}>{name}</strong>
-          <div style={{ margin: '6px 0 10px' }}>
-            {hasRating
-              ? <TrustScore score={Math.round(reputation.averageScore! * 10) / 10} reviews={reputation.reviewCount} />
-              : <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Chưa có đánh giá</span>}
-          </div>
-          <TaskerStatBadges identityVerified={profile.identityVerified} performance={performance} />
+          <RatingLine reputation={reputation} style={{ margin: '6px 0 10px' }} />
+          {/* Chi chip xac minh - % da chuyen xuong the "Hieu suat lam viec" (2026-12-01), khong hien 2 lan. */}
+          <TaskerStatBadges identityVerified={profile.identityVerified} />
         </div>
       </div>
 
-      <div className="flex gap-x-5 gap-y-2 flex-wrap" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
-        {profile.operatingArea && <MetaItem icon="map-pin">{profile.operatingArea}</MetaItem>}
-        {profile.preferredRadiusKm != null && <MetaItem icon="locate-fixed">Bán kính ưu tiên {profile.preferredRadiusKm} km</MetaItem>}
-        {performance && <MetaItem icon="briefcase">{performance.completedCount} việc đã hoàn tất</MetaItem>}
-      </div>
+      {(profile.operatingArea || profile.preferredRadiusKm != null) && (
+        <div className="flex gap-x-5 gap-y-2 flex-wrap" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+          {profile.operatingArea && <MetaItem icon="map-pin">{profile.operatingArea}</MetaItem>}
+          {profile.preferredRadiusKm != null && <MetaItem icon="locate-fixed">Bán kính ưu tiên {profile.preferredRadiusKm} km</MetaItem>}
+        </div>
+      )}
+
+      {performance && <TaskerPerformanceCard performance={performance} />}
 
       <div className="flex flex-col gap-2">
         <div className="tc-label">Giới thiệu</div>
@@ -156,7 +155,7 @@ function TaskerProfileBody({ profile, reputation, performance }: { profile: Publ
   )
 }
 
-/** Mot o chi so trong the "UY TÍN CHI TRẢ" - gia tri "—" khi null (chua co du lieu). */
+/** Mot o chi so trong the "Hieu suat lam viec" / "Uy tin chi tra" - gia tri "—" khi null (chua co du lieu). */
 function StatTile({ label, value }: { label: string, value: ReactNode }) {
   return (
     <div className="flex flex-col gap-1" style={{ padding: 'var(--sp-3) var(--sp-4)', borderRadius: 'var(--r-md)', background: 'var(--bg-section)' }}>
@@ -166,23 +165,74 @@ function StatTile({ label, value }: { label: string, value: ReactNode }) {
   )
 }
 
+/** Dong duoi ten (Tasker + Poster): diem sao kem luot danh gia, hoac "Chua co danh gia". */
+function RatingLine({ reputation, style }: { reputation?: ReputationView, style?: CSSProperties }) {
+  const hasRating = reputation != null && reputation.averageScore != null && reputation.reviewCount > 0
+  return (
+    <div style={style}>
+      {hasRating
+        ? <TrustScore score={Math.round(reputation.averageScore! * 10) / 10} reviews={reputation.reviewCount} />
+        : <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Chưa có đánh giá</span>}
+    </div>
+  )
+}
+
 /**
- * The "UY TÍN CHI TRẢ" cua Poster (2026-11-28, yeu cau nguoi dung) - 4 chi so giup Tasker danh gia
- * do tin cay thanh toan cua Poster truoc khi ung tuyen: so viec da dat, ty le giai ngan dung han
- * (Poster TU bam xac nhan truoc khi he thong tu dong chuyen sau 6h - V150), thoi gian giai ngan
- * trung binh, va so khieu nai dang mo. Dinh nghia chi tiet xem Javadoc PosterPerformance.
+ * Khung chung cua the chi so (Tasker + Poster): tieu de + luoi o. Quy tac trang thai rong (2026-12-01, quyet dinh nguoi
+ * dung): completedCount = 0 -> giu tieu de, ben duoi la 1 dong chu xam co icon, KHONG nen/vien (cung kieu dong "Gio linh
+ * hoat" o muc Lich lam viec) de khong xep chong 2 khung rong voi "Gioi thieu"; >= 1 -> hien du o, o le nao chua co du
+ * lieu van hien "—" de luoi khong xo lech. (Da thu va bo: khung nen xanh vien dut; an ca muc + ghi chu duoi ten.)
+ */
+function StatSection({ label, completedCount, children }: { label: string, completedCount: number, children: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <div className="tc-label">{label}</div>
+      {completedCount === 0
+        ? (
+            <span className="inline-flex items-center gap-2" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+              <Icon name="briefcase" size={16} />Chưa có việc hoàn tất — chỉ số sẽ hiện sau việc đầu tiên
+            </span>
+          )
+        : <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>{children}</div>}
+    </div>
+  )
+}
+
+const pct = (value: number | null) => (value != null ? `${value}%` : '—')
+
+/**
+ * The "HIỆU SUẤT LÀM VIỆC" cua Tasker (2026-12-01, yeu cau nguoi dung) - doi xung voi the "Uy tin chi tra" cua Poster:
+ * % hoan thanh thanh cong (viec xong khong bi khieu nai), % dung gio, so viec da hoan tat (mau so cua hai ty le).
+ * Thay cho 2 chip % canh avatar + dong meta "X viec da hoan tat".
+ */
+function TaskerPerformanceCard({ performance }: { performance: TaskerPerformance }) {
+  return (
+    <StatSection label="Hiệu suất làm việc" completedCount={performance.completedCount}>
+      <StatTile label="Hoàn thành công việc" value={pct(performance.completionRatePercent)} />
+      <StatTile label="Đúng giờ" value={pct(performance.onTimeRatePercent)} />
+      <StatTile label="Việc đã hoàn tất" value={performance.completedCount} />
+    </StatSection>
+  )
+}
+
+/**
+ * The "UY TÍN CHI TRẢ" cua Poster (2026-11-28, yeu cau nguoi dung) - 3 chi so giup Tasker danh gia
+ * do tin cay thanh toan cua Poster truoc khi ung tuyen: ty le giai ngan dung han (Poster TU bam xac
+ * nhan truoc khi he thong tu dong chuyen sau 6h - V150), thoi gian giai ngan trung binh, va so viec
+ * da hoan tat (mau so cua ty le dung han). Dinh nghia chi tiet xem Javadoc PosterPerformance.
+ * 2026-12-01 (quyet dinh nguoi dung):
+ * - bo o "Viec da dat" (bookedCount) - trung y voi so viec da hoan tat;
+ * - bo o "Khieu nai mo" - chi Poster moi gui duoc khieu nai (ve Tasker), nen con so nay la khieu nai
+ *   DO Poster gui, dat duoi "Uy tin chi tra" de bi doc nguoc thanh "Poster bi khieu nai";
+ * - chuyen "X viec da hoan tat" tu dong meta duoi ten vao o thu 3 cua the nay (khong hien 2 lan).
  */
 function PosterTrustPaymentCard({ performance }: { performance: PosterPerformance }) {
   return (
-    <div className="flex flex-col gap-2">
-      <div className="tc-label">Uy tín chi trả</div>
-      <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))' }}>
-        <StatTile label="Việc đã đặt" value={performance.bookedCount} />
-        <StatTile label="Thanh toán đúng hạn" value={performance.onTimePayoutRatePercent != null ? `${performance.onTimePayoutRatePercent}%` : '—'} />
-        <StatTile label="Thời hạn thanh toán trung bình" value={performance.avgPayoutHours != null ? `${performance.avgPayoutHours} giờ` : '—'} />
-        <StatTile label="Khiếu nại mở" value={performance.openComplaintsCount} />
-      </div>
-    </div>
+    <StatSection label="Uy tín chi trả" completedCount={performance.completedCount}>
+      <StatTile label="Thanh toán đúng hạn" value={pct(performance.onTimePayoutRatePercent)} />
+      <StatTile label="Thời hạn thanh toán trung bình" value={performance.avgPayoutHours != null ? `${performance.avgPayoutHours} giờ` : '—'} />
+      <StatTile label="Việc đã hoàn tất" value={performance.completedCount} />
+    </StatSection>
   )
 }
 
@@ -193,7 +243,6 @@ function PosterTrustPaymentCard({ performance }: { performance: PosterPerformanc
  */
 function PosterProfileBody({ profile, reputation, performance }: { profile: PublicProfileResponse, reputation?: ReputationView, performance?: PosterPerformance }) {
   const name = profile.fullName || 'Chưa đặt tên'
-  const hasRating = reputation != null && reputation.averageScore != null && reputation.reviewCount > 0
   const locationTypeLabel = LOCATION_TYPE_OPTIONS.find((o) => o.value === profile.locationType)?.label
   const jobCategories = profile.jobCategoryNames ?? []
 
@@ -203,19 +252,16 @@ function PosterProfileBody({ profile, reputation, performance }: { profile: Publ
         <Avatar name={name} src={profile.avatarUrl ?? undefined} size={80} />
         <div style={{ flex: '1 1 240px', minWidth: 0 }}>
           <strong style={{ fontSize: 'var(--fs-h3)', display: 'block' }}>{name}</strong>
-          <div style={{ marginTop: 6 }}>
-            {hasRating
-              ? <TrustScore score={Math.round(reputation.averageScore! * 10) / 10} reviews={reputation.reviewCount} />
-              : <span style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>Chưa có đánh giá</span>}
-          </div>
+          <RatingLine reputation={reputation} style={{ marginTop: 6 }} />
         </div>
       </div>
 
-      <div className="flex gap-x-5 gap-y-2 flex-wrap" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
-        {profile.operatingArea && <MetaItem icon="map-pin">{profile.operatingArea}</MetaItem>}
-        {locationTypeLabel && <MetaItem icon="home">{locationTypeLabel}</MetaItem>}
-        {performance && <MetaItem icon="briefcase">{performance.completedCount} việc đã hoàn tất</MetaItem>}
-      </div>
+      {(profile.operatingArea || locationTypeLabel) && (
+        <div className="flex gap-x-5 gap-y-2 flex-wrap" style={{ fontSize: 'var(--fs-sm)', color: 'var(--text-muted)' }}>
+          {profile.operatingArea && <MetaItem icon="map-pin">{profile.operatingArea}</MetaItem>}
+          {locationTypeLabel && <MetaItem icon="home">{locationTypeLabel}</MetaItem>}
+        </div>
+      )}
 
       {performance && <PosterTrustPaymentCard performance={performance} />}
 

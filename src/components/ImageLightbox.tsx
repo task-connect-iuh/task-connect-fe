@@ -96,6 +96,7 @@ export function ImageLightbox({ url, zoom, rotation, onClose, onZoomIn, onZoomOu
           <div className="flex items-center gap-2" role="tablist" aria-label="Chọn ảnh">
             {Array.from({ length: total }).map((_, i) => (
               <button
+                className="tc-press"
                 key={i}
                 type="button"
                 role="tab"

@@ -56,7 +56,7 @@ export function EvidenceUploader({ files, onChange, disabled, maxFiles = 8 }: Ev
           type="button"
           disabled={disabled}
           onClick={() => inputRef.current?.click()}
-          className="flex flex-col items-center justify-center gap-2"
+          className="tc-press flex flex-col items-center justify-center gap-2"
           style={{
             width: '100%', minHeight: 160, borderRadius: 'var(--r-md)', border: 'var(--bw) dashed var(--teal-300)',
             background: 'var(--bg-section)', color: 'var(--teal-700)', cursor: disabled ? 'default' : 'pointer',
@@ -122,7 +122,7 @@ export function EvidenceUploader({ files, onChange, disabled, maxFiles = 8 }: Ev
             type="button"
             disabled={disabled}
             onClick={() => inputRef.current?.click()}
-            className="flex flex-col items-center justify-center gap-1"
+            className="tc-press flex flex-col items-center justify-center gap-1"
             style={{
               aspectRatio: '4 / 3', borderRadius: 'var(--r-md)', border: 'var(--bw) dashed var(--teal-300)',
               background: 'var(--bg-section)', color: 'var(--teal-700)', cursor: disabled ? 'default' : 'pointer',

@@ -486,8 +486,8 @@ function TaskRow({ task, onEdit, onCancel }: TaskRowProps) {
         >
           {isPosterEditable(task.status) && (
             <>
-              <Button variant="secondary" size="sm" icon="pencil" onClick={onEdit}>Sửa</Button>
-              <Button variant="danger" size="sm" icon="trash-2" onClick={onCancel}>Huỷ</Button>
+              <Button variant="secondary" size="sm" icon="pencil" onClick={onEdit}>Chỉnh sửa</Button>
+              <Button variant="danger" size="sm" icon="trash-2" onClick={onCancel}>Hủy việc</Button>
             </>
           )}
           {task.status === 'OPEN' && (

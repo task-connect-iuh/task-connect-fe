@@ -48,7 +48,7 @@ export function PinnedMessagesBar({ messages, busyMessageId, onUnpin, readOnly =
           <button
             type="button"
             onClick={() => document.getElementById(`chat-message-${message.id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })}
-            className="flex-1"
+            className="tc-press flex-1"
             style={{
               textAlign: 'left', background: 'none', border: 'none', cursor: 'pointer',
               fontSize: 'var(--fs-xs)', color: 'var(--text-body)',
