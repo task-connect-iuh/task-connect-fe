@@ -11,6 +11,12 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // mot ben lo type-check, lech nhau se ra hai ket qua resolve khac nhau.
 export default defineConfig({
   plugins: [react()],
+  // TAM THOI de debug crash production (xem project_cookie_fix_followup) - DevTools se map
+  // stack trace ve dung file/dong nguon thay vi ten bien minify (vd "AC", "BC"). Tat lai
+  // (xoa dong nay) sau khi xong, khong nen de sourcemap lo vinh vien o production.
+  build: {
+    sourcemap: true,
+  },
   server: {
     // Proxy /api sang backend thuc luc "npm run dev", khop voi BASE_URL tuong doi trong
     // src/api/client.ts (xem ghi chu o do ve ly do khong goi tuyet doi toi Railway nua).
