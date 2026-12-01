@@ -84,7 +84,9 @@ export function KhieuNaiMoiPage() {
         setWinner(applicants.find((a) => a.hasBooking) ?? null)
       })
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được thông tin công việc.'))
-    getBankAccountsForRefund().then((list) => {
+    getBankAccountsForRefund().then((response) => {
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua lien ket tai khoan nao).
+      const list = response ?? []
       setBanks(list)
       const verified = list.find((b) => b.status === 'VERIFIED')
       if (verified) setSelectedBankId(verified.id)

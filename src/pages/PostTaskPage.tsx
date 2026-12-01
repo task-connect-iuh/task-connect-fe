@@ -177,6 +177,10 @@ export function PostTaskPage() {
   useEffect(() => {
     getMyProfile()
       .then((profile) => {
+        // Guard "profile &&" - apiFetch() co the tra ve undefined (vd BE phan hoi 204/data rong,
+        // xem ghi chu o getMySavedAddresses() phia tren), truoc day doc thang profile.addressText
+        // se crash trang trang (2026-12-01).
+        if (!profile) return
         if (profile.addressText && profile.locationLat != null && profile.locationLng != null) {
           setAddressText(profile.addressText)
           setLocationLat(profile.locationLat.toFixed(6))

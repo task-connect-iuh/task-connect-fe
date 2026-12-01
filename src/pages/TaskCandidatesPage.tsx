@@ -724,7 +724,9 @@ export function TaskCandidatesPage() {
   const refresh = () => {
     if (!taskId) return
     Promise.all([getTask(taskId), getTaskApplicants(taskId)])
-      .then(([taskResponse, applicants]) => { setTask(taskResponse); setCandidates(applicants) })
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co ai ung tuyen); neu
+      // khong guard, "candidates == null" o duoi se dung mai o trang thai "dang tai" (2026-12-01).
+      .then(([taskResponse, applicants]) => { setTask(taskResponse); setCandidates(applicants ?? []) })
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được danh sách ứng viên.'))
   }
 

@@ -79,7 +79,9 @@ export function SecurityTab({ security, loadError, onSecurityChange }: SecurityT
     setSessionsLoading(true)
     setSessionsError('')
     listSessions()
-      .then(setSessions)
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204; sessions duoc doc thang
+      // (sessions.filter/.map/.length) khong co "?." nen se crash ngay neu khong guard (2026-12-01).
+      .then((list) => setSessions(list ?? []))
       .catch((error) => setSessionsError(error instanceof ApiError ? error.message : 'Không tải được danh sách thiết bị.'))
       .finally(() => setSessionsLoading(false))
   }, [])

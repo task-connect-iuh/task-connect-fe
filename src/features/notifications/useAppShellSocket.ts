@@ -31,7 +31,8 @@ export function useAppShellSocket() {
 
     const refreshChatUnreadCount = () => {
       getInbox('ALL')
-        .then((items) => items.reduce((sum, item) => sum + item.unreadCount, 0))
+        // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co hoi thoai nao).
+        .then((items) => (items ?? []).reduce((sum, item) => sum + item.unreadCount, 0))
         .then((total) => useChatInboxStore.getState().setUnreadCount(total))
         .catch(() => {})
     }

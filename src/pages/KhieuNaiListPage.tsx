@@ -58,7 +58,9 @@ export function KhieuNaiListPage() {
   useEffect(() => {
     const load = activeRole === 'tasker' ? listComplaintsAsTasker : listComplaintsAsPoster
     load()
-      .then(setComplaints)
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co khieu nai nao), khong
+      // phai null; neu khong guard, "complaints == null" o duoi se dung mai o trang thai "dang tai" (2026-12-01).
+      .then((list) => setComplaints(list ?? []))
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được danh sách khiếu nại.'))
   }, [activeRole])
 
