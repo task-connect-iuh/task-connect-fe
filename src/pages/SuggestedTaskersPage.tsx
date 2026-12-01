@@ -96,7 +96,9 @@ function TaskPicker({ onPick }: TaskPickerProps) {
 
   useEffect(() => {
     getMyTasks()
-      .then(setTasks)
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204; neu khong guard, "tasks == null"
+      // o duoi se dung mai o trang thai "dang tai" (2026-12-01).
+      .then((list) => setTasks(list ?? []))
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được danh sách công việc.'))
   }, [])
 

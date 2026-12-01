@@ -173,7 +173,9 @@ function LatestJobsPanel() {
   useEffect(() => {
     let cancelled = false
     listPublicTasks()
-      .then((list) => { if (!cancelled) setJobs(list) })
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co viec nao dang mo); neu
+      // khong guard, "jobs === null" o duoi khong bao gio dung, ket o "Đang tải việc mới…" mai (2026-12-01).
+      .then((list) => { if (!cancelled) setJobs(list ?? []) })
       .catch(() => { if (!cancelled) setFailed(true) })
     return () => { cancelled = true }
   }, [])

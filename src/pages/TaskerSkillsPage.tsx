@@ -391,7 +391,9 @@ function SkillDetailsDialog({ category, skill, onClose }: SkillDetailsDialogProp
     getMyCertifications(category.id)
       .then(setCertifications)
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được lịch sử nộp chứng chỉ.'))
-    listCertificateRequirements(category.id).then(setCertTypes).catch(() => {})
+    // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (nhom viec khong yeu cau chung
+    // chi nao); neu khong guard, certTypes.map() o duoi se crash (2026-12-01).
+    listCertificateRequirements(category.id).then((list) => setCertTypes(list ?? [])).catch(() => {})
   }, [category.id])
 
   const certTypeNameById = new Map(certTypes.map((r) => [r.certificateTypeId, r.certificateTypeName]))

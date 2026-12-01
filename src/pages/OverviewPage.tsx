@@ -448,7 +448,9 @@ function TaskerOverview() {
   const [loadError, setLoadError] = useState('')
 
   useEffect(() => {
-    getMyPlatformFeeObligations().then(setFeeObligations).catch(() => {})
+    // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co nghia vu phi nao), se ghi
+    // de len gia tri khoi tao an toan [], lam feeOf() ben duoi crash (2026-12-01).
+    getMyPlatformFeeObligations().then((list) => setFeeObligations(list ?? [])).catch(() => {})
     getMyApplications()
       .then(setApplications)
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được việc của bạn.'))

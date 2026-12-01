@@ -15,7 +15,8 @@ export function useTaskerFits(taskId: string | undefined, taskerIds: string[] | 
     if (!taskId || !key) return
     let cancelled = false
     getTaskerFits(taskId, key.split(','))
-      .then((list) => { if (!cancelled) setFits(new Map(list.map((fit) => [fit.taskerId, fit]))) })
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204.
+      .then((list) => { if (!cancelled) setFits(new Map((list ?? []).map((fit) => [fit.taskerId, fit]))) })
       .catch(() => {})
     return () => { cancelled = true }
   }, [taskId, key])

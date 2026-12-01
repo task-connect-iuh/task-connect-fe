@@ -739,7 +739,8 @@ export function TaskerJobsPage() {
   // Tai lai danh sach don ung tuyen + tong tien dang giu (2 so nay doi cung luc khi booking doi trang thai/giai ngan).
   const refreshApplications = () => {
     getMyApplications()
-      .then(setApplications)
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua ung tuyen viec nao).
+      .then((list) => setApplications(list ?? []))
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được danh sách việc đã ứng tuyển.'))
     getOverviewSummary()
       .then((summary) => setHeldAsTasker(summary.heldAsTasker))

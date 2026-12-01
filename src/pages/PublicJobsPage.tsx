@@ -69,7 +69,9 @@ export function PublicJobsPage() {
 
   useEffect(() => {
     listPublicTasks()
-      .then(setJobs)
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co viec nao dang mo); neu
+      // khong guard, "jobs !== null" o duoi van true (undefined !== null) roi jobs.length crash (2026-12-01).
+      .then((list) => setJobs(list ?? []))
       .catch((error) => {
         // 429 tu rate limit theo IP co thong diep rieng cua BE - hien nguyen van de khach biet cho thu lai.
         setLoadError(error instanceof ApiError ? error.message : 'Không tải được danh sách công việc. Kiểm tra mạng rồi thử lại.')

@@ -255,7 +255,9 @@ export function SuggestedTaskersPanel({ taskId, task }: SuggestedTaskersPanelPro
   const loadSuggestions = (expand: boolean) => {
     setLoadError('')
     fetchSuggestionsWithRetry(taskId, expand)
-      .then(setSuggestions)
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co Tasker goi y nao); neu
+      // khong guard, "suggestions == null" o duoi se dung mai o trang thai "dang tai" (2026-12-01).
+      .then((list) => setSuggestions(list ?? []))
       .catch((error) => {
         // Da thu du MAX_FETCH_ATTEMPTS lan van loi - tra ve gia tri mac dinh (danh sach rong)
         // thay vi de nguyen trang thai "dang tai" mai mai, kem thong bao ro cho nguoi dung.

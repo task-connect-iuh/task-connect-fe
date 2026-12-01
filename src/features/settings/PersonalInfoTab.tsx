@@ -102,7 +102,14 @@ export function PersonalInfoTab({ security, focusField }: PersonalInfoTabProps) 
   useEffect(() => {
     let cancelled = false
     getMyProfile()
-      .then((profile) => { if (!cancelled) applyProfile(profile) })
+      .then((profile) => {
+        if (cancelled) return
+        // apiFetch() co the tra ve undefined (BE phan hoi 204/data rong) - truoc day goi thang
+        // applyProfile(undefined) se throw ngay trong .then(), bi .catch() ben duoi bat nham
+        // thanh "loi mang" chung chung (2026-12-01). Coi nhu chua co ho so, giong 404.
+        if (!profile) { setIsNewProfile(true); return }
+        applyProfile(profile)
+      })
       .catch((error) => {
         if (cancelled) return
         if (error instanceof ApiError && error.code === 'USR-404-PROFILE_NOT_FOUND') {

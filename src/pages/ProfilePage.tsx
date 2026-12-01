@@ -175,6 +175,10 @@ export function ProfilePage() {
     getMyProfile()
       .then((response) => {
         if (cancelled) return
+        // apiFetch() co the tra ve undefined (BE phan hoi 204/data rong) - truoc day goi thang
+        // applyProfile(undefined) se throw ngay trong .then(), bi .catch() ben duoi bat nham
+        // thanh "loi mang" chung chung (2026-12-01). Coi nhu chua co ho so, giong 404.
+        if (!response) { setIsNewProfile(true); return }
         applyProfile(response)
         setBio(response.bio ?? '')
       })
@@ -184,7 +188,7 @@ export function ProfilePage() {
         else setLoadError(error instanceof ApiError ? error.message : 'Không tải được hồ sơ. Kiểm tra mạng rồi thử lại.')
       })
       .finally(() => { if (!cancelled) setLoading(false) })
-    listServiceCategories().then((list) => { if (!cancelled) setCategories(list) }).catch(() => {})
+    listServiceCategories().then((list) => { if (!cancelled) setCategories(list ?? []) }).catch(() => {})
     getMyReputation().then((r) => { if (!cancelled) setReputation(r) }).catch(() => {})
     getMyProfileViews().then((v) => { if (!cancelled) setProfileViews(v) }).catch(() => {})
     getMyActivityStats().then((s) => { if (!cancelled) setActivityStats(s) }).catch(() => {})
@@ -198,12 +202,14 @@ export function ProfilePage() {
     setSkillsLoading(true)
     setSkillsError('')
     getMySkills()
-      .then((list) => { if (!cancelled) setSkills(list) })
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co ky nang nao), khong
+      // phai mang rong; neu khong guard, skills.some() o profileCompleteness.ts se crash trang (2026-12-01).
+      .then((list) => { if (!cancelled) setSkills(list ?? []) })
       .catch((error) => { if (!cancelled) setSkillsError(error instanceof ApiError ? error.message : 'Không tải được kỹ năng đã xác minh.') })
       .finally(() => { if (!cancelled) setSkillsLoading(false) })
     setSlotsLoading(true)
     getMyAvailabilitySlots()
-      .then((list) => { if (!cancelled) setSlots(list) })
+      .then((list) => { if (!cancelled) setSlots(list ?? []) })
       .catch(() => {})
       .finally(() => { if (!cancelled) setSlotsLoading(false) })
     // 404 USR-404-KYC_NOT_FOUND (chua tung nop) la binh thuong - kycStatus da du biet NOT_SUBMITTED.

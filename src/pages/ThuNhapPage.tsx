@@ -47,7 +47,8 @@ function useMyOwedRefundObligations() {
     listComplaintsAsTasker()
       .then((complaints) =>
         Promise.all(
-          complaints.map((complaint) =>
+          // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co khieu nai nao).
+          (complaints ?? []).map((complaint) =>
             findRefundObligation(complaint.id)
               .then((obligation) => (obligation ? { complaint, obligation } : null))
               .catch(() => null),
@@ -165,7 +166,9 @@ export function ThuNhapPage() {
   const [linking, setLinking] = useState(false)
 
   const refreshLedger = () => {
-    getMyEarnings().then(setWithdrawals).catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được sổ thu nhập.'))
+    // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co dong thu nhap nao); neu
+    // khong guard, "withdrawals == null" o duoi se dung mai o trang thai "dang tai" (2026-12-01).
+    getMyEarnings().then((list) => setWithdrawals(list ?? [])).catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được sổ thu nhập.'))
   }
   const refreshBanks = () => {
     getBankAccounts().then(setBanks).catch(() => setBanks([]))

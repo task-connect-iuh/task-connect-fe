@@ -516,7 +516,9 @@ export function InboxPage() {
 
   const refreshInbox = () => {
     getInbox('ALL')
-      .then(setItems)
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co hoi thoai nao), khong
+      // phai null; neu khong guard, "items == null" o duoi se dung mai o trang thai "dang tai" (2026-12-01).
+      .then((list) => setItems(list ?? []))
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được danh sách hội thoại.'))
   }
 
@@ -535,7 +537,8 @@ export function InboxPage() {
 
   const refreshMessages = (applicationId: string) => {
     getMessages(applicationId)
-      .then(setMessages)
+      // "?? []" - cung bug 204->undefined nhu getInbox() o tren.
+      .then((list) => setMessages(list ?? []))
       .catch((error) => setMessagesError(error instanceof ApiError ? error.message : 'Không tải được nội dung hội thoại.'))
   }
 

@@ -50,7 +50,9 @@ export function PriceHistoryPanel({ applicationId }: PriceHistoryPanelProps) {
     setExtraCostBatches(null)
     setError('')
     getPriceHistory(applicationId)
-      .then(setEntries)
+      // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co de xuat gia nao); neu
+      // khong guard, "entries == null" o duoi se dung mai o trang thai "dang tai" (2026-12-01).
+      .then((list) => setEntries(list ?? []))
       .catch((e) => setError(e instanceof ApiError ? e.message : 'Không tải được lịch sử giá.'))
     getExtraCostSummary(applicationId)
       .then((summary) => setExtraCostBatches(

@@ -391,12 +391,14 @@ export function KhieuNaiDetailPage() {
     const load = activeRole === 'tasker' ? listComplaintsAsTasker : listComplaintsAsPoster
     load()
       .then((list) => {
-        const found = list.find((c) => c.id === complaintId) ?? null
+        // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204 (chua co khieu nai nao).
+        const found = (list ?? []).find((c) => c.id === complaintId) ?? null
         setComplaint(found)
         if (!found) setLoadError('Không tìm thấy khiếu nại này.')
       })
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được khiếu nại.'))
-    listComplaintMessages(complaintId).then(setMessages).catch(() => setMessages([]))
+    // "?? []" - cung bug 204->undefined, vd khieu nai moi mo chua co tin nhan nao.
+    listComplaintMessages(complaintId).then((list) => setMessages(list ?? [])).catch(() => setMessages([]))
     findRefundObligation(complaintId).then(setObligation).catch(() => setObligation(null))
   }, [complaintId, activeRole])
 
@@ -777,7 +779,7 @@ export function KhieuNaiDetailPage() {
         setComplaint((prev) => (prev ? { ...prev, status: 'ARBITRATION', isReopened: true, reworkFailReason: reason } : prev))
         if (complaintId) {
           const load = activeRole === 'tasker' ? listComplaintsAsTasker : listComplaintsAsPoster
-          load().then((list) => setComplaint(list.find((c) => c.id === complaintId) ?? null)).catch(() => {})
+          load().then((list) => setComplaint((list ?? []).find((c) => c.id === complaintId) ?? null)).catch(() => {})
         }
         pushToast('success', 'Đã mở lại khiếu nại để Admin phân xử.')
       })
