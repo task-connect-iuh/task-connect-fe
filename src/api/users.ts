@@ -30,7 +30,7 @@ export interface ProfileResponse {
   // null/rong khi chua khai bao - xem V22/V23 o backend.
   locationType: LocationType | null
   arrivalNotes: string | null
-  jobCategoryIds: string[]
+  jobCategoryIds: string[] | null
   kycStatus: KycStatus
   email: string | null
   phone: string | null

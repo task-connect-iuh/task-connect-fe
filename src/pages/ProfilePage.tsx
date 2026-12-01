@@ -321,7 +321,7 @@ export function ProfilePage() {
                           </div>
                           <div className="flex gap-2 flex-wrap">
                             {isTasker && <TaskerStatBadges identityVerified={kycStatus === 'VERIFIED'} performance={performance} />}
-                            {isPoster && (profile?.jobCategoryIds.length ?? 0) > 0 && <Badge tone="neutral" icon="clipboard-list">{profile?.jobCategoryIds.length} nhóm việc thường thuê</Badge>}
+                            {isPoster && (profile?.jobCategoryIds?.length ?? 0) > 0 && <Badge tone="neutral" icon="clipboard-list">{profile?.jobCategoryIds?.length} nhóm việc thường thuê</Badge>}
                             {isPoster && locationTypeLabel && <Badge tone="neutral" icon="home">{locationTypeLabel}</Badge>}
                           </div>
                         </div>
