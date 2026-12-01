@@ -1,9 +1,12 @@
 import { sessionFromTokenResponse, useAuthStore } from '../stores/useAuthStore.ts'
 import type { TokenResponse } from './auth.ts'
 
-// Base URL backend Spring Boot, xem task-connect-be/README.md. Doc tu VITE_API_BASE_URL,
-// fallback localhost khi chay npm run dev ma khong set bien moi truong.
-const BASE_URL = `${import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'}/api/v1`
+// Luon goi duong dan tuong doi (same-origin) de refresh_token cookie (httpOnly,
+// SameSite=None) khong bi trinh duyet coi la third-party cookie va chan luu. Request
+// duoc proxy sang backend thuc (Railway) qua Rewrite Rule cua Render (production) hoac
+// qua server.proxy cua Vite (npm run dev) - xem vite.config.ts. Khong con doc tu
+// VITE_API_BASE_URL.
+const BASE_URL = '/api/v1'
 
 // Ma loi JwtAuthenticationEntryPoint tra ve khi access token thieu/sai/het han
 // (security/JwtAuthenticationEntryPoint.java) - rieng biet voi AUTH-401-INVALID_CREDENTIALS
