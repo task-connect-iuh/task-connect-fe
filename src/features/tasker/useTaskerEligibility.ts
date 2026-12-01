@@ -38,11 +38,22 @@ export function useTaskerEligibility() {
   const [loadError, setLoadError] = useState('')
 
   const load = useCallback(() => {
-    Promise.all([listServiceCategories(), getMySkills(), getMyProfile()])
+    Promise.all([
+      listServiceCategories(),
+      getMySkills(),
+      // Tasker moi, chua tung PATCH ho so se bi 404 USR-404-PROFILE_NOT_FOUND (binh thuong,
+      // giong moi noi khac goi getMyProfile() - xem users.ts) - coi nhu chua xac thuc KYC,
+      // KHONG bien thanh loi cung chan ca tab Tim viec (2026-12-01).
+      getMyProfile().catch((error) => {
+        if (error instanceof ApiError && error.code === 'USR-404-PROFILE_NOT_FOUND') return null
+        throw error
+      }),
+    ])
       .then(([categoryList, skillList, profile]) => {
-        setCategories(categoryList)
-        setSkills(skillList)
-        setKycStatus(profile.kycStatus)
+        // "?? []" - apiFetch() tra ve undefined khi BE phan hoi 204.
+        setCategories(categoryList ?? [])
+        setSkills(skillList ?? [])
+        setKycStatus(profile?.kycStatus ?? null)
       })
       .catch((error) => setLoadError(error instanceof ApiError ? error.message : 'Không tải được dữ liệu hồ sơ.'))
   }, [])
