@@ -100,6 +100,7 @@ export function TimeChangeReconfirmCard({
           )}
           {actionLabel && onAction && (
             <button
+              className="tc-link-btn"
               type="button"
               onClick={onAction}
               title={actionLabel}

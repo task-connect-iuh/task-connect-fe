@@ -67,7 +67,7 @@ export function PhoneVerificationGatePage() {
         <button
           type="button"
           onClick={() => void handleBackToLogin()}
-          className="cursor-pointer border-0 bg-transparent p-0"
+          className="tc-press cursor-pointer border-0 bg-transparent p-0"
           style={{ alignSelf: 'center', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', fontWeight: 'var(--fw-bold)' }}
         >
           Quay lại đăng nhập

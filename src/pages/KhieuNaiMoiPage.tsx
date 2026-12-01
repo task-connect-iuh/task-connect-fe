@@ -261,6 +261,7 @@ export function KhieuNaiMoiPage() {
               <div className="flex gap-2 flex-wrap" role="group">
                 {OUTCOMES.map((o) => (
                   <button
+                    className="tc-press"
                     key={o}
                     type="button"
                     onClick={() => setOutcome(o)}
@@ -289,6 +290,7 @@ export function KhieuNaiMoiPage() {
                       const picked = Number(amountText.replace(/\D/g, '')) === amt && amountText !== ''
                       return (
                         <button
+                          className="tc-press"
                           key={pct}
                           type="button"
                           onClick={() => setAmountText(String(amt))}

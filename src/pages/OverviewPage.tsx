@@ -28,6 +28,7 @@ import { NotificationRow } from '../features/notifications/NotificationRow.tsx'
 import { useNotificationFeed } from '../features/notifications/useNotificationFeed.ts'
 import { TaskerWorkStatusCard } from '../features/tasker/TaskerWorkStatusCard.tsx'
 import { toKycStatusState, useTaskerEligibility } from '../features/tasker/useTaskerEligibility.ts'
+import { ReputationCard } from '../features/overview/ReputationCard.tsx'
 import { StatsSection } from '../features/overview/StatsSection.tsx'
 import type { KpiStat } from '../features/overview/StatsSection.tsx'
 import { ledgerFromApplications, ledgerFromTasks } from '../features/overview/statsLedger.ts'
@@ -406,6 +407,8 @@ function PosterOverview() {
           </div>
         </Card>
 
+        <ReputationCard role="poster" />
+
         <OverviewNotificationsCard />
 
         <Card padding="var(--sp-5)">
@@ -561,24 +564,6 @@ function TaskerOverview() {
 
   return (
     <div className="flex flex-col gap-5">
-      {ready && kycStatus !== 'VERIFIED' && (
-        <KycStatus
-          state={toKycStatusState(kycStatus)}
-          reason={
-            kycStatus === 'VERIFYING'
-              ? 'Hồ sơ của bạn đang chờ duyệt (thường trong 24 giờ). Bạn chưa thể ứng tuyển việc cho tới khi được duyệt.'
-              : kycStatus === 'REJECTED'
-                ? 'Hồ sơ xác minh danh tính bị từ chối. Nộp lại để có thể ứng tuyển việc.'
-                : 'Bạn cần xác minh danh tính (KYC) trước khi ứng tuyển việc.'
-          }
-          action={
-            <Button size="sm" variant="secondary" onClick={() => navigate('/xac-thuc-danh-tinh')}>
-              {kycStatus === 'VERIFYING' || kycStatus === 'REJECTED' ? 'Xem hồ sơ xác minh' : 'Đến xác minh'}
-            </Button>
-          }
-        />
-      )}
-
       {loadError && <Alert tone="danger" title="Không tải được dữ liệu">{loadError}</Alert>}
 
       <div className="tc-cols-main-side tc-cols-main-side--wide gap-6 items-start">
@@ -751,13 +736,36 @@ function TaskerOverview() {
         </div>
 
         <div className="flex flex-col gap-5">
-          {ready && kycStatus === 'VERIFIED' && (
-            <KycStatus
-              state="approved"
-              reason="Danh tính của bạn đã được xác minh."
-              action={<Button size="sm" variant="secondary" onClick={() => navigate('/xac-thuc-danh-tinh')}>Xem hồ sơ xác minh</Button>}
-            />
+          {/* The KYC dat dau cot phai cho MOI trang thai (2026-12-01, yeu cau nguoi dung) - truoc day chua xac minh /
+              dang duyet / bi tu choi thi trai ngang ca man phia tren, chi VERIFIED moi nam o cot phai. */}
+          {ready && (
+            kycStatus === 'VERIFIED'
+              ? (
+                  <KycStatus
+                    state="approved"
+                    reason="Danh tính của bạn đã được xác minh."
+                    action={<Button size="sm" variant="secondary" onClick={() => navigate('/xac-thuc-danh-tinh')}>Xem hồ sơ xác minh</Button>}
+                  />
+                )
+              : (
+                  <KycStatus
+                    state={toKycStatusState(kycStatus)}
+                    reason={
+                      kycStatus === 'VERIFYING'
+                        ? 'Hồ sơ của bạn đang chờ duyệt (thường trong 24 giờ). Bạn chưa thể ứng tuyển việc cho tới khi được duyệt.'
+                        : kycStatus === 'REJECTED'
+                          ? 'Hồ sơ xác minh danh tính bị từ chối. Nộp lại để có thể ứng tuyển việc.'
+                          : 'Bạn cần xác minh danh tính (KYC) trước khi ứng tuyển việc.'
+                    }
+                    action={
+                      <Button size="sm" variant="secondary" onClick={() => navigate('/xac-thuc-danh-tinh')}>
+                        {kycStatus === 'VERIFYING' || kycStatus === 'REJECTED' ? 'Xem hồ sơ xác minh' : 'Đến xác minh'}
+                      </Button>
+                    }
+                  />
+                )
           )}
+          <ReputationCard role="tasker" />
           <OverviewNotificationsCard />
           {/* Trang thai nhan viec (2026-11-15): "Dang nhan viec moi" + "Nhan viec gap" - dat cuoi cot phai, duoi the thong bao. */}
           <TaskerWorkStatusCard />

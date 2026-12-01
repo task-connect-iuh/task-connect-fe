@@ -178,6 +178,7 @@ export function PhoneVerificationFlow({ initialPhone, onVerified, secondaryActio
             Chúng tôi đã gửi mã xác minh đến <strong>{phone.trim()}</strong>.{' '}
             {!lockPhone && (
               <button
+                className="tc-link-btn"
                 type="button"
                 onClick={() => { setStep('phone'); setOtp(''); setOtpError('') }}
                 style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--text-link)', fontWeight: 'var(--fw-bold)', textDecoration: 'underline' }}
@@ -191,6 +192,7 @@ export function PhoneVerificationFlow({ initialPhone, onVerified, secondaryActio
               `Gửi lại mã sau ${resendCountdown}s.`
             ) : (
               <button
+                className="tc-link-btn"
                 type="button"
                 disabled={busy}
                 onClick={() => void handleSendCode()}

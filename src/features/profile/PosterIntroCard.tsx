@@ -139,7 +139,7 @@ export function PosterIntroCard({ profile, onProfileUpdated, categories, highlig
                   aria-expanded={addressInfoOpen}
                   aria-controls="poster-address-info"
                   onClick={() => setAddressInfoOpen((open) => !open)}
-                  className="inline-flex items-center justify-center"
+                  className="tc-press inline-flex items-center justify-center"
                   style={{ flex: '0 0 auto', width: 32, height: 32, borderRadius: 'var(--r-sm)', border: 'none', background: addressInfoOpen ? 'var(--surface-card)' : 'transparent', color: addressInfoOpen ? 'var(--text-body)' : 'var(--text-muted)', cursor: 'pointer' }}
                 >
                   <Icon name="info" size={16} />

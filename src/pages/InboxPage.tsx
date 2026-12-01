@@ -1292,6 +1292,7 @@ export function InboxPage() {
         const unread = tabUnreadCounts[config.value]
         return (
           <button
+            className="tc-press"
             key={config.value}
             type="button" role="tab" aria-selected={selected}
             title={config.label} aria-label={unread > 0 ? `${config.label}, ${unread} tin nhắn chưa đọc` : config.label}
@@ -1869,6 +1870,7 @@ export function InboxPage() {
       title="Tin nhắn & chốt giá"
       subtitle="Hỏi rõ trước, chốt giá sau — mọi lần đổi giá đều là một hành động có ghi nhận"
       bare={focusMode}
+      reveal={false}
       actions={(
         <Button variant="secondary" size="sm" icon="maximize-2" onClick={() => setFocusMode(true)}>
           Toàn màn hình
