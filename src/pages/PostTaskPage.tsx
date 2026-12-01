@@ -159,8 +159,12 @@ export function PostTaskPage() {
   }, [])
 
   useEffect(() => {
+    // "?? []" vi backend tra 204 No Content (payload=null) khi chua luu dia chi nao - apiFetch()
+    // luc do tra ve "data" la undefined chu khong phai mang rong, setSavedAddresses(undefined)
+    // se lam savedAddresses.length o duoi crash (2026-12-01, phat hien khi profile Poster chua
+    // tung luu dia chi nao thi vao PostTaskPage trang bi trang).
     getMySavedAddresses()
-      .then(setSavedAddresses)
+      .then((list) => setSavedAddresses(list ?? []))
       .catch(() => {})
   }, [])
 
