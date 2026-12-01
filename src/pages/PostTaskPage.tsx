@@ -153,8 +153,11 @@ export function PostTaskPage() {
   const lightbox = useImageLightbox()
 
   useEffect(() => {
+    // "?? []" vi backend tra 204 No Content khi chua co nhom dich vu nao - apiFetch() luc do
+    // tra ve undefined, setCategories(undefined) lam categories khong bao gio truthy, dropdown
+    // "Nhom dich vu" ket o "Dang tai..." vinh vien (2026-12-01).
     listServiceCategories()
-      .then(setCategories)
+      .then((list) => setCategories(list ?? []))
       .catch((error) => setCategoriesError(error instanceof ApiError ? error.message : 'Không tải được danh sách nhóm dịch vụ.'))
   }, [])
 
