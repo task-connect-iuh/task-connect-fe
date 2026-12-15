@@ -1,7 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom'
 import { AccountSecurityPage } from '../pages/AccountSecurityPage.tsx'
 import { ForgotPasswordPage } from '../pages/ForgotPasswordPage.tsx'
-import { InboxPage } from '../pages/InboxPage.tsx'
+import { InboxPage } from '../features/chat/pages/InboxPage.tsx'
 import { JobsPage } from '../features/tasks/pages/JobsPage.tsx'
 import { KhieuNaiDetailPage } from '../pages/KhieuNaiDetailPage.tsx'
 import { KhieuNaiListPage } from '../pages/KhieuNaiListPage.tsx'

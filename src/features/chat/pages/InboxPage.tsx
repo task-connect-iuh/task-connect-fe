@@ -13,18 +13,18 @@ import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
-import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
+import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
 import { Textarea } from '@ds/components/forms/Textarea'
-import { AppShell } from '../components/AppShell.tsx'
-import { DialogViewport } from '../components/DialogViewport.tsx'
-import { Tooltip } from '../components/Tooltip.tsx'
-import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
-import { useAuthStore } from '../stores/useAuthStore.ts'
-import { useToastStore } from '../stores/useToastStore.ts'
-import { CounterpartAvatarButton } from '../features/profile/CounterpartProfileDialog.tsx'
-import { BANK_MISSING_HINT, useBankLinked } from '../features/tasker/useBankLinked.ts'
-import { useScheduleConflictGuard } from '../features/tasker/useScheduleConflictGuard.tsx'
-import { ApiError } from '../api/client.ts'
+import { AppShell } from '../../../components/AppShell.tsx'
+import { DialogViewport } from '../../../components/DialogViewport.tsx'
+import { Tooltip } from '../../../components/Tooltip.tsx'
+import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
+import { useAuthStore } from '../../../stores/useAuthStore.ts'
+import { useToastStore } from '../../../stores/useToastStore.ts'
+import { CounterpartAvatarButton } from '../../../features/profile/CounterpartProfileDialog.tsx'
+import { BANK_MISSING_HINT, useBankLinked } from '../../../features/tasker/useBankLinked.ts'
+import { useScheduleConflictGuard } from '../../../features/tasker/useScheduleConflictGuard.tsx'
+import { ApiError } from '../../../api/client.ts'
 import {
   acceptPriceProposal,
   acceptRescheduleProposal,
@@ -45,8 +45,8 @@ import {
   unpinMessage,
   withdrawPriceProposal,
   withdrawRescheduleProposal,
-} from '../api/chat.ts'
-import type { ChatApplicationStatusResponse, ChatInboxItemResponse, ChatMessageResponse, ChatMessageType, InboxTab } from '../api/chat.ts'
+} from '../../../api/chat.ts'
+import type { ChatApplicationStatusResponse, ChatInboxItemResponse, ChatMessageResponse, ChatMessageType, InboxTab } from '../../../api/chat.ts'
 import {
   applyFromInquiry,
   approveExtraCostBatch,
@@ -63,7 +63,7 @@ import {
   topUpExtraCostEscrow,
   withdrawApplication,
   withdrawExtraCostBatch,
-} from '../api/tasks.ts'
+} from '../../../api/tasks.ts'
 import type {
   ConfirmExtraCostItemPrice,
   ExtraCostItemInput,
@@ -74,36 +74,36 @@ import type {
   TaskApplicationStatus,
   TaskResponse,
   TaskStatus,
-} from '../api/tasks.ts'
-import { ExtraCostBreakdownCard } from '../features/tasks/components/ExtraCostBreakdownCard.tsx'
-import { ExtraCostDialog } from '../features/tasks/components/ExtraCostDialog.tsx'
-import { ConfirmExtraCostPriceDialog } from '../features/tasks/components/ConfirmExtraCostPriceDialog.tsx'
-import { WithdrawExtraCostReasonDialog } from '../features/tasks/components/WithdrawExtraCostReasonDialog.tsx'
-import { formatChatTime, formatVnd } from '../features/chat/chatFormat.ts'
-import { uploadChatAttachments, validateAttachmentSelection } from '../features/chat/attachmentUpload.ts'
-import { getSystemParameters, type SystemParametersResponse } from '../api/systemParameters.ts'
-import { TaskDetailDialog } from '../features/tasks/pages/MyTasksPage.tsx'
-import { ApplicationDetailDialog } from '../features/tasker/pages/TaskerJobsPage.tsx'
-import { ConfirmDialog } from '../features/tasks/pages/TaskCandidatesPage.tsx'
-import { ChatMessageBubble } from '../features/chat/components/ChatMessageBubble.tsx'
-import { EmojiPickerDialog } from '../features/chat/components/EmojiPickerDialog.tsx'
-import { ExtraCostBatchCard } from '../features/chat/components/ExtraCostBatchCard.tsx'
-import { PinnedMessagesBar } from '../features/chat/components/PinnedMessagesBar.tsx'
-import { PriceHistoryPanel } from '../features/chat/components/PriceHistoryPanel.tsx'
-import { PriceProposalCard } from '../features/chat/components/PriceProposalCard.tsx'
-import { PrivateNoteCard } from '../features/chat/components/PrivateNoteCard.tsx'
-import { ReplyComposerBar } from '../features/chat/components/ReplyComposerBar.tsx'
-import { RescheduleProposalCard } from '../features/chat/components/RescheduleProposalCard.tsx'
-import { RescheduleProposalDialog } from '../features/chat/components/RescheduleProposalDialog.tsx'
-import { SystemMessageRow } from '../features/chat/components/SystemMessageRow.tsx'
-import { TaskEditDiffDialog } from '../features/tasks/components/TaskEditDiffDialog.tsx'
-import { formatLead, isRescheduleTooLate, isScheduleTooSoon, useTaskTimingParams } from '../features/tasks/taskTiming.ts'
-import { TimeChangeReconfirmCard } from '../features/chat/components/TimeChangeReconfirmCard.tsx'
-import { reconfirmKindOfSystemBody } from '../features/chat/reconfirmMessages.ts'
-import { VoiceRecorderButton } from '../features/chat/components/VoiceRecorderButton.tsx'
-import { useChatSocket } from '../features/chat/useChatSocket.ts'
-import { useExtraCostSocket } from '../features/booking/useExtraCostSocket.ts'
-import { useChatInboxStore } from '../stores/useChatInboxStore.ts'
+} from '../../../api/tasks.ts'
+import { ExtraCostBreakdownCard } from '../../../features/tasks/components/ExtraCostBreakdownCard.tsx'
+import { ExtraCostDialog } from '../../../features/tasks/components/ExtraCostDialog.tsx'
+import { ConfirmExtraCostPriceDialog } from '../../../features/tasks/components/ConfirmExtraCostPriceDialog.tsx'
+import { WithdrawExtraCostReasonDialog } from '../../../features/tasks/components/WithdrawExtraCostReasonDialog.tsx'
+import { formatChatTime, formatVnd } from '../../../features/chat/chatFormat.ts'
+import { uploadChatAttachments, validateAttachmentSelection } from '../../../features/chat/attachmentUpload.ts'
+import { getSystemParameters, type SystemParametersResponse } from '../../../api/systemParameters.ts'
+import { TaskDetailDialog } from '../../../features/tasks/pages/MyTasksPage.tsx'
+import { ApplicationDetailDialog } from '../../../features/tasker/pages/TaskerJobsPage.tsx'
+import { ConfirmDialog } from '../../../features/tasks/pages/TaskCandidatesPage.tsx'
+import { ChatMessageBubble } from '../../../features/chat/components/ChatMessageBubble.tsx'
+import { EmojiPickerDialog } from '../../../features/chat/components/EmojiPickerDialog.tsx'
+import { ExtraCostBatchCard } from '../../../features/chat/components/ExtraCostBatchCard.tsx'
+import { PinnedMessagesBar } from '../../../features/chat/components/PinnedMessagesBar.tsx'
+import { PriceHistoryPanel } from '../../../features/chat/components/PriceHistoryPanel.tsx'
+import { PriceProposalCard } from '../../../features/chat/components/PriceProposalCard.tsx'
+import { PrivateNoteCard } from '../../../features/chat/components/PrivateNoteCard.tsx'
+import { ReplyComposerBar } from '../../../features/chat/components/ReplyComposerBar.tsx'
+import { RescheduleProposalCard } from '../../../features/chat/components/RescheduleProposalCard.tsx'
+import { RescheduleProposalDialog } from '../../../features/chat/components/RescheduleProposalDialog.tsx'
+import { SystemMessageRow } from '../../../features/chat/components/SystemMessageRow.tsx'
+import { TaskEditDiffDialog } from '../../../features/tasks/components/TaskEditDiffDialog.tsx'
+import { formatLead, isRescheduleTooLate, isScheduleTooSoon, useTaskTimingParams } from '../../../features/tasks/taskTiming.ts'
+import { TimeChangeReconfirmCard } from '../../../features/chat/components/TimeChangeReconfirmCard.tsx'
+import { reconfirmKindOfSystemBody } from '../../../features/chat/reconfirmMessages.ts'
+import { VoiceRecorderButton } from '../../../features/chat/components/VoiceRecorderButton.tsx'
+import { useChatSocket } from '../../../features/chat/useChatSocket.ts'
+import { useExtraCostSocket } from '../../../features/booking/useExtraCostSocket.ts'
+import { useChatInboxStore } from '../../../stores/useChatInboxStore.ts'
 
 // Nhan dien SYSTEM message "can Tasker xac nhan lai" (doi gio / chot gio / tu choi gia) de nang cap thanh
 // TimeChangeReconfirmCard thay vi SystemMessageRow phang - khop theo phan dau cau, xem reconfirmMessages.ts.
