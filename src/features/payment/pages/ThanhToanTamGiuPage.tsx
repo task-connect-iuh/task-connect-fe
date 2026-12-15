@@ -7,12 +7,12 @@ import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { DataRow } from '@ds/components/marketplace/DataRow'
 import { Icon } from '@ds/components/core/Icon'
-import { AppShell } from '../components/AppShell.tsx'
-import { ApiError } from '../api/client.ts'
-import { getExtraCostSummary, getTask, getTaskApplicants, requestEscrowCheckoutLink } from '../api/tasks.ts'
-import type { ExtraCostMoneySummaryResponse, TaskApplicationResponse, TaskResponse } from '../api/tasks.ts'
-import { getSystemParameters } from '../api/systemParameters.ts'
-import { formatVnd } from '../features/chat/chatFormat.ts'
+import { AppShell } from '../../../components/AppShell.tsx'
+import { ApiError } from '../../../api/client.ts'
+import { getExtraCostSummary, getTask, getTaskApplicants, requestEscrowCheckoutLink } from '../../../api/tasks.ts'
+import type { ExtraCostMoneySummaryResponse, TaskApplicationResponse, TaskResponse } from '../../../api/tasks.ts'
+import { getSystemParameters } from '../../../api/systemParameters.ts'
+import { formatVnd } from '../../../features/chat/chatFormat.ts'
 
 /**
  * Man "Thanh toan tam giu" (Checkpoint 10, bu khoang trong FE sau khi tich hop PayOS that) -

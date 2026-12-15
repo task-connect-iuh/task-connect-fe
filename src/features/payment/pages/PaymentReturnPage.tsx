@@ -4,9 +4,9 @@ import { Alert } from '@ds/components/feedback/Alert'
 import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { Icon } from '@ds/components/core/Icon'
-import { AppShell } from '../components/AppShell.tsx'
-import { ApiError } from '../api/client.ts'
-import { resolveBookingRedirect } from '../api/tasks.ts'
+import { AppShell } from '../../../components/AppShell.tsx'
+import { ApiError } from '../../../api/client.ts'
+import { resolveBookingRedirect } from '../../../api/tasks.ts'
 
 export type PaymentReturnVariant =
   | 'return' | 'cancel' | 'topup-return' | 'topup-cancel' | 'platform-fee-return' | 'platform-fee-cancel'
