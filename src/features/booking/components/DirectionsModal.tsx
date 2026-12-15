@@ -5,12 +5,12 @@ import { Alert } from '@ds/components/feedback/Alert'
 import { Button } from '@ds/components/core/Button'
 import { Dialog } from '@ds/components/feedback/Dialog'
 import { Tabs } from '@ds/components/navigation/Tabs'
-import { DialogViewport } from './DialogViewport.tsx'
-import { getRouteApi } from '../api/map.ts'
-import type { RouteResultApi, VietMapVehicle } from '../api/map.ts'
-import { ApiError } from '../api/client.ts'
-import { VIETMAP_STYLE_URL } from '../utils/vietmapStyle.ts'
-import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
+import { DialogViewport } from '../../../components/DialogViewport.tsx'
+import { getRouteApi } from '../../../api/map.ts'
+import type { RouteResultApi, VietMapVehicle } from '../../../api/map.ts'
+import { ApiError } from '../../../api/client.ts'
+import { VIETMAP_STYLE_URL } from '../../../utils/vietmapStyle.ts'
+import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
 
 // Cham xanh dac trung "vi tri cua toi" (khac ghim teal cua diem den, dung chung SVG voi
 // LocationPickerMap.tsx) - kich thuoc/mau deu lay tu token DS (--sp-4, --bw, --info...) qua var().

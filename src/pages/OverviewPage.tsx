@@ -34,8 +34,8 @@ import { ledgerFromApplications, ledgerFromTasks } from '../features/overview/st
 import { useAuthStore } from '../stores/useAuthStore.ts'
 import {
   CATEGORY_ICON_BY_NAME, TASK_STATUS_LABEL, TASK_STATUS_TONE, formatWeekdayTime, lifecycleStepFor, needsActionSummary,
-} from './MyTasksPage.tsx'
-import { applicationLifecycleStep, applicationStatusBadge, formatBudget, formatDistance } from './TaskerJobsPage.tsx'
+} from '../features/tasks/pages/MyTasksPage.tsx'
+import { applicationLifecycleStep, applicationStatusBadge, formatBudget, formatDistance } from '../features/tasker/pages/TaskerJobsPage.tsx'
 
 // Man Tong quan sau dang nhap, danh cho ca Poster va Tasker. Rebuild 2026-10-18 theo mockup
 // hop nhat moi nguoi dung gui (file .html xuat tu mot ban "dc" dung chung 1 prop role cho ca 2

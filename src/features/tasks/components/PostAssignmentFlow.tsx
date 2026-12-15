@@ -12,7 +12,7 @@ import { StatusPill } from '@ds/components/marketplace/StatusPill'
 import { Textarea } from '@ds/components/forms/Textarea'
 import { Dialog } from '@ds/components/feedback/Dialog'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
-import { DirectionsModal } from '../../../components/DirectionsModal.tsx'
+import { DirectionsModal } from '../../booking/components/DirectionsModal.tsx'
 import { CancelBookingDialog } from './CancelBookingDialog.tsx'
 import { distanceMeters, formatArrivalDistance, getCurrentPositionOrNull } from '../../booking/arrivalDistance.ts'
 import {

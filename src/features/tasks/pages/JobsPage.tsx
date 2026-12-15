@@ -1,6 +1,6 @@
-import { useAuthStore } from '../stores/useAuthStore.ts'
+import { useAuthStore } from '../../../stores/useAuthStore.ts'
 import { MyTasksPage } from './MyTasksPage.tsx'
-import { TaskerJobsPage } from './TaskerJobsPage.tsx'
+import { TaskerJobsPage } from '../../tasker/pages/TaskerJobsPage.tsx'
 
 /**
  * Wrapper cho route "/viec-cua-toi" - dung chung 1 duong dan cho ca Poster va Tasker (khop

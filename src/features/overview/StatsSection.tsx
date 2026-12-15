@@ -5,7 +5,7 @@ import { Card } from '@ds/components/core/Card'
 import { Icon } from '@ds/components/core/Icon'
 import { Select } from '../../components/Select.tsx'
 import { StatusPill } from '@ds/components/marketplace/StatusPill'
-import { CATEGORY_ICON_BY_NAME } from '../../pages/MyTasksPage.tsx'
+import { CATEGORY_ICON_BY_NAME } from '../../features/tasks/pages/MyTasksPage.tsx'
 import {
   buildStatsCsv, computeStats, defaultCustomRange, fmtDM, formatVnd, ledgerDateNote, quickRanges, startOfDay, statsCsvFileName, toIsoDate, unitLabel,
 } from './statsModel.ts'

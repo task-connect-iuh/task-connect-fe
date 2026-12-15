@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import type { NotificationType } from '../api/notifications.ts'
-import { useNotificationRefresh } from '../features/notifications/useNotificationRefresh.ts'
+import type { NotificationType } from '../../../api/notifications.ts'
+import { useNotificationRefresh } from '../../../features/notifications/useNotificationRefresh.ts'
 import type { ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
@@ -12,12 +12,12 @@ import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
-import { QuickAmountChips } from '../components/QuickAmountChips.tsx'
+import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
 import { DataRow } from '@ds/components/marketplace/DataRow'
-import { Select } from '../components/Select.tsx'
+import { Select } from '../../../components/Select.tsx'
 import { Tabs } from '@ds/components/navigation/Tabs'
-import { AppShell } from '../components/AppShell.tsx'
-import { DialogViewport } from '../components/DialogViewport.tsx'
+import { AppShell } from '../../../components/AppShell.tsx'
+import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { FileDropzone } from '../components/FileDropzone.tsx'
 import {
   cancelMyCertification,
@@ -28,7 +28,7 @@ import {
   listCertificateRequirements,
   listServiceCategories,
   submitSkill,
-} from '../api/users.ts'
+} from '../../../api/users.ts'
 import type {
   CategoryCertificateRequirementResponse,
   CertificationDetailResponse,
@@ -36,13 +36,13 @@ import type {
   KycStatusResponse,
   ServiceCategoryResponse,
   TaskerSkillResponse,
-} from '../api/users.ts'
-import { ApiError } from '../api/client.ts'
-import { useTaskerSkillsBadgeStore } from '../stores/useTaskerSkillsBadgeStore.ts'
-import { useToastStore } from '../stores/useToastStore.ts'
-import { uploadFileToPresignedUrl } from '../utils/s3Upload.ts'
-import { formatDate } from '../utils/formatDate.ts'
-import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
+} from '../../../api/users.ts'
+import { ApiError } from '../../../api/client.ts'
+import { useTaskerSkillsBadgeStore } from '../../../stores/useTaskerSkillsBadgeStore.ts'
+import { useToastStore } from '../../../stores/useToastStore.ts'
+import { uploadFileToPresignedUrl } from '../../../utils/s3Upload.ts'
+import { formatDate } from '../../../utils/formatDate.ts'
+import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
 
 const ALLOWED_CERTIFICATE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 

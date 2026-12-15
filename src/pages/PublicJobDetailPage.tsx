@@ -14,7 +14,7 @@ import { ApiError } from '../api/client.ts'
 import { PublicTopBar } from '../features/public/PublicTopBar.tsx'
 import { useAuthStore } from '../stores/useAuthStore.ts'
 import { SUPPLIES_STATUS_LABELS } from '../utils/suppliesStatus.ts'
-import { CATEGORY_ICON_BY_NAME, formatWeekdayTime } from './MyTasksPage.tsx'
+import { CATEGORY_ICON_BY_NAME, formatWeekdayTime } from '../features/tasks/pages/MyTasksPage.tsx'
 
 /**
  * Chi tiet 1 viec dang mo cho KHACH (che do khach, 2026-11-12) tai "/viec-dang-mo/:taskId" - khong boc guard. KHONG co dia chi,

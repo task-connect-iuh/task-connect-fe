@@ -3,10 +3,10 @@ import { Button } from '@ds/components/core/Button'
 import { Dialog } from '@ds/components/feedback/Dialog'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
-import type { ClarifyingQuestionResponse } from '../api/tasks.ts'
-import { refineClarifyingAnswers } from '../api/tasks.ts'
-import { DialogViewport } from './DialogViewport.tsx'
-import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
+import type { ClarifyingQuestionResponse } from '../../../api/tasks.ts'
+import { refineClarifyingAnswers } from '../../../api/tasks.ts'
+import { DialogViewport } from '../../../components/DialogViewport.tsx'
+import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
 
 interface ClarifyAssistantDialogProps {
   /** Toi da 3 cau hoi AI sinh khi mo ta tu anh con chung chung, chua neu ro mot su co cu the. */

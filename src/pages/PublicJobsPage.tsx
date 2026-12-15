@@ -15,7 +15,7 @@ import type { PublicTaskItem } from '../api/publicTasks.ts'
 import { ApiError } from '../api/client.ts'
 import { PublicTopBar } from '../features/public/PublicTopBar.tsx'
 import { useAuthStore } from '../stores/useAuthStore.ts'
-import { CATEGORY_ICON_BY_NAME, formatWeekdayTime } from './MyTasksPage.tsx'
+import { CATEGORY_ICON_BY_NAME, formatWeekdayTime } from '../features/tasks/pages/MyTasksPage.tsx'
 
 /** The 1 viec cong khai - KHONG co dia chi/khoang cach/Poster/anh (BE khong tra, xem PublicTaskItem), chi tieu de, danh muc, gio hen, ngan sach. */
 function PublicJobCard({ job, onClick }: { job: PublicTaskItem, onClick: () => void }) {
