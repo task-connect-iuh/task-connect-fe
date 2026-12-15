@@ -3,10 +3,10 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { Button } from '@ds/components/core/Button'
 import { Field } from '@ds/components/forms/Field'
 import { Input } from '@ds/components/forms/Input'
-import { AuthLayout } from '../features/auth/AuthLayout.tsx'
-import { forgotPassword } from '../api/auth.ts'
-import { ApiError } from '../api/client.ts'
-import { submitOnEnter } from '../features/auth/submitOnEnter.ts'
+import { AuthLayout } from '../../../features/auth/AuthLayout.tsx'
+import { forgotPassword } from '../../../api/auth.ts'
+import { ApiError } from '../../../api/client.ts'
+import { submitOnEnter } from '../../../features/auth/submitOnEnter.ts'
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i
 

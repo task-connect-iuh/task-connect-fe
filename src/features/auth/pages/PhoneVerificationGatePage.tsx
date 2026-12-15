@@ -1,12 +1,12 @@
 import { Navigate, useNavigate } from 'react-router-dom'
-import { AuthLayout } from '../features/auth/AuthLayout.tsx'
-import { PhoneVerificationFlow } from '../features/auth/PhoneVerificationFlow.tsx'
-import { logout as logoutRequest, updatePhone } from '../api/auth.ts'
-import { broadcastLogout } from '../stores/authBroadcast.ts'
-import { useAuthStore } from '../stores/useAuthStore.ts'
-import { useProfileStore } from '../stores/useProfileStore.ts'
-import { useTaskerSkillsBadgeStore } from '../stores/useTaskerSkillsBadgeStore.ts'
-import { useToastStore } from '../stores/useToastStore.ts'
+import { AuthLayout } from '../../../features/auth/AuthLayout.tsx'
+import { PhoneVerificationFlow } from '../../../features/auth/PhoneVerificationFlow.tsx'
+import { logout as logoutRequest, updatePhone } from '../../../api/auth.ts'
+import { broadcastLogout } from '../../../stores/authBroadcast.ts'
+import { useAuthStore } from '../../../stores/useAuthStore.ts'
+import { useProfileStore } from '../../../stores/useProfileStore.ts'
+import { useTaskerSkillsBadgeStore } from '../../../stores/useTaskerSkillsBadgeStore.ts'
+import { useToastStore } from '../../../stores/useToastStore.ts'
 
 /**
  * Man hinh yeu cau xac minh so dien thoai qua Firebase Phone Auth - cong BAT BUOC, khong con
