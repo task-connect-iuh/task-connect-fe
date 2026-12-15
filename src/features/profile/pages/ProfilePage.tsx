@@ -12,13 +12,13 @@ import { Textarea } from '@ds/components/forms/Textarea'
 import { DataRow } from '@ds/components/marketplace/DataRow'
 import { TrustScore } from '@ds/components/marketplace/TrustScore'
 import { Tabs } from '@ds/components/navigation/Tabs'
-import { AppShell } from '../components/AppShell.tsx'
-import { PosterIntroCard } from '../features/profile/PosterIntroCard.tsx'
-import { PublicProfileView, TaskerStatBadges } from '../features/profile/PublicProfileView.tsx'
-import { TaskerCapabilityCard } from '../features/profile/TaskerCapabilityCard.tsx'
-import { TaskerWorkStatusCard } from '../features/tasker/TaskerWorkStatusCard.tsx'
-import { buildCompleteness, completenessPercent } from '../features/profile/profileCompleteness.ts'
-import type { CompletenessItem } from '../features/profile/profileCompleteness.ts'
+import { AppShell } from '../../../components/AppShell.tsx'
+import { PosterIntroCard } from '../../../features/profile/PosterIntroCard.tsx'
+import { PublicProfileView, TaskerStatBadges } from '../../../features/profile/PublicProfileView.tsx'
+import { TaskerCapabilityCard } from '../../../features/profile/TaskerCapabilityCard.tsx'
+import { TaskerWorkStatusCard } from '../../../features/tasker/TaskerWorkStatusCard.tsx'
+import { buildCompleteness, completenessPercent } from '../../../features/profile/profileCompleteness.ts'
+import type { CompletenessItem } from '../../../features/profile/profileCompleteness.ts'
 import {
   getMyAvailabilitySlots,
   getMyLatestKyc,
@@ -28,7 +28,7 @@ import {
   getPublicProfile,
   listServiceCategories,
   updateMyProfile,
-} from '../api/users.ts'
+} from '../../../api/users.ts'
 import type {
   AvailabilitySlotResponse,
   KycStatus,
@@ -38,17 +38,17 @@ import type {
   PublicProfileResponse,
   ServiceCategoryResponse,
   TaskerSkillResponse,
-} from '../api/users.ts'
-import { getMyPerformance, getMyPosterPerformance, getMyReputation } from '../api/reviews.ts'
-import { getMyActivityStats } from '../api/tasks.ts'
-import type { ApplicationActivityStats } from '../api/tasks.ts'
-import type { MyReputationResponse, PosterPerformance, ReputationView, TaskerPerformance } from '../api/reviews.ts'
-import { ApiError } from '../api/client.ts'
-import { useAuthStore } from '../stores/useAuthStore.ts'
-import { useProfileStore } from '../stores/useProfileStore.ts'
-import { useToastStore } from '../stores/useToastStore.ts'
-import { formatDate } from '../utils/formatDate.ts'
-import { LOCATION_TYPE_OPTIONS } from '../utils/locationType.ts'
+} from '../../../api/users.ts'
+import { getMyPerformance, getMyPosterPerformance, getMyReputation } from '../../../api/reviews.ts'
+import { getMyActivityStats } from '../../../api/tasks.ts'
+import type { ApplicationActivityStats } from '../../../api/tasks.ts'
+import type { MyReputationResponse, PosterPerformance, ReputationView, TaskerPerformance } from '../../../api/reviews.ts'
+import { ApiError } from '../../../api/client.ts'
+import { useAuthStore } from '../../../stores/useAuthStore.ts'
+import { useProfileStore } from '../../../stores/useProfileStore.ts'
+import { useToastStore } from '../../../stores/useToastStore.ts'
+import { formatDate } from '../../../utils/formatDate.ts'
+import { LOCATION_TYPE_OPTIONS } from '../../../utils/locationType.ts'
 
 // Nhan/tone trang thai KYC - trung voi trang Admin nhung 2 app tach repo nen khong import chung duoc.
 const KYC_STATUS_LABEL: Record<KycStatus, string> = {
