@@ -6,11 +6,11 @@ import { Button } from '@ds/components/core/Button'
 import { Card } from '@ds/components/core/Card'
 import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Icon } from '@ds/components/core/Icon'
-import { AppShell } from '../components/AppShell.tsx'
-import { getMyTasks, getTask } from '../api/tasks.ts'
-import type { TaskResponse } from '../api/tasks.ts'
-import { ApiError } from '../api/client.ts'
-import { SuggestedTaskersPanel } from '../features/matching/SuggestedTaskersPanel.tsx'
+import { AppShell } from '../../../components/AppShell.tsx'
+import { getMyTasks, getTask } from '../../../api/tasks.ts'
+import type { TaskResponse } from '../../../api/tasks.ts'
+import { ApiError } from '../../../api/client.ts'
+import { SuggestedTaskersPanel } from '../../../features/matching/SuggestedTaskersPanel.tsx'
 
 /**
  * Trang "Tasker gợi ý" (UC09 mở rộng) - mục nav riêng ở HEADER (AppShell.tsx, value "matches"),
