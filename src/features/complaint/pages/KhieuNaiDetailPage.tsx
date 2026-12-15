@@ -10,9 +10,9 @@ import { Icon } from '@ds/components/core/Icon'
 import { IconButton } from '@ds/components/core/IconButton'
 import { Input } from '@ds/components/forms/Input'
 import { Textarea } from '@ds/components/forms/Textarea'
-import { AppShell } from '../components/AppShell.tsx'
-import { DialogViewport } from '../components/DialogViewport.tsx'
-import { ApiError } from '../api/client.ts'
+import { AppShell } from '../../../components/AppShell.tsx'
+import { DialogViewport } from '../../../components/DialogViewport.tsx'
+import { ApiError } from '../../../api/client.ts'
 import {
   acceptComplaintProposal,
   createComplaintAttachmentUploadUrl,
@@ -28,12 +28,12 @@ import {
   updateComplaintRefundBankAccount,
   uploadComplaintAttachment,
   withdrawComplaint,
-} from '../api/complaint.ts'
-import type { ComplaintMessageSummary, ComplaintOutcome, ComplaintSummary, RefundObligationSummary } from '../api/complaint.ts'
-import { getBankAccountsForRefund } from '../api/payment.ts'
-import type { BankAccountSummary } from '../api/payment.ts'
-import { getPublicProfile } from '../api/users.ts'
-import type { PublicProfileResponse } from '../api/users.ts'
+} from '../../../api/complaint.ts'
+import type { ComplaintMessageSummary, ComplaintOutcome, ComplaintSummary, RefundObligationSummary } from '../../../api/complaint.ts'
+import { getBankAccountsForRefund } from '../../../api/payment.ts'
+import type { BankAccountSummary } from '../../../api/payment.ts'
+import { getPublicProfile } from '../../../api/users.ts'
+import type { PublicProfileResponse } from '../../../api/users.ts'
 import {
   confirmRework,
   getMyApplications,
@@ -42,11 +42,11 @@ import {
   rejectRework,
   resolveBookingRedirect,
   submitRework,
-} from '../api/tasks.ts'
-import type { BookingStatus, PaymentMethod } from '../api/tasks.ts'
-import { formatChatTime, formatVnd } from '../features/chat/chatFormat.ts'
-import { bankNameByBin } from '../api/payment.ts'
-import { SystemMessageRow } from '../features/chat/components/SystemMessageRow.tsx'
+} from '../../../api/tasks.ts'
+import type { BookingStatus, PaymentMethod } from '../../../api/tasks.ts'
+import { formatChatTime, formatVnd } from '../../../features/chat/chatFormat.ts'
+import { bankNameByBin } from '../../../api/payment.ts'
+import { SystemMessageRow } from '../../../features/chat/components/SystemMessageRow.tsx'
 import {
   COMPLAINT_OUTCOME_LABEL,
   COMPLAINT_REASON_LABEL,
@@ -54,17 +54,17 @@ import {
   COMPLAINT_STATUS_TONE,
   formatDateInputToVn,
   splitRefundShare,
-} from '../features/complaint/complaintFormat.ts'
-import { ComplaintClosedSummaryCard } from '../features/complaint/components/ComplaintClosedSummaryCard.tsx'
-import { ComplaintStepIndicator } from '../features/complaint/components/ComplaintStepIndicator.tsx'
-import { ProposalReviewPanel } from '../features/complaint/components/ProposalReviewPanel.tsx'
-import { RefundObligationCard } from '../features/complaint/components/RefundObligationCard.tsx'
-import { ReworkItemRow } from '../features/complaint/components/ReworkItemRow.tsx'
-import { EvidenceUploader } from '../features/complaint/components/EvidenceUploader.tsx'
-import type { EvidenceFile } from '../features/complaint/components/EvidenceUploader.tsx'
-import { useComplaintSocket } from '../features/complaint/useComplaintSocket.ts'
-import { useAuthStore } from '../stores/useAuthStore.ts'
-import { useToastStore } from '../stores/useToastStore.ts'
+} from '../../../features/complaint/complaintFormat.ts'
+import { ComplaintClosedSummaryCard } from '../../../features/complaint/components/ComplaintClosedSummaryCard.tsx'
+import { ComplaintStepIndicator } from '../../../features/complaint/components/ComplaintStepIndicator.tsx'
+import { ProposalReviewPanel } from '../../../features/complaint/components/ProposalReviewPanel.tsx'
+import { RefundObligationCard } from '../../../features/complaint/components/RefundObligationCard.tsx'
+import { ReworkItemRow } from '../../../features/complaint/components/ReworkItemRow.tsx'
+import { EvidenceUploader } from '../../../features/complaint/components/EvidenceUploader.tsx'
+import type { EvidenceFile } from '../../../features/complaint/components/EvidenceUploader.tsx'
+import { useComplaintSocket } from '../../../features/complaint/useComplaintSocket.ts'
+import { useAuthStore } from '../../../stores/useAuthStore.ts'
+import { useToastStore } from '../../../stores/useToastStore.ts'
 
 const PROPOSE_OUTCOMES: ComplaintOutcome[] = ['PARTIAL_REFUND', 'FULL_REFUND', 'REDO_NO_REFUND']
 const PERCENT_QUICK_PICKS = [25, 50, 75, 100]
