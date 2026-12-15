@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { Tabs } from '@ds/components/navigation/Tabs'
-import { AppShell } from '../components/AppShell.tsx'
-import { PersonalInfoTab } from '../features/settings/PersonalInfoTab.tsx'
-import { SecurityTab } from '../features/settings/SecurityTab.tsx'
-import { getSecuritySettings } from '../api/auth.ts'
-import type { SecuritySettingsResponse } from '../api/auth.ts'
-import { ApiError } from '../api/client.ts'
+import { AppShell } from '../../../components/AppShell.tsx'
+import { PersonalInfoTab } from '../../../features/settings/PersonalInfoTab.tsx'
+import { SecurityTab } from '../../../features/settings/SecurityTab.tsx'
+import { getSecuritySettings } from '../../../api/auth.ts'
+import type { SecuritySettingsResponse } from '../../../api/auth.ts'
+import { ApiError } from '../../../api/client.ts'
 
 const SECURITY_PATH = '/cai-dat/bao-mat'
 

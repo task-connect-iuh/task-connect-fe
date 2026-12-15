@@ -21,7 +21,7 @@ import { PublicJobDetailPage } from '../features/public/pages/PublicJobDetailPag
 import { PublicJobsPage } from '../features/public/pages/PublicJobsPage.tsx'
 import { RegisterPage } from '../pages/RegisterPage.tsx'
 import { ResetPasswordPage } from '../pages/ResetPasswordPage.tsx'
-import { SettingsPage } from '../pages/SettingsPage.tsx'
+import { SettingsPage } from '../features/settings/pages/SettingsPage.tsx'
 import { TaskCandidatesPage } from '../features/tasks/pages/TaskCandidatesPage.tsx'
 import { TaskDetailPage } from '../features/tasks/pages/TaskDetailPage.tsx'
 import { SuggestedTaskersPage } from '../features/matching/pages/SuggestedTaskersPage.tsx'

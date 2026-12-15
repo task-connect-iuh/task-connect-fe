@@ -2,10 +2,10 @@ import { useState } from 'react'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Button } from '@ds/components/core/Button'
 import { Dialog } from '@ds/components/feedback/Dialog'
-import { PhoneVerificationFlow } from '../features/auth/PhoneVerificationFlow.tsx'
-import { updatePhone } from '../api/auth.ts'
-import { DialogViewport } from './DialogViewport.tsx'
-import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
+import { PhoneVerificationFlow } from '../../../features/auth/PhoneVerificationFlow.tsx'
+import { updatePhone } from '../../../api/auth.ts'
+import { DialogViewport } from '../../../components/DialogViewport.tsx'
+import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
 
 interface PhoneChangeDialogProps {
   currentPhone: string | null

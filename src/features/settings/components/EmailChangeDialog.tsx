@@ -9,10 +9,10 @@ import {
   requestEmailChange,
   requestNewEmailForChange,
   verifyOldEmailForChange,
-} from '../api/auth.ts'
-import { ApiError } from '../api/client.ts'
-import { DialogViewport } from './DialogViewport.tsx'
-import { useLockBodyScroll } from '../utils/useLockBodyScroll.ts'
+} from '../../../api/auth.ts'
+import { ApiError } from '../../../api/client.ts'
+import { DialogViewport } from '../../../components/DialogViewport.tsx'
+import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
 
 interface EmailChangeDialogProps {
   currentEmail: string
