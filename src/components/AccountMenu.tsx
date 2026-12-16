@@ -58,7 +58,7 @@ export function AccountMenu({ name, email, avatarUrl, roleLabel, onLogout }: Acc
         aria-expanded={open}
         aria-label="Mở menu tài khoản"
         onClick={() => setOpen((value) => !value)}
-        className="inline-flex items-center gap-1"
+        className="tc-press inline-flex items-center gap-1"
         style={{ background: 'transparent', border: 0, padding: 2, cursor: 'pointer', color: 'var(--on-deep)', borderRadius: 'var(--r-pill)' }}
       >
         <Avatar name={name} src={avatarUrl ?? undefined} size={36} />

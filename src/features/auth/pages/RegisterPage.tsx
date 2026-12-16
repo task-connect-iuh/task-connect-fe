@@ -201,6 +201,7 @@ export function RegisterPage() {
               <p className="m-0 mt-1" style={{ fontSize: 'var(--fs-xs)', color: 'var(--text-muted)' }}>
                 Có phải bạn muốn nhập{' '}
                 <button
+                  className="tc-link-btn"
                   type="button"
                   onClick={applyEmailSuggestion}
                   style={{ background: 'none', border: 0, padding: 0, cursor: 'pointer', font: 'inherit', color: 'var(--text-link)', fontWeight: 'var(--fw-bold)', textDecoration: 'underline' }}

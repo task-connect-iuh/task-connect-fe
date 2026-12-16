@@ -236,7 +236,7 @@ export function AddressAutocomplete({ value, onSelectSuggestion, onValidityChang
               type="button"
               onClick={() => handleSelect(suggestion)}
               onMouseDown={(e) => e.preventDefault()}
-              className="flex items-center gap-2"
+              className="tc-press flex items-center gap-2"
               style={{
                 width: '100%',
                 textAlign: 'left',

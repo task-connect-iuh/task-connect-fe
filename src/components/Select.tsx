@@ -157,7 +157,7 @@ export function Select({ options = [], value, onChange, disabled, error, size = 
         onClick={() => (open ? closePanel(false) : openPanel())}
         onKeyDown={handleKeyDown}
         onFocus={() => setFocus(true)} onBlur={() => setFocus(false)}
-        className="flex items-center justify-between gap-2"
+        className="tc-press flex items-center justify-between gap-2"
         style={{
           width: '100%', minHeight: compact ? 'var(--control-h-sm)' : 'var(--control-h)',
           padding: compact ? '0 10px 0 14px' : '0 14px 0 var(--sp-4)', textAlign: 'left',

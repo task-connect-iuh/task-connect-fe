@@ -12,7 +12,6 @@ import { EmptyState } from '@ds/components/feedback/EmptyState'
 import { Field } from '@ds/components/forms/Field'
 import { Icon } from '@ds/components/core/Icon'
 import { Input } from '@ds/components/forms/Input'
-import { QuickAmountChips } from '../../../components/QuickAmountChips.tsx'
 import { DataRow } from '@ds/components/marketplace/DataRow'
 import { Select } from '../../../components/Select.tsx'
 import { Tabs } from '@ds/components/navigation/Tabs'
@@ -46,12 +45,6 @@ import { useLockBodyScroll } from '../../../utils/useLockBodyScroll.ts'
 
 const ALLOWED_CERTIFICATE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf']
 
-// Bien do gia tham khao Tasker duoc phep khai bao, don vi NGHIN dong (o nhap nhan don vi nghin
-// - go "50" nghia la 50.000 d). Nguong nghiep vu chot cung nguoi dung 2026-09-16: 50.000 d den
-// 10.000.000 d - khop @Min/@Max tren priceMin/priceMax ben BE (SubmitSkillRequest.java).
-const PRICE_MIN_THOUSAND = 50
-const PRICE_MAX_THOUSAND = 10_000
-
 // Icon Lucide theo ma nhom dich vu (user_service_categories.code, xem V4 seed) - chi de
 // trang tri cho de nhan dien tren the ky nang, khong mang y nghia nghiep vu.
 const CATEGORY_ICON: Record<string, string> = {
@@ -73,23 +66,6 @@ function tomorrowDateString() {
   const d = new Date()
   d.setDate(d.getDate() + 1)
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
-
-/** Thong bao dung chung cho ca hai o gia khi so nhap ra ngoai bien do cho phep. */
-const PRICE_RANGE_MESSAGE = `Giá tham khảo phải từ ${(PRICE_MIN_THOUSAND * 1000).toLocaleString('vi-VN')} đ đến ${(PRICE_MAX_THOUSAND * 1000).toLocaleString('vi-VN')} đ.`
-
-/** Chuoi so nguoi dung nhap (don vi nghin dong) co nam trong bien do gia cho phep khong - chuoi rong coi nhu hop le vi gia tham khao khong bat buoc. */
-function isPriceInRange(digitsInThousand: string) {
-  const n = Number(digitsInThousand)
-  if (!digitsInThousand) return true
-  return !Number.isNaN(n) && n >= PRICE_MIN_THOUSAND && n <= PRICE_MAX_THOUSAND
-}
-
-/** Chuoi so nguyen nguoi dung nhap (don vi nghin dong) -> chuoi tien VND day du co dau cham ngan nghin, vd "222" -> "222.000 đ". Rong hoac khong phai so tra ve rong. */
-function formatThousandVnd(digitsInThousand: string) {
-  const n = Number(digitsInThousand)
-  if (!digitsInThousand || Number.isNaN(n)) return ''
-  return `${(n * 1000).toLocaleString('vi-VN')} đ`
 }
 
 const CERTIFICATION_STATUS_TONE: Record<CertificationStatus, 'warning' | 'success' | 'danger' | 'neutral'> = {
@@ -155,11 +131,8 @@ function SkillForm({ category, existing, onDone, onCancel }: SkillFormProps) {
   const [requirements, setRequirements] = useState<CategoryCertificateRequirementResponse[] | null>(null)
   const [loadError, setLoadError] = useState('')
 
+  // Bo o "Gia toi thieu/toi da" khoi form (2026-11-17, theo yeu cau nguoi dung) - khong gui priceMin/priceMax nua (BE von cho de trong).
   const [yearsExperience, setYearsExperience] = useState(existing ? String(existing.yearsExperience) : '')
-  // Luu don vi nghin dong (nguoi dung go "222" nghia la 222.000 d) - existing.priceMin/Max tra
-  // ve tu BE la dong nguyen, chia lai cho 1000 de hien thi dung don vi da nhap luc dau.
-  const [priceMin, setPriceMin] = useState(existing?.priceMin != null ? String(Math.round(existing.priceMin / 1000)) : '')
-  const [priceMax, setPriceMax] = useState(existing?.priceMax != null ? String(Math.round(existing.priceMax / 1000)) : '')
   const [certificateTypeId, setCertificateTypeId] = useState('')
   const [certificateNumber, setCertificateNumber] = useState('')
   const [issuingAuthority, setIssuingAuthority] = useState('')
@@ -205,16 +178,6 @@ function SkillForm({ category, existing, onDone, onCancel }: SkillFormProps) {
     const nextErrors: Record<string, string> = {}
     const years = Number(yearsExperience)
     if (!yearsExperience || Number.isNaN(years) || years < 0 || years > 60) nextErrors.yearsExperience = 'Nhập số năm kinh nghiệm hợp lệ (0-60).'
-    // Cap gia tham khao la "tat ca hoac khong co gi": bo trong ca hai van nop duoc, nhung da
-    // nhap mot dau thi phai nhap du ca hai (quyet dinh nguoi dung 2026-09-16). Bien do tung gia
-    // va thu tu min < max chi kiem khi co gia tri, khop BE (SubmitSkillRequest + requirePriceRange).
-    if (priceMin && !priceMax) nextErrors.priceMax = 'Đã nhập giá tối thiểu thì phải nhập cả giá tối đa.'
-    if (!priceMin && priceMax) nextErrors.priceMin = 'Đã nhập giá tối đa thì phải nhập cả giá tối thiểu.'
-    if (priceMin && !isPriceInRange(priceMin)) nextErrors.priceMin = PRICE_RANGE_MESSAGE
-    if (priceMax && !isPriceInRange(priceMax)) nextErrors.priceMax = PRICE_RANGE_MESSAGE
-    if (!nextErrors.priceMin && !nextErrors.priceMax && priceMin && priceMax && Number(priceMax) <= Number(priceMin)) {
-      nextErrors.priceMax = 'Giá tối đa phải lớn hơn giá tối thiểu.'
-    }
     if (!certificateTypeId) nextErrors.certificateTypeId = 'Chọn loại chứng chỉ.'
     if (!certificateNumber.trim()) nextErrors.certificateNumber = 'Nhập số hiệu chứng chỉ.'
     if (!issuingAuthority.trim()) nextErrors.issuingAuthority = 'Nhập nơi cấp.'
@@ -238,9 +201,6 @@ function SkillForm({ category, existing, onDone, onCancel }: SkillFormProps) {
       await submitSkill({
         categoryId: category.id,
         yearsExperience: years,
-        // Nguoi dung go don vi nghin (vd "222") - nhan 1000 truoc khi gui, BE luu dong nguyen.
-        priceMin: priceMin.trim() ? Number(priceMin) * 1000 : undefined,
-        priceMax: priceMax.trim() ? Number(priceMax) * 1000 : undefined,
         certificateTypeId,
         certificateNumber: certificateNumber.trim(),
         issuingAuthority: issuingAuthority.trim(),
@@ -284,53 +244,20 @@ function SkillForm({ category, existing, onDone, onCancel }: SkillFormProps) {
       {formError && <Alert tone="danger" title="Không nộp được hồ sơ">{formError}</Alert>}
 
       <div className="flex gap-4 flex-wrap">
-        <Field label="Số năm kinh nghiệm" required error={errors.yearsExperience} style={{ flex: 1, minWidth: 160 }}>
+        <Field label="Số năm kinh nghiệm" required error={errors.yearsExperience} style={{ flex: '1 1 160px', maxWidth: 220 }}>
           <Input numeric inputMode="numeric" value={yearsExperience} onChange={(e) => setYearsExperience(e.target.value.replace(/\D/g, ''))} disabled={busy} error={!!errors.yearsExperience} />
         </Field>
-        <Field
-          label="Giá tối thiểu"
-          hint="Nhập theo đơn vị nghìn đồng — vd nhập 50 nghĩa là 50.000 đ. Trong khoảng 50.000 đ – 10.000.000 đ"
-          error={errors.priceMin}
-          style={{ flex: 1, minWidth: 160 }}
-        >
-          <Input
-            numeric inputMode="numeric"
-            suffix={priceMin ? formatThousandVnd(priceMin) : 'nghìn đ'}
-            value={priceMin}
-            onChange={(e) => setPriceMin(e.target.value.replace(/\D/g, ''))}
-            disabled={busy}
-            error={!!errors.priceMin}
+        <Field label="Loại chứng chỉ" required error={errors.certificateTypeId} hint="Chỉ cần một trong các loại dưới đây được duyệt" style={{ flex: '3 1 260px' }}>
+          <Select
+            value={certificateTypeId}
+            onChange={(e) => setCertificateTypeId(e.target.value)}
+            disabled={busy || !requirements}
+            error={!!errors.certificateTypeId}
+            options={[{ value: '', label: requirements ? 'Chọn loại chứng chỉ' : 'Đang tải…' },
+              ...(requirements ?? []).map((r) => ({ value: r.certificateTypeId, label: r.certificateTypeName }))]}
           />
-          <QuickAmountChips value={priceMin} onChange={setPriceMin} disabled={busy} />
-        </Field>
-        <Field
-          label="Giá tối đa"
-          hint="Để trống cả hai ô giá nếu chưa muốn công bố. Đã nhập một ô thì phải nhập cả hai"
-          error={errors.priceMax}
-          style={{ flex: 1, minWidth: 160 }}
-        >
-          <Input
-            numeric inputMode="numeric"
-            suffix={priceMax ? formatThousandVnd(priceMax) : 'nghìn đ'}
-            value={priceMax}
-            onChange={(e) => setPriceMax(e.target.value.replace(/\D/g, ''))}
-            disabled={busy}
-            error={!!errors.priceMax}
-          />
-          <QuickAmountChips value={priceMax} onChange={setPriceMax} disabled={busy} />
         </Field>
       </div>
-
-      <Field label="Loại chứng chỉ" required error={errors.certificateTypeId} hint="Chỉ cần một trong các loại dưới đây được duyệt">
-        <Select
-          value={certificateTypeId}
-          onChange={(e) => setCertificateTypeId(e.target.value)}
-          disabled={busy || !requirements}
-          error={!!errors.certificateTypeId}
-          options={[{ value: '', label: requirements ? 'Chọn loại chứng chỉ' : 'Đang tải…' },
-            ...(requirements ?? []).map((r) => ({ value: r.certificateTypeId, label: r.certificateTypeName }))]}
-        />
-      </Field>
 
       <div className="flex gap-4 flex-wrap">
         <Field label="Số hiệu chứng chỉ" required error={errors.certificateNumber} style={{ flex: 1, minWidth: 200 }}>

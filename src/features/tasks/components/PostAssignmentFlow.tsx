@@ -1183,6 +1183,7 @@ export function PostAssignmentFlow({
             <div className="flex" style={{ gap: 2 }}>
               {[1, 2, 3, 4, 5].map((i) => (
                 <button
+                  className="tc-press"
                   key={i}
                   type="button"
                   aria-label={`${i} sao`}

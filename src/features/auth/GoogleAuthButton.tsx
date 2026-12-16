@@ -167,6 +167,7 @@ export function GoogleAuthButton({ onSuccess, onError, text = 'continue_with' }:
               {busy ? 'Đang liên kết…' : 'Liên kết tài khoản'}
             </Button>
             <button
+              className="tc-link-btn"
               type="button"
               onClick={cancelLink}
               disabled={busy}

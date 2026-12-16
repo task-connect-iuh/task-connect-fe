@@ -288,6 +288,7 @@ export function ThuNhapPage() {
                   return (
                     <div key={row.id} style={{ borderBottom: 'var(--bw-hair) solid var(--border-subtle)' }}>
                       <button
+                        className="tc-press"
                         type="button"
                         onClick={() => setOpenRow(open ? null : row.id)}
                         style={{ all: 'unset', boxSizing: 'border-box', width: '100%', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: 'var(--sp-4)', padding: 'var(--sp-4) var(--sp-5)', flexWrap: 'wrap' }}

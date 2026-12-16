@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { CSSProperties } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { Alert } from '@ds/components/feedback/Alert'
 import { Avatar } from '@ds/components/core/Avatar'
 import { Badge } from '@ds/components/core/Badge'
@@ -133,7 +133,9 @@ export function ProfilePage() {
   const isTasker = activeRole === 'tasker'
   const isPoster = activeRole === 'poster'
 
-  const [tab, setTab] = useState<'mine' | 'public'>('mine')
+  // Mo thang tab "... thay gi" khi den tu nut "Xem ho so cong khai" cua the Uy tin o Tong quan (location.state.tab).
+  const location = useLocation()
+  const [tab, setTab] = useState<'mine' | 'public'>(() => ((location.state as { tab?: string } | null)?.tab === 'public' ? 'public' : 'mine'))
   const [loading, setLoading] = useState(true)
   const [isNewProfile, setIsNewProfile] = useState(false)
   const [loadError, setLoadError] = useState('')

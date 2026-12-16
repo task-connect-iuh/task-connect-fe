@@ -74,6 +74,7 @@ export function PosterAvatarButton({ accountId, name, src, size }: ProfileAvatar
   return (
     <>
       <button
+        className="tc-press"
         type="button"
         onClick={() => setOpen(true)}
         title="Xem hồ sơ người đăng việc"

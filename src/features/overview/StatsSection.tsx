@@ -136,12 +136,13 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
         <h2 style={{ fontSize: 'var(--fs-h3)', flex: 1 }}>Thống kê</h2>
         <div className="flex gap-1 tc-scroll-hidden" style={{ background: 'var(--bg-sunken)', border: 'var(--bw) solid var(--border)', borderRadius: 'var(--r-pill)', padding: 3, maxWidth: '100%', overflowX: 'auto', scrollbarWidth: 'none' }}>
           {PERIODS.map((p) => (
-            <button key={p.key} type="button" aria-pressed={period === p.key} onClick={() => pickPeriod(p.key)} style={segStyle(period === p.key)}>
+            <button className="tc-press" key={p.key} type="button" aria-pressed={period === p.key} onClick={() => pickPeriod(p.key)} style={segStyle(period === p.key)}>
               {p.label}
             </button>
           ))}
           {period === 'custom' && (
             <button
+              className="tc-press"
               type="button" aria-label="Bỏ khoảng tùy chọn"
               onClick={() => { setPeriod('6m'); setCustomOpen(false); setSelected(null) }}
               style={{ width: 32, height: 32, border: 'none', borderRadius: 'var(--r-pill)', background: 'transparent', color: 'var(--text-muted)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
@@ -161,6 +162,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
             <span className="tc-label" style={{ minWidth: 96 }}>Chọn nhanh</span>
             {quickRanges(today).map((q) => (
               <button
+                className="tc-press"
                 key={q.label} type="button"
                 onClick={() => { setCustomRange({ from: q.from, to: q.to }); setSelected(null) }}
                 style={pillStyle(customRange.from === q.from && customRange.to === q.to)}
@@ -263,6 +265,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
                 const on = i === selIndex
                 return (
                   <button
+                    className="tc-press"
                     key={bucket.name} type="button" onClick={() => setSelected(i)}
                     title={`${bucket.name}: ${formatVnd(done + held)}`} aria-pressed={on}
                     style={{
@@ -304,7 +307,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
                   <button
                     key={cat.name} type="button"
                     onClick={() => { setCategory(on ? null : cat.name); setSelected(null) }}
-                    className="flex flex-col gap-1"
+                    className="tc-press flex flex-col gap-1"
                     style={{
                       width: 'calc(100% + 2 * var(--sp-2))', textAlign: 'left', fontFamily: 'inherit', cursor: 'pointer', padding: 'var(--sp-2)',
                       margin: '0 calc(-1 * var(--sp-2))', borderRadius: 'var(--r-md)',
@@ -340,7 +343,7 @@ export function StatsSection({ role, ledger, kpiLabel, kpis, amountNote }: Props
           <div className="flex flex-col" style={{ paddingTop: 'var(--sp-4)', borderTop: 'var(--bw-hair) dashed var(--border)' }}>
             <button
               type="button" aria-expanded={txOpen} onClick={() => setTxOpen((open) => !open)}
-              className="flex items-center gap-3"
+              className="tc-link-btn flex items-center gap-3"
               style={{ minHeight: 44, padding: 0, background: 'none', border: 0, cursor: 'pointer', fontFamily: 'inherit', textAlign: 'left', color: 'var(--text-title)' }}
             >
               <span className="tc-label" style={{ flex: 1 }}>Giao dịch · {stats.rangeText}</span>

@@ -26,6 +26,7 @@ import { useNotificationStore } from '../stores/useNotificationStore.ts'
 import { useProfileStore } from '../stores/useProfileStore.ts'
 import { useTaskerSkillsBadgeStore } from '../stores/useTaskerSkillsBadgeStore.ts'
 import { useToastStore } from '../stores/useToastStore.ts'
+import { useAutoReveal } from '../hooks/useAutoReveal.ts'
 import { AccountMenu } from './AccountMenu.tsx'
 import { Tooltip } from './Tooltip.tsx'
 
@@ -137,6 +138,12 @@ interface AppShellProps {
    * tren). title/subtitle/actions bi bo qua khi prop nay duoc truyen.
    */
   headerContent?: ReactNode
+  /**
+   * Bat hieu ung xuat hien khi cuon cho cac section cua `children` (useAutoReveal.ts, bat buoc
+   * theo 20-design-system.md). Mac dinh true; tat (false) o man ma noi dung la du lieu dang cho
+   * hoac tin nhan (vd InboxPage.tsx) - DS quy dinh noi do noi dung phai hien ngay.
+   */
+  reveal?: boolean
 }
 
 /**
@@ -146,8 +153,9 @@ interface AppShellProps {
  * chi la tham khao bo cuc cho ban demo standalone, dung bien global window.*, khong phai
  * module ES that). Xem 20-design-system.md "Khung bo cuc chuan".
  */
-export function AppShell({ navValue, title, subtitle, actions, children, bare, headerContent }: AppShellProps) {
+export function AppShell({ navValue, title, subtitle, actions, children, bare, headerContent, reveal = true }: AppShellProps) {
   const navigate = useNavigate()
+  const contentRef = useAutoReveal<HTMLDivElement>(reveal && !bare)
   const activeRole = useAuthStore((state) => state.activeRole)
   const setActiveRole = useAuthStore((state) => state.setActiveRole)
   const roleSwitcherValue = activeRole === 'tasker' ? 'tasker' : 'poster'
@@ -388,11 +396,12 @@ export function AppShell({ navValue, title, subtitle, actions, children, bare, h
             >
               {nav.map((item) => {
                 const active = item.value === navValue
+                // Nen/mau chu cua tab KHONG active de cho class .tc-nav-link (index.css) lo, vi inline style
+                // luon thang :hover - dat o day thi tab thuong se khong co phan hoi hover nao.
                 const style = {
                   display: 'inline-flex', alignItems: 'center', gap: 'var(--sp-2)', minHeight: 44, padding: '0 var(--sp-4)',
                   borderRadius: 'var(--r-md)', border: `var(--bw) solid ${active ? 'var(--teal-600)' : 'transparent'}`,
-                  background: active ? 'var(--teal-800)' : 'transparent',
-                  color: active ? 'var(--on-deep)' : 'var(--on-deep-muted)',
+                  ...(active ? { background: 'var(--teal-800)', color: 'var(--on-deep)' } : {}),
                   fontSize: 'var(--fs-body)', fontWeight: active ? 'var(--fw-bold)' : 'var(--fw-medium)',
                   whiteSpace: 'nowrap' as const, flex: '0 0 auto',
                   opacity: item.to ? 1 : 0.5,
@@ -401,14 +410,14 @@ export function AppShell({ navValue, title, subtitle, actions, children, bare, h
 
                 if (!item.to) {
                   return (
-                    <span key={item.value} style={style} title="Sắp ra mắt">
+                    <span key={item.value} style={{ ...style, color: 'var(--on-deep-muted)' }} title="Sắp ra mắt">
                       <Icon name={item.icon} size={17} />{item.label}
                     </span>
                   )
                 }
 
                 return (
-                  <Link key={item.value} to={item.to} style={style}>
+                  <Link key={item.value} to={item.to} style={style} className={active ? undefined : 'tc-nav-link'}>
                     <Icon name={item.icon} size={17} />{item.label}
                     {item.value === 'chat' && chatUnreadCount > 0 && (
                       <Badge
@@ -490,6 +499,7 @@ export function AppShell({ navValue, title, subtitle, actions, children, bare, h
       )}
 
       <div
+        ref={contentRef}
         className="max-w-container mx-auto w-full px-4 md:px-8 py-8"
         style={{ boxSizing: 'border-box' }}
       >

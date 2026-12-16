@@ -549,6 +549,7 @@ export function PostTaskPage() {
                       }}
                     />
                     <button
+                      className="tc-press"
                       type="button"
                       onClick={() => handleRemoveImage(img.localId)}
                       disabled={busy}
@@ -580,7 +581,7 @@ export function PostTaskPage() {
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
                   disabled={busy}
-                  className="flex flex-col items-center justify-center gap-1"
+                  className="tc-press flex flex-col items-center justify-center gap-1"
                   style={{
                     width: 96, height: 96, borderRadius: 'var(--r-md)', border: 'var(--bw) dashed var(--teal-300)',
                     background: 'var(--bg-section)', color: 'var(--teal-700)', cursor: 'pointer', padding: 0,
@@ -682,6 +683,7 @@ export function PostTaskPage() {
                         {address.label}
                       </Chip>
                       <button
+                        className="tc-press"
                         type="button"
                         onClick={(e) => { e.stopPropagation(); void handleDeleteSavedAddress(address.id) }}
                         aria-label={`Xoá địa chỉ ${address.label}`}

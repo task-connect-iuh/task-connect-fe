@@ -35,7 +35,7 @@ export function TaskerFitBar({ fit, taskerName }: { fit: TaskerFit, taskerName: 
           type="button"
           onClick={() => setOpen(true)}
           title="Xem vì sao phù hợp và điểm cần lưu ý"
-          className="tc-num"
+          className="tc-link-btn tc-num"
           style={{
             background: 'none', border: 'none', padding: 0, cursor: 'pointer', flex: '0 0 auto',
             fontSize: 'var(--fs-sm)', fontWeight: 'var(--fw-black)', color: fit.lowFit || !hasPercent ? 'var(--text-muted)' : 'var(--teal-700)',

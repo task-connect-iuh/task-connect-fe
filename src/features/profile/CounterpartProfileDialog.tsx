@@ -73,6 +73,7 @@ export function CounterpartAvatarButton({ accountId, viewerRole, name, src, size
   return (
     <>
       <button
+        className="tc-press"
         type="button"
         onClick={() => setOpen(true)}
         title="Xem hồ sơ"
