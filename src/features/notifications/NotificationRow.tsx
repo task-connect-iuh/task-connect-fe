@@ -3,7 +3,7 @@ import { Icon } from '@ds/components/core/Icon'
 import { Tooltip } from '../../components/Tooltip.tsx'
 import type { NotificationItemResponse } from '../../api/notifications.ts'
 import { TYPE_ICON } from './notificationDisplay.ts'
-import { formatDateTime } from '../../pages/MyTasksPage.tsx'
+import { formatDateTime } from '../../features/tasks/pages/MyTasksPage.tsx'
 
 interface NotificationRowProps {
   item: NotificationItemResponse

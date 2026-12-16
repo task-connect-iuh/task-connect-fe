@@ -2,7 +2,7 @@
 // (api/map.ts) de khong lo VIETMAP_API_KEY ra frontend. Truoc day dung Photon (photon.komoot.io,
 // mien phi khong key) - doi sang VietMap theo yeu cau nguoi dung: du lieu dia chi Viet Nam
 // chinh xac hon, va co san API dinh tuyen (chi duong) dung chung 1 provider - xem
-// components/DirectionsModal.tsx. Backend TU DONG fallback ve lai Photon khi VietMap het
+// features/booking/components/DirectionsModal.tsx. Backend TU DONG fallback ve lai Photon khi VietMap het
 // quota/sap he thong (xem MapService.java) - module nay khong can biet dieu do, chi doc
 // lat/lng co san hay khong tren tung goi y (xem resolveSuggestion()).
 import { autocompleteApi, reverseGeocodeApi, resolvePlaceApi } from '../api/map.ts'
