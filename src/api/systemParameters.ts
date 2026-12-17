@@ -37,6 +37,10 @@ export interface SystemParametersResponse {
   rescheduleProposalExpiryLeadMinutes: number
   // Them 2026-11-16 (V119) - Tasker chi bam duoc "Bat dau di chuyen" khi con toi da so phut nay toi gio hen (mac dinh 180).
   bookingStartMovingLeadMinutes: number
+  // Them 2026-12-17 (V152) - Tasker con CONFIRMED qua gio hen bao nhieu phut (mac dinh 30) thi bi canh bao
+  // (BOOKING_NO_SHOW_WARNING), va qua gio hen bao nhieu gio (mac dinh 2) thi Poster huy duoc vi khong den.
+  bookingNoShowWarningMinutes: number
+  bookingNoShowCancelHours: number
 }
 
 /** Doc cac nguong van hanh cong khai (moi tai khoan da dang nhap goi duoc) - GET /api/v1/system-parameters. */

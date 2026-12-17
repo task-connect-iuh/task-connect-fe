@@ -14,6 +14,8 @@ import { Dialog } from '@ds/components/feedback/Dialog'
 import { DialogViewport } from '../../../components/DialogViewport.tsx'
 import { DirectionsModal } from '../../booking/components/DirectionsModal.tsx'
 import { CancelBookingDialog } from './CancelBookingDialog.tsx'
+import { CancelBookingNoShowDialog } from './CancelBookingNoShowDialog.tsx'
+import { CancelBookingMidJobDialog } from './CancelBookingMidJobDialog.tsx'
 import { distanceMeters, formatArrivalDistance, getCurrentPositionOrNull } from '../../booking/arrivalDistance.ts'
 import {
   approveExtraCostBatch,
@@ -50,7 +52,7 @@ import {
 } from '../../../api/chat.ts'
 import type { ChatMessageResponse } from '../../../api/chat.ts'
 import { getSystemParameters } from '../../../api/systemParameters.ts'
-import { isRescheduleTooLate, isTooEarlyToStart, startMovingLockedHint, useTaskTimingParams } from '../taskTiming.ts'
+import { hasScheduledAtPassed, isInNoShowWarningWindow, isRescheduleTooLate, isTooEarlyToStart, startMovingLockedHint, useTaskTimingParams } from '../taskTiming.ts'
 import { ApiError } from '../../../api/client.ts'
 import { useAuthStore } from '../../../stores/useAuthStore.ts'
 import { useToastStore } from '../../../stores/useToastStore.ts'
@@ -339,7 +341,7 @@ export function PostAssignmentFlow({
   // chi hien trong sub-stage CONFIRMED (chua di chuyen) - xem JSX ben duoi.
   const [rescheduleDialogOpen, setRescheduleDialogOpen] = useState(false)
   // Qua moc (gio hen - rescheduleLeadMinutes) thi BE khong cho tao/dong y doi gio nua (RESCHEDULE_NOT_ALLOWED) - vo hieu hoa nut "Doi gio".
-  const { rescheduleLeadMinutes, startMovingLeadMinutes } = useTaskTimingParams()
+  const { rescheduleLeadMinutes, startMovingLeadMinutes, noShowWarningMinutes, noShowCancelHours } = useTaskTimingParams()
   // Con som hon (gio hen - startMovingLeadMinutes) thi Tasker chi xem truoc tuyen duoc, BE cung chan (TOO_EARLY_TO_START).
   // Cua so cho phep goi thoai o sub-stage CONFIRMED trung moc mo khoa xuat phat (BE: ChatCallService.requireCallWindowOpen);
   // tu MOVING tro di luon mo.
@@ -355,6 +357,16 @@ export function PostAssignmentFlow({
   // CONFIRMED). Khong tu tinh/disable theo cua so 6h o day - de BE la nguon su that duy nhat
   // (tranh lech dong ho client), loi 409 hien qua CancelBookingDialog.
   const [cancelBookingDialogOpen, setCancelBookingDialogOpen] = useState(false)
+  // Nut "Huy do Tasker khong den" (V152, 2026-12-17) - chi Poster, chi sub-stage CONFIRMED VA
+  // scheduledAt da qua (nguoc lai voi nut "Huy lich hen" o tren, chi hien TRUOC gio hen - 2 nut
+  // khong bao gio cung hien, xem hasScheduledAtPassed). Cung khong tu disable theo cua so that -
+  // BE la nguon su that (BOOKING_NOT_YET_DUE_FOR_NO_SHOW), loi 409 hien qua
+  // CancelBookingNoShowDialog.
+  const [cancelNoShowDialogOpen, setCancelNoShowDialogOpen] = useState(false)
+  // Nut Tasker tu huy giua chung (V152, 2026-12-17) - chi Tasker, cac sub-stage MOVING/ARRIVED
+  // (stage 'booked') va WORKING (stage 'working'). Tasker bi ghi nhan vi pham ngay sau khi huy,
+  // xem CancelBookingMidJobDialog.
+  const [cancelMidJobDialogOpen, setCancelMidJobDialogOpen] = useState(false)
 
   const handleCreateRescheduleProposal = (proposedTimeIso: string, note: string) => {
     if (!winningApplicationId) return
@@ -878,7 +890,7 @@ export function PostAssignmentFlow({
                     Đổi giờ
                   </Button>
                 )}
-                {travelStatus === 'CONFIRMED' && (
+                {travelStatus === 'CONFIRMED' && !hasScheduledAtPassed(scheduledAt) && (
                   // variant="danger" (2026-11-11, yeu cau nguoi dung: nut qua chim voi "ghost" cu,
                   // can noi bat hon vi day la hanh dong huy han, khong con duong lui) - dung cung
                   // variant voi nut xac nhan trong CancelBookingDialog.tsx de nhat quan.
@@ -887,6 +899,16 @@ export function PostAssignmentFlow({
                     onClick={() => setCancelBookingDialogOpen(true)}
                   >
                     Huỷ lịch hẹn
+                  </Button>
+                )}
+                {travelStatus === 'CONFIRMED' && hasScheduledAtPassed(scheduledAt) && (
+                  // Da qua gio hen ma Tasker chua den - thay nut "Huy lich hen" (chi hien truoc
+                  // gio hen) bang nut huy vi khong den, cung variant danger (V152, 2026-12-17).
+                  <Button
+                    variant="danger" icon="x-circle" disabled={!winningApplicationId}
+                    onClick={() => setCancelNoShowDialogOpen(true)}
+                  >
+                    Huỷ do Tasker không đến
                   </Button>
                 )}
               </div>
@@ -910,6 +932,15 @@ export function PostAssignmentFlow({
               {travelStatus === 'CONFIRMED' && startMovingLockedReason && (
                 <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.6 }}>{startMovingLockedReason}</p>
               )}
+              {/* Canh bao "sap bi coi la khong den" (V152, 2026-12-17) - tinh lai tu scheduledAt thay vi
+                  cho thong bao BOOKING_NO_SHOW_WARNING toi (co the tre/mat ket noi WS), cung mach voi
+                  moc BE dung de gui thong bao do (xem AdminFacadeImpl.getBookingNoShowWarningMinutes). */}
+              {travelStatus === 'CONFIRMED' && isInNoShowWarningWindow(scheduledAt, noShowWarningMinutes, noShowCancelHours) && (
+                <Alert tone="warning" title="Bạn đang trễ hẹn">
+                  Đã quá giờ hẹn mà bạn chưa đến nơi. Hãy xuất phát và bấm "Tôi đã đến nơi" ngay khi tới, nếu không bạn sẽ bị ghi nhận
+                  vi phạm và người đăng có thể huỷ lịch hẹn này.
+                </Alert>
+              )}
               <div className="flex gap-3 flex-wrap items-center">
                 {travelStatus === 'MOVING' && <Button icon="map-pin-check" disabled={travelBusy} onClick={handleMarkArrived}>Tôi đã đến nơi</Button>}
                 <Button variant="secondary" icon="navigation" onClick={() => setShowDirections(true)}>
@@ -923,6 +954,16 @@ export function PostAssignmentFlow({
                     style={{ border: 'var(--bw) solid var(--brand-strong)' }}
                   >
                     Đổi giờ
+                  </Button>
+                )}
+                {(travelStatus === 'MOVING' || travelStatus === 'ARRIVED') && (
+                  // Tasker tu huy giua chung (V152, 2026-12-17) - cung variant danger voi cac nut
+                  // huy khac trong luong nay (hanh dong huy han, khong con duong lui).
+                  <Button
+                    variant="danger" icon="x-circle" disabled={!winningApplicationId}
+                    onClick={() => setCancelMidJobDialogOpen(true)}
+                  >
+                    Huỷ việc
                   </Button>
                 )}
               </div>
@@ -988,6 +1029,14 @@ export function PostAssignmentFlow({
               )}
               <Button icon="check" disabled={completing || !winningApplicationId} onClick={handleReportDone}>
                 Báo đã xong
+              </Button>
+              {/* Tasker tu huy giua chung (V152, 2026-12-17) - cung co o sub-stage WORKING, cung
+                  variant danger voi nut tuong tu o stage 'booked' (MOVING/ARRIVED) ben tren. */}
+              <Button
+                variant="danger" icon="x-circle" disabled={!winningApplicationId}
+                onClick={() => setCancelMidJobDialogOpen(true)}
+              >
+                Huỷ việc
               </Button>
             </div>
           )}
@@ -1319,6 +1368,23 @@ export function PostAssignmentFlow({
           applicationId={winningApplicationId}
           isCash={isCash}
           onClose={() => setCancelBookingDialogOpen(false)}
+          onCancelled={() => onRefresh?.()}
+        />
+      )}
+
+      {cancelNoShowDialogOpen && winningApplicationId && (
+        <CancelBookingNoShowDialog
+          applicationId={winningApplicationId}
+          isCash={isCash}
+          onClose={() => setCancelNoShowDialogOpen(false)}
+          onCancelled={() => onRefresh?.()}
+        />
+      )}
+
+      {cancelMidJobDialogOpen && winningApplicationId && (
+        <CancelBookingMidJobDialog
+          applicationId={winningApplicationId}
+          onClose={() => setCancelMidJobDialogOpen(false)}
           onCancelled={() => onRefresh?.()}
         />
       )}

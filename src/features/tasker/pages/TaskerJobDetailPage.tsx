@@ -293,7 +293,41 @@ function endedCopy(application: MyApplicationResponse): EndedCopy {
       reason: null,
     }
   }
-  // Con lai: status === 'CANCELLED' hoac taskStatus === 'CANCELLED' (Poster huy ca cong viec).
+  // Rieng truong hop booking cua CHINH don nay bi huy SAU KHI da duoc chon (cancellationReason
+  // khac null, V152, 2026-12-17) - phai xet TRUOC nhanh chung chung ben duoi (neu khong se noi sai
+  // "Nguoi dang huy khi chua chon ai" trong khi don nay CHINH la don da duoc chon).
+  if (application.cancellationReason === 'TASKER_NO_SHOW') {
+    return {
+      icon: 'trash-2',
+      title: `${poster} đã huỷ lịch hẹn vì bạn không đến`,
+      body: 'Đã quá giờ hẹn mà bạn chưa đến nơi nên người đăng đã huỷ lịch hẹn này. Bạn đã bị ghi nhận vi phạm, có thể ảnh hưởng đến việc nhận việc sau này.',
+      endLabel: 'Người đăng huỷ vì bạn không đến',
+      endAt: application.respondedAt,
+      reason: null,
+    }
+  }
+  if (application.cancellationReason === 'TASKER_CANCELLED_MID_JOB') {
+    return {
+      icon: 'trash-2',
+      title: 'Bạn đã tự huỷ việc này',
+      body: 'Bạn đã tự huỷ việc này khi đang thực hiện. Bạn đã bị ghi nhận vi phạm, có thể ảnh hưởng đến việc nhận việc sau này.',
+      endLabel: 'Bạn tự huỷ việc',
+      endAt: application.respondedAt,
+      reason: null,
+    }
+  }
+  if (application.cancellationReason === 'POSTER_CANCELLED') {
+    return {
+      icon: 'trash-2',
+      title: `${poster} đã huỷ lịch hẹn này`,
+      body: 'Người đăng đã huỷ lịch hẹn này trước giờ hẹn. Bạn không mất gì và không cần làm gì thêm.',
+      endLabel: 'Người đăng huỷ lịch hẹn',
+      endAt: application.respondedAt,
+      reason: null,
+    }
+  }
+  // Con lai: status === 'CANCELLED' hoac taskStatus === 'CANCELLED' MA don nay CHUA TUNG duoc chon
+  // (cancellationReason null - Poster huy ca cong viec khi chua chon ai).
   return {
     icon: 'trash-2',
     title: `${poster} đã huỷ việc này`,

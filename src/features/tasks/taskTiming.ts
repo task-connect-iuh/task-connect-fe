@@ -16,9 +16,16 @@ export interface TaskTimingParams {
   rescheduleLeadMinutes: number
   // So phut truoc gio hen ma Tasker moi bam duoc "Bat dau di chuyen" (2026-11-16, V119, mac dinh 180).
   startMovingLeadMinutes: number
+  // Qua gio hen bao nhieu phut ma Tasker con CONFIRMED thi bi canh bao BOOKING_NO_SHOW_WARNING
+  // (2026-12-17, V152, mac dinh 30); qua gio hen bao nhieu gio thi Poster huy duoc vi khong den (mac dinh 2).
+  noShowWarningMinutes: number
+  noShowCancelHours: number
 }
 
-const DEFAULT_PARAMS: TaskTimingParams = { minLeadMinutes: 180, graceHours: 24, urgentWindowHours: 6, rescheduleLeadMinutes: 60, startMovingLeadMinutes: 180 }
+const DEFAULT_PARAMS: TaskTimingParams = {
+  minLeadMinutes: 180, graceHours: 24, urgentWindowHours: 6, rescheduleLeadMinutes: 60, startMovingLeadMinutes: 180,
+  noShowWarningMinutes: 30, noShowCancelHours: 2,
+}
 
 // Tai 1 lan cho ca phien (cung tinh than voi cac tham so khac) - nhieu component dung chung, khong goi lai moi lan render.
 let cached: TaskTimingParams | null = null
@@ -30,7 +37,8 @@ function loadParams(): Promise<TaskTimingParams> {
     .then((p) => {
       cached = { minLeadMinutes: p.taskMinLeadMinutes, graceHours: p.taskExpiryGraceHours, urgentWindowHours: p.taskUrgentWindowHours,
         rescheduleLeadMinutes: p.rescheduleProposalExpiryLeadMinutes,
-        startMovingLeadMinutes: p.bookingStartMovingLeadMinutes }
+        startMovingLeadMinutes: p.bookingStartMovingLeadMinutes,
+        noShowWarningMinutes: p.bookingNoShowWarningMinutes, noShowCancelHours: p.bookingNoShowCancelHours }
       return cached
     })
     .catch(() => DEFAULT_PARAMS)
@@ -57,6 +65,32 @@ export function formatLead(minutes: number): string {
 /** Viec OPEN da toi/qua gio hen (con cho het an han hoac chua duoc quet) - dung de hien nhac "da qua gio hen". */
 export function isTaskOverdue(task: { status: TaskStatus; scheduledAt: string | null }, now = Date.now()): boolean {
   return task.status === 'OPEN' && task.scheduledAt != null && new Date(task.scheduledAt).getTime() <= now
+}
+
+/**
+ * Gio hen 1 booking da qua chua (V152, 2026-12-17) - dung de PostAssignmentFlow.tsx quyet dinh
+ * hien nut "Huỷ lịch hẹn" (sua gio het truoc gio hen, con CONFIRMED trong cua so
+ * getBookingCancellationWindowHours) hay nut "Huỷ do Tasker không đến" (chi hien SAU gio hen, goi
+ * cancel-no-show) - BE la nguon xac nhan cuoi cung qua 409
+ * BOOKING_CANCELLATION_WINDOW_EXPIRED/BOOKING_NOT_YET_DUE_FOR_NO_SHOW, day chi la goi y hien nut.
+ */
+export function hasScheduledAtPassed(scheduledAtIso: string | null | undefined, now = Date.now()): boolean {
+  return scheduledAtIso != null && new Date(scheduledAtIso).getTime() <= now
+}
+
+/**
+ * Tasker con CONFIRMED (chua "Toi da den noi") da qua gio hen tu noShowWarningMinutes tro len chua
+ * (V152, 2026-12-17) - dung de PostAssignmentFlow.tsx hien banner canh bao cho Tasker, cung mach voi
+ * BOOKING_NO_SHOW_WARNING (BE tu gui job rieng, FE chi tinh lai de hien ngay ca khi chua kip nhan
+ * thong bao/mat ket noi WS). Het hieu luc khi da qua ca noShowCancelHours (luc nay Poster huy duoc
+ * roi, banner canh bao khong con y nghia - PostAssignmentFlow con lai se khong con render stage nay nua).
+ */
+export function isInNoShowWarningWindow(
+  scheduledAtIso: string | null | undefined, noShowWarningMinutes: number, noShowCancelHours: number, now = Date.now(),
+): boolean {
+  if (scheduledAtIso == null) return false
+  const scheduled = new Date(scheduledAtIso).getTime()
+  return now >= scheduled + noShowWarningMinutes * 60_000 && now < scheduled + noShowCancelHours * 3600_000
 }
 
 /** Gio het an han = gio hen + graceHours (sau moc nay viec co ung vien tu EXPIRED). */
