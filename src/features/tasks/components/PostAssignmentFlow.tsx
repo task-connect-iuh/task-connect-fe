@@ -395,7 +395,12 @@ export function PostAssignmentFlow({
 
   useRescheduleProposalSocket({
     applicationId: winningApplicationId,
-    onProposalChange: (message) => setPendingReschedule(message.proposalStatus === 'PROPOSED' ? message : null),
+    onProposalChange: (message) => {
+      setPendingReschedule(message.proposalStatus === 'PROPOSED' ? message : null)
+      // ACCEPTED doi lich hen chinh thuc (gio/dia chi/tien hien o card tren dau trang) - ben KHONG
+      // bam Dong y cung phai tai lai du lieu booking thi moi thay gio moi ma khong can F5 (2026-12-17).
+      if (message.proposalStatus === 'ACCEPTED') onRefresh?.()
+    },
   })
 
   const handleAcceptReschedule = () => {
@@ -404,6 +409,7 @@ export function PostAssignmentFlow({
     acceptRescheduleProposal(winningApplicationId, pendingReschedule.id)
       .then(() => {
         setPendingReschedule(null)
+        onRefresh?.()
         useToastStore.getState().pushToast('success', 'Đã đồng ý đổi lịch.')
       })
       .catch((error) => useToastStore.getState().pushToast('danger', error instanceof ApiError ? error.message : 'Đồng ý đổi lịch thất bại, thử lại sau.'))
