@@ -24,7 +24,7 @@ import {
   rejectApplication, revokeInvite,
 } from '../../../api/tasks.ts'
 import type {
-  ExtraCostMoneySummaryResponse, PaymentMethod, TaskApplicationResponse, TaskApplicationStatus, TaskResponse,
+  CancellationReason, ExtraCostMoneySummaryResponse, PaymentMethod, TaskApplicationResponse, TaskApplicationStatus, TaskResponse,
 } from '../../../api/tasks.ts'
 import { acceptPriceProposal, createPriceProposal, getMessages, rejectPriceProposal } from '../../../api/chat.ts'
 import { getPublicProfile } from '../../../api/users.ts'
@@ -209,6 +209,25 @@ function ClosedInviteRow({ invite }: { invite: TaskApplicationResponse }) {
       </div>
     </Card>
   )
+}
+
+/**
+ * Noi dung the "VIEC DA HUY" cho Poster khi booking DA TUNG duoc chon (co cancelledWinner, V152,
+ * 2026-12-17) - phan biet voi nhanh "huy truoc khi chon tasker" (cancelledWinner null) van giu
+ * nguyen copy cu ben duoi. ESCROW_PAYMENT_EXPIRED khong roi vao day (Task van O lai OPEN, khong
+ * CANCELLED - xem resolveTargetPath() ben notificationDisplay.ts) nen khong can nhanh rieng.
+ */
+const CANCELLED_BOOKING_COPY: Record<CancellationReason, { label: string; detail: string }> = {
+  POSTER_CANCELLED: { label: 'Bạn huỷ lịch hẹn', detail: 'Bạn đã huỷ lịch hẹn này trước giờ hẹn.' },
+  TASKER_NO_SHOW: {
+    label: 'Bạn huỷ vì Tasker không đến',
+    detail: 'Đã quá giờ hẹn mà Tasker không đến nơi nên bạn đã huỷ lịch hẹn này. Tasker đã bị ghi nhận vi phạm.',
+  },
+  TASKER_CANCELLED_MID_JOB: {
+    label: 'Tasker tự huỷ',
+    detail: 'Tasker đã tự huỷ việc này khi đang thực hiện. Tasker đã bị ghi nhận vi phạm.',
+  },
+  ESCROW_PAYMENT_EXPIRED: { label: 'Quá hạn thanh toán', detail: 'Lịch hẹn này đã bị huỷ vì quá hạn chuyển khoản giữ tiền.' },
 }
 
 export function TaskDetailPage() {
@@ -516,6 +535,10 @@ export function TaskDetailPage() {
   const pendingTaskerProposalCount = applicants
     ?.filter((c) => !isCandidateEnded(c) && c.pendingProposalAmount != null && c.pendingProposalProposedBy === 'TASKER').length ?? 0
   const winner = candidates?.find((c) => c.hasBooking) ?? null
+  // Khac winner (hasBooking): hasBooking tra false khi booking da CANCELLED (xem isActiveBooking()
+  // ben BE), nen man "VIEC DA HUY" phai tim lai bang bookingId != null (ton tai doc lap voi
+  // isActiveBooking) de con biet dung ai la Tasker tung duoc chon + cancellationReason (V152, 2026-12-17).
+  const cancelledWinner = candidates?.find((c) => c.bookingId != null) ?? null
   const step = task ? (mockStep ?? lifecycleStepFor(task.status, task.awaitingCompletionConfirm)) : null
 
   // "Nguoi tung quan tam" (man CANCELLED/REJECTED, them 2026-10-11, yeu cau nguoi dung) - TOAN
@@ -921,7 +944,31 @@ export function TaskDetailPage() {
                 </Card>
               )}
 
-              {task.status === 'CANCELLED' && (
+              {task.status === 'CANCELLED' && cancelledWinner && (
+                // Huy SAU KHI da chon tasker (POSTER_CANCELLED/TASKER_NO_SHOW/TASKER_CANCELLED_MID_JOB,
+                // V152, 2026-12-17) - khac han nhanh ben duoi (huy truoc khi chon ai), nen dung copy + mot
+                // dong thoi gian rieng, KHONG dùng appliedTimestamps/interestedAppliedCount (khong con y nghia).
+                <Card tone="sunken" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
+                  <div className="flex items-center gap-2 tc-label">
+                    <Icon name="trash-2" size={15} />
+                    Lịch hẹn đã huỷ
+                  </div>
+                  <div>
+                    <strong style={{ fontSize: 'var(--fs-h3)' }}>
+                      {cancelledWinner.cancellationReason
+                        ? CANCELLED_BOOKING_COPY[cancelledWinner.cancellationReason].label
+                        : 'Lịch hẹn đã huỷ'} lúc {formatDateTime(task.updatedAt)}
+                    </strong>
+                    <p style={{ margin: 'var(--sp-2) 0 0', fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.55 }}>
+                      {cancelledWinner.cancellationReason
+                        ? CANCELLED_BOOKING_COPY[cancelledWinner.cancellationReason].detail
+                        : `Lịch hẹn với ${cancelledWinner.taskerName ?? 'Tasker'} đã bị huỷ.`}
+                    </p>
+                  </div>
+                </Card>
+              )}
+
+              {task.status === 'CANCELLED' && !cancelledWinner && (
                 <Card tone="sunken" padding="var(--sp-5)" style={{ display: 'flex', flexDirection: 'column', gap: 'var(--sp-4)' }}>
                   <div className="flex items-center gap-2 tc-label">
                     <Icon name="trash-2" size={15} />
@@ -1061,11 +1108,39 @@ export function TaskDetailPage() {
                 </>
               )}
 
-              {/* The vi cho man CANCELLED/REJECTED (them 2026-10-11) - huy/tu choi hien chi lam
-                  duoc truoc khi chon tasker (isPosterEditable: OPEN/PENDING_REVIEW, xem dau file)
-                  nen escrow CHAC CHAN chua tung giu dong nao - so lieu 0 o day la that, khong
-                  phai placeholder cho tinh toan chua lam. */}
-              {(task.status === 'CANCELLED' || task.status === 'REJECTED' || task.status === 'EXPIRED') && (
+              {/* Rieng CANCELLED SAU KHI da chon tasker (cancelledWinner, V152, 2026-12-17) - khac
+                  the "Khong co khoan nao" ben duoi (chi dung cho huy TRUOC khi chon ai): tien da tung
+                  duoc giu (tru khi tra tien mat FEE_ONLY_ESCROW) va da hoan lai 100% ngay khi huy (ca
+                  POSTER_CANCELLED/TASKER_NO_SHOW/TASKER_CANCELLED_MID_JOB deu goi paymentFacade.refund()
+                  - xem BookingFacadeImpl.doCancelForNoShow()/cancelMidJobByTasker()/cancelByPoster()). */}
+              {task.status === 'CANCELLED' && cancelledWinner && (
+                <Card tone="money" padding="var(--sp-5)">
+                  <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
+                    <Icon name="wallet" size={15} />
+                    {cancelledWinner.paymentMethod === 'FEE_ONLY_ESCROW' ? 'Không có khoản nào' : 'Đã hoàn lại 100%'}
+                  </div>
+                  <div style={{ fontSize: 'var(--fs-h2)', fontWeight: 'var(--fw-black)', marginBottom: 'var(--sp-3)' }}>
+                    {cancelledWinner.paymentMethod === 'FEE_ONLY_ESCROW' ? '0 đ' : formatVnd(cancelledWinner.agreedPriceAmount ?? 0)}
+                  </div>
+                  <p style={{ margin: 0, fontSize: 'var(--fs-sm)', color: 'var(--text-muted)', lineHeight: 1.5 }}>
+                    {cancelledWinner.paymentMethod === 'FEE_ONLY_ESCROW'
+                      ? 'Việc này trả tiền mặt trực tiếp, hệ thống không giữ khoản nào nên không cần hoàn tiền.'
+                      : 'Toàn bộ số tiền đã tạm giữ trên hệ thống đã được hoàn lại về tài khoản bạn đã dùng để chuyển khoản.'}
+                  </p>
+                  {cancelledWinner.paymentMethod !== 'FEE_ONLY_ESCROW' && (
+                    <>
+                      <div style={{ borderTop: 'var(--bw) dashed var(--amber-300)', margin: 'var(--sp-4) 0' }} />
+                      <DataRow label="Giá đã chốt · đã tạm giữ" value={formatVnd(cancelledWinner.agreedPriceAmount ?? 0)} numeric />
+                      <DataRow label="Hoàn lại" value={formatVnd(cancelledWinner.agreedPriceAmount ?? 0)} numeric strong />
+                    </>
+                  )}
+                </Card>
+              )}
+
+              {/* The vi cho man CANCELLED (huy TRUOC khi chon tasker)/REJECTED/EXPIRED (them
+                  2026-10-11) - cac truong hop nay escrow CHAC CHAN chua tung giu dong nao - so lieu 0
+                  o day la that, khong phai placeholder cho tinh toan chua lam. */}
+              {((task.status === 'CANCELLED' && !cancelledWinner) || task.status === 'REJECTED' || task.status === 'EXPIRED') && (
                 <Card tone="money" padding="var(--sp-5)">
                   <div className="flex items-center gap-2 tc-label" style={{ marginBottom: 'var(--sp-2)' }}>
                     <Icon name="wallet" size={15} />

@@ -171,6 +171,15 @@ export type BookingStatus =
 // Poster huy lich hen, tien dang duoc hoan ve". FE truoc day noi "Ban chua bi tru tien" cho ca 2.
 export type EscrowHoldStatus = 'PENDING' | 'HELD' | 'RELEASED' | 'REFUNDED' | 'FAILED'
 
+// Khop dung vn.taskconnect.booking.api.CancellationReason (V152, 2026-12-17). Chi khac null khi
+// bookingStatus = 'CANCELLED', phan biet 4 ly do huy de FE hien dung noi dung the "Booking da
+// huy" thay vi gop chung mot cau chung chung.
+export type CancellationReason =
+  | 'ESCROW_PAYMENT_EXPIRED'
+  | 'POSTER_CANCELLED'
+  | 'TASKER_NO_SHOW'
+  | 'TASKER_CANCELLED_MID_JOB'
+
 export interface TaskImageUploadUrlResponse {
   uploadUrl: string
   publicUrl: string
@@ -455,6 +464,10 @@ export interface TaskApplicationResponse {
   // khi escrowStatus=REFUNDED VA EscrowRefundPayoutJob da doi chieu PayOS xac nhan chi tien hoan
   // xong. Truoc day FE chi biet "dang hoan tien" vo thoi han vi BE chua doi chieu lai ket qua.
   refundCompletedAt: string | null
+  // cancellationReason them (V152, 2026-12-17) - chi khac null khi bookingStatus = 'CANCELLED'.
+  // Phan biet 4 ly do huy (ESCROW_PAYMENT_EXPIRED/POSTER_CANCELLED/TASKER_NO_SHOW/
+  // TASKER_CANCELLED_MID_JOB) de hien dung noi dung the "Booking da huy".
+  cancellationReason: CancellationReason | null
 }
 
 // Khop vn.taskconnect.task.api.TaskApplicationEventType.java.
@@ -592,6 +605,11 @@ export interface MyApplicationResponse {
   priceRejectionPending: boolean
   // Viec gap (2026-11-15, V115) - xem TaskResponse.urgent; de the viec cua Tasker hien nhan "Việc cần gấp".
   taskUrgent: boolean
+  // cancellationReason them (V152, 2026-12-17) - cung nguon du lieu voi
+  // TaskApplicationResponse.cancellationReason ben phia Poster, chi khac null khi bookingStatus =
+  // 'CANCELLED'. Dung de Tasker biet booking bi huy vi ly do gi (vd TASKER_NO_SHOW/
+  // TASKER_CANCELLED_MID_JOB la do chinh Tasker, ghi nhan vi pham).
+  cancellationReason: CancellationReason | null
 }
 
 /** Feed cong viec dang mo cho Tasker duyet - chi role TASKER goi duoc. */
@@ -1101,6 +1119,9 @@ export interface BookingSummaryResponse {
   reworkSubmittedAt: string | null
   reworkReviewDueAt: string | null
   reworkCount: number
+  // cancellationReason them (V152, 2026-12-17) - chi khac null khi status = 'CANCELLED', phan
+  // biet 4 ly do huy. Xem CancellationReason.
+  cancellationReason: CancellationReason | null
 }
 
 /** Tasker bam "Bat dau di chuyen" - Booking chuyen CONFIRMED -> MOVING. */
@@ -1154,12 +1175,36 @@ export function confirmApplicationCompletion(applicationId: string) {
 }
 
 /**
- * Poster huy 1 lich hen dang CONFIRMED truoc gio hen (tinh nang moi 2026-11-11) - Booking
- * CANCELLED, Task mo lai OPEN, hoan tien 100% neu la luong chuyen khoan (tu dong o backend). BE
- * tra 409 BOOKING_CANCELLATION_WINDOW_EXPIRED neu goi qua sat gio hen.
+ * Poster huy 1 lich hen dang CONFIRMED truoc gio hen (tinh nang 2026-11-11) - Booking VA Task
+ * deu chuyen CANCELLED han (Task khong mo lai OPEN), hoan tien 100% neu la luong chuyen khoan (tu
+ * dong o backend). BE tra 409 BOOKING_CANCELLATION_WINDOW_EXPIRED neu goi qua sat gio hen.
  */
 export function cancelApplicationBooking(applicationId: string) {
   return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/cancel`, {
+    method: 'POST',
+  })
+}
+
+/**
+ * Poster huy 1 lich hen vi Tasker khong den dung gio hen (V152, 2026-12-17) - chi goi duoc sau
+ * scheduledAt khi Tasker CHUA bam "Toi da den noi" (travelStatus con CONFIRMED). Booking va Task
+ * chuyen CANCELLED, Tasker bi ghi nhan vi pham (UserFacade.recordViolation()), hoan tien 100% neu
+ * la luong chuyen khoan. BE tra 409 BOOKING_NOT_YET_DUE_FOR_NO_SHOW neu goi qua som,
+ * BOOKING_NOT_IN_NO_SHOW_STAGE neu Tasker da bam "Toi da den noi".
+ */
+export function cancelBookingForNoShow(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/cancel-no-show`, {
+    method: 'POST',
+  })
+}
+
+/**
+ * Tasker tu huy giua chung khi dang MOVING/ARRIVED/WORKING (V152, 2026-12-17) - Booking va Task
+ * chuyen CANCELLED, chinh Tasker bi ghi nhan vi pham (UserFacade.recordViolation()). BE tra 409
+ * neu booking khong con o 1 trong 3 trang thai nay (vd da bao "Bao da xong").
+ */
+export function cancelBookingMidJob(applicationId: string) {
+  return apiFetch<BookingSummaryResponse>(`/tasks/applications/${applicationId}/booking/cancel-mid-job`, {
     method: 'POST',
   })
 }

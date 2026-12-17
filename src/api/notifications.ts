@@ -29,6 +29,10 @@ export type NotificationType =
   // 4 loai cua module Khieu nai (2026-11-17): FILED bao Tasker bi khieu nai, PROPOSAL_RECEIVED/
   // PROPOSAL_REJECTED bao trong luc thuong luong, VERDICT_GIVEN bao ca 2 ben khi Admin ket luan.
   | 'COMPLAINT_FILED' | 'COMPLAINT_PROPOSAL_RECEIVED' | 'COMPLAINT_PROPOSAL_REJECTED' | 'COMPLAINT_VERDICT_GIVEN'
+  // 4 loai cua tinh nang "Tasker khong den dung gio hen" + "Tasker tu huy giua chung" (V152,
+  // 2026-12-17). WARNING/VIOLATION_RECORDED gui cho Tasker; CANCELLED_NO_SHOW/CANCELLED_MID_JOB
+  // gui cho Poster chu task - ca 4 deu kem taskId + applicationId (xem NotificationFacadeImpl).
+  | 'BOOKING_NO_SHOW_WARNING' | 'BOOKING_CANCELLED_NO_SHOW' | 'TASKER_VIOLATION_RECORDED' | 'BOOKING_CANCELLED_MID_JOB'
 
 // Khop dung vn.taskconnect.notification.api.NotificationRecipientRole - vai tro cua nguoi nhan trong giao dich.
 export type NotificationRecipientRole = 'POSTER' | 'TASKER'

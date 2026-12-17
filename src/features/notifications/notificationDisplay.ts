@@ -58,11 +58,23 @@ export const TYPE_ICON: Record<NotificationType, string> = {
   COMPLAINT_PROPOSAL_RECEIVED: 'handshake',
   COMPLAINT_PROPOSAL_REJECTED: 'thumbs-down',
   COMPLAINT_VERDICT_GIVEN: 'gavel',
+  // 4 loai cua tinh nang "Tasker khong den dung gio hen" + "Tasker tu huy giua chung" (V152,
+  // 2026-12-17): WARNING tai su dung icon nhac lich, VIOLATION_RECORDED tai dung icon khien
+  // ("shield-x") giong KYC_REJECTED de nhan manh hau qua, 2 loai CANCELLED_* dung chung 'x-circle'
+  // voi TASK_CANCELLED/TASK_APPLICATION_REJECTED.
+  BOOKING_NO_SHOW_WARNING: 'alarm-clock',
+  BOOKING_CANCELLED_NO_SHOW: 'x-circle',
+  TASKER_VIOLATION_RECORDED: 'shield-x',
+  BOOKING_CANCELLED_MID_JOB: 'x-circle',
 }
 
-// Moc tien do cua booking gui cho Poster, mo chi tiet viec thay vi khung chat.
+// Moc tien do cua booking gui cho Poster, mo chi tiet viec thay vi khung chat. BOOKING_CANCELLED_NO_SHOW/
+// BOOKING_CANCELLED_MID_JOB (V152, 2026-12-17) them vao day vi cung la tin bao ve booking cua chinh minh,
+// gui cho Poster, va Poster xem chi tiet qua /viec-cua-toi/:taskId (khong can applicationId rieng - trang
+// tu doc cancellationReason tu task/booking da huy).
 const POSTER_BOOKING_TYPES = new Set<NotificationType>([
   'BOOKING_TASKER_MOVING', 'BOOKING_TASKER_ARRIVED', 'BOOKING_REPORTED_COMPLETED',
+  'BOOKING_CANCELLED_NO_SHOW', 'BOOKING_CANCELLED_MID_JOB',
 ])
 
 /**
@@ -107,6 +119,10 @@ const POSTER_BOOKING_TYPES = new Set<NotificationType>([
  * TASK_ASSIGNED) de xem/tra loi dung don INVITED do; ACCEPTED/DECLINED gui cho POSTER nen ve
  * danh sach ung vien kem ?applicationId= (nhom TASK_APPLICATION_CREATED) - don vua chap nhan
  * loi moi la 1 ung vien PENDING Poster con phai bam "Chon nguoi nay", dung cho noi can mo.
+ * 4 loai cua tinh nang "Tasker khong den dung gio hen" + "Tasker tu huy giua chung" (V152,
+ * 2026-12-17): BOOKING_NO_SHOW_WARNING/TASKER_VIOLATION_RECORDED gui cho Tasker, dung chung
+ * nhom TASK_ASSIGNED (/tim-viec/:taskId + applicationId qua state); BOOKING_CANCELLED_NO_SHOW/
+ * BOOKING_CANCELLED_MID_JOB gui cho Poster, them vao POSTER_BOOKING_TYPES (/viec-cua-toi/:taskId).
  */
 export function resolveTargetPath(item: NotificationItemResponse): string | null {
   // 4 loai COMPLAINT_* (2026-11-17) deu kem complaintId - route /khieu-nai/:complaintId allow ca
@@ -158,6 +174,9 @@ export function resolveTargetPath(item: NotificationItemResponse): string | null
     || item.type === 'TASK_INVITE_REVOKED'
     || item.type === 'TASK_OVERDUE_APPLICANT'
     || item.type === 'TASK_URGENT_NEW'
+    // BOOKING_NO_SHOW_WARNING/TASKER_VIOLATION_RECORDED (V152, 2026-12-17) luon gui cho Tasker.
+    || item.type === 'BOOKING_NO_SHOW_WARNING'
+    || item.type === 'TASKER_VIOLATION_RECORDED'
   ) {
     return item.taskId ? `/tim-viec/${item.taskId}` : null
   }
@@ -208,6 +227,8 @@ export function resolveTargetRole(item: NotificationItemResponse): Role | null {
     || item.type === 'EXTRA_COST_APPROVED'
     || item.type === 'EXTRA_COST_REJECTED'
     || item.type === 'PAYMENT_RELEASED'
+    || item.type === 'BOOKING_NO_SHOW_WARNING'
+    || item.type === 'TASKER_VIOLATION_RECORDED'
   ) return 'tasker'
   if (
     item.type === 'TASK_REJECTED_BY_ADMIN'
@@ -273,6 +294,10 @@ export function resolveTargetState(item: NotificationItemResponse): Record<strin
     || item.type === 'TASK_INVITE_EXPIRED'
     || item.type === 'TASK_INVITE_REVOKED'
     || item.type === 'BOOKING_COMPLETED'
+    // BOOKING_NO_SHOW_WARNING/TASKER_VIOLATION_RECORDED (V152, 2026-12-17) cung ly do nhu
+    // BOOKING_CANCELLED_BY_POSTER: don booking lien quan co the khong con la "dang active moi nhat".
+    || item.type === 'BOOKING_NO_SHOW_WARNING'
+    || item.type === 'TASKER_VIOLATION_RECORDED'
   ) {
     return { applicationId: item.applicationId }
   }
